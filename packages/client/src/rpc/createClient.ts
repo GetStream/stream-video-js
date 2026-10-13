@@ -9,7 +9,10 @@ import {
   TwirpFetchTransport,
   TwirpOptions,
 } from '@protobuf-ts/twirp-transport';
-import { SignalServerClient } from '../gen/video/sfu/signal_rpc/signal.client';
+import {
+  FastJoinServerClient,
+  SignalServerClient,
+} from '../gen/video/sfu/signal_rpc/signal.client';
 import type { Trace } from '../stats';
 import type { SfuResponseWithError } from './retryable';
 import type { ScopedLogger } from '../logger';
@@ -154,4 +157,18 @@ export const createSignalClient = (options?: TwirpOptions) => {
   });
 
   return new SignalServerClient(transport);
+};
+
+/**
+ * Creates new FastJoinServerClient instance.
+ *
+ * @param options the twirp options.
+ */
+export const createFastJoinClient = (options?: TwirpOptions) => {
+  const transport = new TwirpFetchTransport({
+    ...defaultOptions,
+    ...options,
+  });
+
+  return new FastJoinServerClient(transport);
 };

@@ -17,13 +17,13 @@ import { SubscribeOption } from '../models/models';
 import { ClientDetails } from '../models/models';
 import { TrackUnpublishReason } from '../models/models';
 import { Participant } from '../models/models';
-import { TrackType } from '../models/models';
 import { ParticipantCount } from '../models/models';
 import { PeerType } from '../models/models';
 import { WebsocketReconnectStrategy } from '../models/models';
 import { Error as Error$ } from '../models/models';
 import { Pin } from '../models/models';
 import { PublishOption } from '../models/models';
+import { TrackType } from '../models/models';
 import { ICETrickle as ICETrickle$ } from '../models/models';
 /**
  * SFUEvent is a message that is sent from the SFU to the client.
@@ -265,8 +265,47 @@ export interface SfuEvent {
         inboundStateNotification: InboundStateNotification;
       }
     | {
+        oneofKind: 'audioReceiveSlotBound';
+        /**
+         * AudioReceiveSlotBound tells a subscriber which track now flows on one of the
+         * audio receive slots it asked for (FastJoinRequest.audio_receive_slots).
+         *
+         * @generated from protobuf field: stream.video.sfu.event.AudioReceiveSlotBound audio_receive_slot_bound = 29;
+         */
+        audioReceiveSlotBound: AudioReceiveSlotBound;
+      }
+    | {
         oneofKind: undefined;
       };
+}
+/**
+ * AudioReceiveSlotBound is sent when the SFU starts forwarding a published audio track
+ * on an audio receive slot of the subscriber, without a new offer. The slot keeps the
+ * m-line, SSRC and msid it had in the offer: mid identifies it.
+ *
+ * @generated from protobuf message stream.video.sfu.event.AudioReceiveSlotBound
+ */
+export interface AudioReceiveSlotBound {
+  /**
+   * mid of the slot's m-line in the subscriber offer.
+   *
+   * @generated from protobuf field: string mid = 1;
+   */
+  mid: string;
+  /**
+   * the publisher of the track now on the slot.
+   *
+   * @generated from protobuf field: string user_id = 2;
+   */
+  userId: string;
+  /**
+   * @generated from protobuf field: string session_id = 3;
+   */
+  sessionId: string;
+  /**
+   * @generated from protobuf field: stream.video.sfu.models.TrackType track_type = 4;
+   */
+  trackType: TrackType;
 }
 /**
  * @generated from protobuf message stream.video.sfu.event.ChangePublishOptions
@@ -533,6 +572,13 @@ export interface JoinRequest {
    * @generated from protobuf field: stream.video.sfu.models.ParticipantSource source = 12;
    */
   source: ParticipantSource;
+  /**
+   * attach this websocket to the participant that FastJoin created for session_id
+   * instead of creating a new one
+   *
+   * @generated from protobuf field: bool attach_fast_join = 14;
+   */
+  attachFastJoin: boolean;
 }
 /**
  * @generated from protobuf message stream.video.sfu.event.ReconnectDetails
@@ -1107,6 +1153,13 @@ class SfuEvent$Type extends MessageType<SfuEvent> {
         oneof: 'eventPayload',
         T: () => InboundStateNotification,
       },
+      {
+        no: 29,
+        name: 'audio_receive_slot_bound',
+        kind: 'message',
+        oneof: 'eventPayload',
+        T: () => AudioReceiveSlotBound,
+      },
     ]);
   }
 }
@@ -1114,6 +1167,30 @@ class SfuEvent$Type extends MessageType<SfuEvent> {
  * @generated MessageType for protobuf message stream.video.sfu.event.SfuEvent
  */
 export const SfuEvent = new SfuEvent$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class AudioReceiveSlotBound$Type extends MessageType<AudioReceiveSlotBound> {
+  constructor() {
+    super('stream.video.sfu.event.AudioReceiveSlotBound', [
+      { no: 1, name: 'mid', kind: 'scalar', T: 9 /*ScalarType.STRING*/ },
+      { no: 2, name: 'user_id', kind: 'scalar', T: 9 /*ScalarType.STRING*/ },
+      { no: 3, name: 'session_id', kind: 'scalar', T: 9 /*ScalarType.STRING*/ },
+      {
+        no: 4,
+        name: 'track_type',
+        kind: 'enum',
+        T: () => [
+          'stream.video.sfu.models.TrackType',
+          TrackType,
+          'TRACK_TYPE_',
+        ],
+      },
+    ]);
+  }
+}
+/**
+ * @generated MessageType for protobuf message stream.video.sfu.event.AudioReceiveSlotBound
+ */
+export const AudioReceiveSlotBound = new AudioReceiveSlotBound$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ChangePublishOptions$Type extends MessageType<ChangePublishOptions> {
   constructor() {
@@ -1442,6 +1519,12 @@ class JoinRequest$Type extends MessageType<JoinRequest> {
           ParticipantSource,
           'PARTICIPANT_SOURCE_',
         ],
+      },
+      {
+        no: 14,
+        name: 'attach_fast_join',
+        kind: 'scalar',
+        T: 8 /*ScalarType.BOOL*/,
       },
     ]);
   }

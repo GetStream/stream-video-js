@@ -311,6 +311,8 @@ export abstract class BasePeerConnection {
       this.logger.debug('null ice candidate');
       return;
     }
+    // the SFU is ICE-lite and learns the address from the checks
+    if (this.sfuClient.isFastJoined) return;
 
     const iceCandidate = toJSON(candidate);
     this.sfuClient

@@ -4,7 +4,6 @@
 import { ICETrickle } from '../models/models';
 import { ServiceType } from '@protobuf-ts/runtime-rpc';
 import { MessageType } from '@protobuf-ts/runtime';
-import { TrackInfo } from '../models/models';
 import { VideoDimension } from '../models/models';
 import { TrackType } from '../models/models';
 import { PeerType } from '../models/models';
@@ -18,6 +17,147 @@ import { OutboundRtp } from '../models/models';
 import { InboundRtp } from '../models/models';
 import { WebsocketReconnectStrategy } from '../models/models';
 import { Error } from '../models/models';
+import { CallState } from '../models/models';
+import { SubscribeOption } from '../models/models';
+import { PublishOption } from '../models/models';
+import { ParticipantSource } from '../models/models';
+import { ClientCapability } from '../models/models';
+import { ClientDetails } from '../models/models';
+import { TrackInfo } from '../models/models';
+/**
+ * @generated from protobuf message stream.video.sfu.signal.FastJoinRequest
+ */
+export interface FastJoinRequest {
+  /**
+   * SFU token, audience = this SFU; same token as JoinRequest.token
+   *
+   * @generated from protobuf field: string token = 1;
+   */
+  token: string;
+  /**
+   * coordinator-signed call parameters that let this SFU get-or-create the call;
+   * carries no credentials
+   *
+   * @generated from protobuf field: string setup_grant = 2;
+   */
+  setupGrant: string;
+  /**
+   * @generated from protobuf field: string session_id = 3;
+   */
+  sessionId: string;
+  /**
+   * same as JoinRequest.unified_session_id
+   *
+   * @generated from protobuf field: string unified_session_id = 4;
+   */
+  unifiedSessionId: string;
+  /**
+   * publisher offer, complete (no trickle); empty for receive-only clients
+   *
+   * @generated from protobuf field: string publisher_sdp = 5;
+   */
+  publisherSdp: string;
+  /**
+   * tracks in publisher_sdp, as in SetPublisherRequest.tracks
+   *
+   * @generated from protobuf field: repeated stream.video.sfu.models.TrackInfo tracks = 6;
+   */
+  tracks: TrackInfo[];
+  /**
+   * receive-only SDP listing the codecs the client decodes, as in JoinRequest.subscriber_sdp
+   *
+   * @generated from protobuf field: string subscriber_sdp = 7;
+   */
+  subscriberSdp: string;
+  /**
+   * number of audio transceivers without a track to add to the subscriber offer,
+   * bound to audio tracks as they are published; 0 = none
+   *
+   * @generated from protobuf field: uint32 audio_receive_slots = 8;
+   */
+  audioReceiveSlots: number;
+  /**
+   * @generated from protobuf field: stream.video.sfu.models.ClientDetails client_details = 9;
+   */
+  clientDetails?: ClientDetails;
+  /**
+   * @generated from protobuf field: repeated stream.video.sfu.models.ClientCapability capabilities = 10;
+   */
+  capabilities: ClientCapability[];
+  /**
+   * @generated from protobuf field: stream.video.sfu.models.ParticipantSource source = 11;
+   */
+  source: ParticipantSource;
+  /**
+   * @generated from protobuf field: repeated stream.video.sfu.models.PublishOption preferred_publish_options = 12;
+   */
+  preferredPublishOptions: PublishOption[];
+  /**
+   * @generated from protobuf field: repeated stream.video.sfu.models.SubscribeOption preferred_subscribe_options = 13;
+   */
+  preferredSubscribeOptions: SubscribeOption[];
+}
+/**
+ * @generated from protobuf message stream.video.sfu.signal.FastJoinResponse
+ */
+export interface FastJoinResponse {
+  /**
+   * publisher answer; empty when the request had no publisher_sdp
+   *
+   * @generated from protobuf field: string publisher_sdp = 1;
+   */
+  publisherSdp: string;
+  /**
+   * subscriber offer; answer it with SendAnswer (peer_type subscriber)
+   *
+   * @generated from protobuf field: string subscriber_sdp = 2;
+   */
+  subscriberSdp: string;
+  /**
+   * negotiation_id to put in the SendAnswer for subscriber_sdp
+   *
+   * @generated from protobuf field: uint32 subscriber_negotiation_id = 3;
+   */
+  subscriberNegotiationId: number;
+  /**
+   * @generated from protobuf field: stream.video.sfu.models.CallState call_state = 4;
+   */
+  callState?: CallState;
+  /**
+   * @generated from protobuf field: repeated stream.video.sfu.models.PublishOption publish_options = 5;
+   */
+  publishOptions: PublishOption[];
+  /**
+   * @generated from protobuf field: int32 fast_reconnect_deadline_seconds = 6;
+   */
+  fastReconnectDeadlineSeconds: number;
+  /**
+   * server-side steps of the join, in order
+   *
+   * @generated from protobuf field: repeated stream.video.sfu.signal.ServerTiming server_timings = 7;
+   */
+  serverTimings: ServerTiming[];
+  /**
+   * set when the join failed and no participant was created.
+   * ERROR_CODE_SFU_FULL and ERROR_CODE_SFU_SHUTTING_DOWN: try the next SFU.
+   *
+   * @generated from protobuf field: stream.video.sfu.models.Error error = 8;
+   */
+  error?: Error;
+}
+/**
+ * @generated from protobuf message stream.video.sfu.signal.ServerTiming
+ */
+export interface ServerTiming {
+  /**
+   * @generated from protobuf field: string name = 1;
+   */
+  name: string;
+  /**
+   * @generated from protobuf field: double duration_ms = 2;
+   */
+  durationMs: number;
+}
 /**
  * @generated from protobuf message stream.video.sfu.signal.StartNoiseCancellationRequest
  */
@@ -408,6 +548,166 @@ export interface SetPublisherResponse {
    */
   error?: Error;
 }
+// @generated message type with reflection information, may provide speed optimized methods
+class FastJoinRequest$Type extends MessageType<FastJoinRequest> {
+  constructor() {
+    super('stream.video.sfu.signal.FastJoinRequest', [
+      { no: 1, name: 'token', kind: 'scalar', T: 9 /*ScalarType.STRING*/ },
+      {
+        no: 2,
+        name: 'setup_grant',
+        kind: 'scalar',
+        T: 9 /*ScalarType.STRING*/,
+      },
+      { no: 3, name: 'session_id', kind: 'scalar', T: 9 /*ScalarType.STRING*/ },
+      {
+        no: 4,
+        name: 'unified_session_id',
+        kind: 'scalar',
+        T: 9 /*ScalarType.STRING*/,
+      },
+      {
+        no: 5,
+        name: 'publisher_sdp',
+        kind: 'scalar',
+        T: 9 /*ScalarType.STRING*/,
+      },
+      {
+        no: 6,
+        name: 'tracks',
+        kind: 'message',
+        repeat: 2 /*RepeatType.UNPACKED*/,
+        T: () => TrackInfo,
+      },
+      {
+        no: 7,
+        name: 'subscriber_sdp',
+        kind: 'scalar',
+        T: 9 /*ScalarType.STRING*/,
+      },
+      {
+        no: 8,
+        name: 'audio_receive_slots',
+        kind: 'scalar',
+        T: 13 /*ScalarType.UINT32*/,
+      },
+      {
+        no: 9,
+        name: 'client_details',
+        kind: 'message',
+        T: () => ClientDetails,
+      },
+      {
+        no: 10,
+        name: 'capabilities',
+        kind: 'enum',
+        repeat: 1 /*RepeatType.PACKED*/,
+        T: () => [
+          'stream.video.sfu.models.ClientCapability',
+          ClientCapability,
+          'CLIENT_CAPABILITY_',
+        ],
+      },
+      {
+        no: 11,
+        name: 'source',
+        kind: 'enum',
+        T: () => [
+          'stream.video.sfu.models.ParticipantSource',
+          ParticipantSource,
+          'PARTICIPANT_SOURCE_',
+        ],
+      },
+      {
+        no: 12,
+        name: 'preferred_publish_options',
+        kind: 'message',
+        repeat: 2 /*RepeatType.UNPACKED*/,
+        T: () => PublishOption,
+      },
+      {
+        no: 13,
+        name: 'preferred_subscribe_options',
+        kind: 'message',
+        repeat: 2 /*RepeatType.UNPACKED*/,
+        T: () => SubscribeOption,
+      },
+    ]);
+  }
+}
+/**
+ * @generated MessageType for protobuf message stream.video.sfu.signal.FastJoinRequest
+ */
+export const FastJoinRequest = new FastJoinRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class FastJoinResponse$Type extends MessageType<FastJoinResponse> {
+  constructor() {
+    super('stream.video.sfu.signal.FastJoinResponse', [
+      {
+        no: 1,
+        name: 'publisher_sdp',
+        kind: 'scalar',
+        T: 9 /*ScalarType.STRING*/,
+      },
+      {
+        no: 2,
+        name: 'subscriber_sdp',
+        kind: 'scalar',
+        T: 9 /*ScalarType.STRING*/,
+      },
+      {
+        no: 3,
+        name: 'subscriber_negotiation_id',
+        kind: 'scalar',
+        T: 13 /*ScalarType.UINT32*/,
+      },
+      { no: 4, name: 'call_state', kind: 'message', T: () => CallState },
+      {
+        no: 5,
+        name: 'publish_options',
+        kind: 'message',
+        repeat: 2 /*RepeatType.UNPACKED*/,
+        T: () => PublishOption,
+      },
+      {
+        no: 6,
+        name: 'fast_reconnect_deadline_seconds',
+        kind: 'scalar',
+        T: 5 /*ScalarType.INT32*/,
+      },
+      {
+        no: 7,
+        name: 'server_timings',
+        kind: 'message',
+        repeat: 2 /*RepeatType.UNPACKED*/,
+        T: () => ServerTiming,
+      },
+      { no: 8, name: 'error', kind: 'message', T: () => Error },
+    ]);
+  }
+}
+/**
+ * @generated MessageType for protobuf message stream.video.sfu.signal.FastJoinResponse
+ */
+export const FastJoinResponse = new FastJoinResponse$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ServerTiming$Type extends MessageType<ServerTiming> {
+  constructor() {
+    super('stream.video.sfu.signal.ServerTiming', [
+      { no: 1, name: 'name', kind: 'scalar', T: 9 /*ScalarType.STRING*/ },
+      {
+        no: 2,
+        name: 'duration_ms',
+        kind: 'scalar',
+        T: 1 /*ScalarType.DOUBLE*/,
+      },
+    ]);
+  }
+}
+/**
+ * @generated MessageType for protobuf message stream.video.sfu.signal.ServerTiming
+ */
+export const ServerTiming = new ServerTiming$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class StartNoiseCancellationRequest$Type extends MessageType<StartNoiseCancellationRequest> {
   constructor() {
@@ -951,4 +1251,11 @@ export const SignalServer = new ServiceType(
       O: StopNoiseCancellationResponse,
     },
   ],
+);
+/**
+ * @generated ServiceType for protobuf service stream.video.sfu.signal.FastJoinServer
+ */
+export const FastJoinServer = new ServiceType(
+  'stream.video.sfu.signal.FastJoinServer',
+  [{ name: 'FastJoin', options: {}, I: FastJoinRequest, O: FastJoinResponse }],
 );

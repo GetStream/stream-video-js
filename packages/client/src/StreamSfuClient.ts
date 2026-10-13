@@ -1,5 +1,9 @@
-import { SignalServerClient } from './gen/video/sfu/signal_rpc/signal.client';
 import {
+  FastJoinServerClient,
+  SignalServerClient,
+} from './gen/video/sfu/signal_rpc/signal.client';
+import {
+  createFastJoinClient,
   createSignalClient,
   retryable,
   withHeaders,
@@ -19,6 +23,8 @@ import {
   SfuRequest,
 } from './gen/video/sfu/event/events';
 import {
+  FastJoinRequest,
+  FastJoinResponse,
   ICERestartRequest,
   SendAnswerRequest,
   SendStatsRequest,
@@ -174,9 +180,18 @@ export class StreamSfuClient {
   private signalClosed = false;
 
   private readonly rpc: SignalServerClient;
+  private readonly fastJoinRpc: FastJoinServerClient;
+
+  /**
+   * Set once a `FastJoin` request succeeded. The websocket then only carries
+   * events, and the client doesn't trickle ICE candidates.
+   */
+  isFastJoined = false;
+
   private keepAliveInterval?: number;
   private connectionCheckInterval?: number;
   private migrateAwayTimeout?: NodeJS.Timeout;
+  private attachTimeout?: NodeJS.Timeout;
   private readonly pingIntervalInMs = 5 * 1000;
   private readonly unhealthyTimeoutInMs = this.pingIntervalInMs * 2 + 2 * 1000;
   private readonly connectionCheckIntervalInMs = Math.round(
@@ -241,6 +256,11 @@ export class StreamSfuClient {
    * Bounded so a stuck join can never hang the leave path.
    */
   static LEAVE_NOTIFY_GRACE_MS = 1000;
+  /**
+   * The SFU removes a fast-joined participant whose websocket doesn't attach
+   * within 10 seconds.
+   */
+  static FAST_JOIN_ATTACH_TIMEOUT_MS = 10 * 1000;
 
   /**
    * Constructs a new SFU client.
@@ -269,17 +289,19 @@ export class StreamSfuClient {
     this.tracer = enableTracing
       ? new Tracer(`${tag}-${this.edgeName}`)
       : undefined;
-    this.rpc = createSignalClient({
+    const interceptors = [
+      withHeaders({
+        Authorization: `Bearer ${token}`,
+        'X-Stream-Client': getStreamClientId(getSdkInfo()),
+      }),
+      this.tracer && withRequestTracer(this.tracer.trace),
+      this.logger.getLogLevel() === 'trace' && withRequestLogger(this.logger),
+      withTimeout(rpcRequestTimeout, this.tracer?.trace),
+    ].filter((v) => !!v);
+    this.rpc = createSignalClient({ baseUrl: server.url, interceptors });
+    this.fastJoinRpc = createFastJoinClient({
       baseUrl: server.url,
-      interceptors: [
-        withHeaders({
-          Authorization: `Bearer ${token}`,
-          'X-Stream-Client': getStreamClientId(getSdkInfo()),
-        }),
-        this.tracer && withRequestTracer(this.tracer.trace),
-        this.logger.getLogLevel() === 'trace' && withRequestLogger(this.logger),
-        withTimeout(rpcRequestTimeout, this.tracer?.trace),
-      ].filter((v) => !!v),
+      interceptors,
     });
 
     // Special handling for the ICETrickle kind of events.
@@ -424,6 +446,7 @@ export class StreamSfuClient {
     timers.clearInterval(this.keepAliveInterval);
     timers.clearInterval(this.connectionCheckInterval);
     clearTimeout(this.migrateAwayTimeout);
+    clearTimeout(this.attachTimeout);
     this.abortController.abort();
     this.migrationTask?.resolve();
     // Settle a pending `joinResponseTask` so `leaveAndClose`, `join()`, and
@@ -607,8 +630,89 @@ export class StreamSfuClient {
     return task.promise;
   };
 
+  /**
+   * Joins the SFU with one `FastJoin` request instead of the websocket
+   * `JoinRequest`. On success, the RPCs that wait for the join go on at once,
+   * and the websocket attach runs in the background.
+   *
+   * @param data the request, without the token and the session ID.
+   * @param timeoutMs the time to wait for the response.
+   */
+  fastJoin = async (
+    data: Omit<FastJoinRequest, 'token' | 'sessionId'>,
+    timeoutMs: number,
+  ): Promise<FastJoinResponse> => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const onDispose = () => controller.abort();
+    this.abortController.signal.addEventListener('abort', onDispose);
+    try {
+      const { response } = await this.fastJoinRpc.fastJoin(
+        { ...data, token: this.credentials.token, sessionId: this.sessionId },
+        { abort: controller.signal },
+      );
+      if (!response.error) {
+        this.isFastJoined = true;
+        if (
+          this.joinResponseTask.isResolved() ||
+          this.joinResponseTask.isRejected()
+        ) {
+          this.joinResponseTask = makeJoinResponseTask();
+        }
+        this.joinResponseTask.resolve(
+          JoinResponse.create({
+            callState: response.callState,
+            fastReconnectDeadlineSeconds: response.fastReconnectDeadlineSeconds,
+            publishOptions: response.publishOptions,
+          }),
+        );
+        this.attachFastJoin();
+      }
+      return response;
+    } finally {
+      clearTimeout(timeoutId);
+      this.abortController.signal.removeEventListener('abort', onDispose);
+    }
+  };
+
+  /**
+   * Attaches the websocket to the participant that `FastJoin` created.
+   * The SFU holds the events until then, and removes the participant if no
+   * attach arrives within 10 seconds.
+   */
+  private attachFastJoin = () => {
+    const unsubscribe = this.dispatcher.on('joinResponse', this.tag, () => {
+      unsubscribe();
+      clearTimeout(this.attachTimeout);
+      this.keepAlive();
+    });
+    const fail = (reason: string) => {
+      unsubscribe();
+      clearTimeout(this.attachTimeout);
+      this.tracer?.trace('fastJoinAttachFailed', reason);
+      this.close(StreamSfuClient.ERROR_CONNECTION_UNHEALTHY, reason);
+    };
+    this.attachTimeout = setTimeout(
+      () => fail('Fast join attach timed out'),
+      StreamSfuClient.FAST_JOIN_ATTACH_TIMEOUT_MS,
+    );
+    this.tracer?.trace('fastJoinAttach', { sessionId: this.sessionId });
+    this.send(
+      SfuRequest.create({
+        requestPayload: {
+          oneofKind: 'joinRequest',
+          joinRequest: JoinRequest.create({
+            token: this.credentials.token,
+            sessionId: this.sessionId,
+            attachFastJoin: true,
+          }),
+        },
+      }),
+    ).catch((err) => fail(`Fast join attach failed: ${err?.message}`));
+  };
+
   join = async (
-    data: Omit<JoinRequest, 'sessionId' | 'token'>,
+    data: Omit<JoinRequest, 'sessionId' | 'token' | 'attachFastJoin'>,
   ): Promise<JoinResponse> => {
     // wait for the signal web socket to be ready before sending "joinRequest"
     await this.signalReady();

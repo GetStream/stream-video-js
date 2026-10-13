@@ -44,6 +44,7 @@ const sfuEventKinds: Record<SfuEventKinds, undefined> = {
   participantMigrationComplete: undefined,
   changePublishOptions: undefined,
   inboundStateNotification: undefined,
+  audioReceiveSlotBound: undefined,
 };
 
 /**

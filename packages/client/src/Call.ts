@@ -86,6 +86,16 @@ import {
 } from './types';
 import { BehaviorSubject, Subject, takeWhile } from 'rxjs';
 import { ReconnectDetails } from './gen/video/sfu/event/events';
+import type { FastJoinResponse } from './gen/video/sfu/signal_rpc/signal';
+import {
+  classifyFastJoinError,
+  classifyFastJoinResponse,
+  type FastJoinCallResponse,
+  type FastJoinCandidate,
+  type FastJoinOutcome,
+  FastJoinUnavailableError,
+  requestFastJoin,
+} from './helpers/fastJoin';
 import {
   ClientCapability,
   ClientDetails,
@@ -152,6 +162,11 @@ import { isReactNative } from './helpers/platforms';
  * An object representation of a `Call`.
  */
 export class Call {
+  /**
+   * The time a fast join gives one SFU candidate when another one follows.
+   */
+  static FAST_JOIN_CANDIDATE_TIMEOUT_MS = 2000;
+
   /**
    * The call type.
    */
@@ -299,6 +314,7 @@ export class Call {
   private rpcRequestTimeout?: number;
   private joinCallData?: JoinCallData;
   private allowOwnTracksLoopback = false;
+  private fastJoinRequested = false;
   private hasJoinedOnce = false;
   private deviceSettingsAppliedOnce = false;
   private callManagerStarted = false;
@@ -1081,6 +1097,7 @@ export class Call {
       rpcRequestTimeout,
       allowOwnTracksLoopback = false,
       joinSource,
+      fastJoin = false,
       ...data
     }: JoinCallData & {
       maxJoinRetries?: number;
@@ -1088,6 +1105,13 @@ export class Call {
       rpcRequestTimeout?: number;
       allowOwnTracksLoopback?: boolean;
       joinSource?: JoinSource;
+      /**
+       * Experimental: join with the coordinator's `fast_join` and the SFU's
+       * `FastJoin` (3RTT). Falls back to the regular join when the
+       * coordinator or the SFUs don't support it. Reconnects and migrations
+       * always use the regular join.
+       */
+      fastJoin?: boolean;
     } = {}): Promise<void> => {
       const callingState = this.state.callingState;
 
@@ -1107,6 +1131,7 @@ export class Call {
       // we need this to be set before the callingx.joinCall() is
       // called to avoid registering the test call in the CallKit/Telecom
       this.allowOwnTracksLoopback = allowOwnTracksLoopback;
+      this.fastJoinRequested = fastJoin;
 
       if (data?.ring) {
         this.ringingSubject.next(true);
@@ -1263,6 +1288,31 @@ export class Call {
     const callingX = globalThis.streamRNVideoSDK?.callingX;
     if (callingX) {
       callingX.wireAudioEngineSubscription();
+    }
+
+    if (
+      this.fastJoinRequested &&
+      !this.hasJoinedOnce &&
+      this.reconnectStrategy === WebsocketReconnectStrategy.UNSPECIFIED &&
+      !data?.migrating_from
+    ) {
+      let handled: boolean;
+      try {
+        handled = await this.doFastJoin(data, supersededByLeave);
+      } catch (error) {
+        if (!supersededByLeave()) this.state.setCallingState(callingState);
+        throw error;
+      }
+      if (supersededByLeave()) return;
+      if (handled) {
+        this.sfuStatsReporter?.sendConnectionTime(
+          (Date.now() - connectStartTime) / 1000,
+        );
+        await this.finalizeJoin(supersededByLeave);
+        return;
+      }
+      // this attempt and the next ones use the regular join
+      this.fastJoinRequested = false;
     }
 
     const performingMigration =
@@ -1475,6 +1525,13 @@ export class Call {
       );
     }
 
+    await this.finalizeJoin(supersededByLeave);
+  };
+
+  /**
+   * The last steps of a successful join, shared by the regular and the fast join.
+   */
+  private finalizeJoin = async (supersededByLeave: () => boolean) => {
     // device settings should be applied only once, we don't have to
     // re-apply them on later reconnections or server-side data fetches
     if (
@@ -1773,9 +1830,21 @@ export class Call {
       return joinResponse;
     }
 
-    this.state.updateFromCallResponse(joinResponse.call);
-    this.state.setMembers(joinResponse.members);
-    this.state.setOwnCapabilities(joinResponse.own_capabilities);
+    await this.applyCoordinatorJoinResponse(joinResponse, data);
+    return joinResponse;
+  };
+
+  /**
+   * Applies the call state from a coordinator `join` or `fast_join` response.
+   */
+  private applyCoordinatorJoinResponse = async (
+    response: Pick<JoinCallResponse, 'call' | 'members' | 'own_capabilities'>,
+    data: JoinCallData | undefined,
+  ) => {
+    const joinLeaveGeneration = this.leaveGeneration;
+    this.state.updateFromCallResponse(response.call);
+    this.state.setMembers(response.members);
+    this.state.setOwnCapabilities(response.own_capabilities);
 
     if (data?.ring) {
       this.ringingSubject.next(true);
@@ -1787,15 +1856,217 @@ export class Call {
     if (!isReconnecting && this.ringing && !this.isCreatedByMe) {
       // signals other users that I have accepted the incoming call.
       await this.accept();
-      if (this.leaveGeneration !== joinLeaveGeneration) return joinResponse;
+      if (this.leaveGeneration !== joinLeaveGeneration) return;
     }
 
     if (this.streamClient._hasConnectionID()) {
       this.watching = true;
       this.clientState.registerOrUpdateCall(this);
     }
+  };
 
-    return joinResponse;
+  /**
+   * Joins with the fast join (3RTT): one coordinator `fast_join` request,
+   * then one SFU `FastJoin` request per candidate until an SFU takes the
+   * client. The subscriber offer comes in the `FastJoin` response; the
+   * publisher negotiates with `SetPublisher` once tracks are published.
+   *
+   * @returns `true` if the join is done or superseded by a leave, `false` if
+   * the caller should use the regular join instead.
+   */
+  private doFastJoin = async (
+    data: JoinCallData | undefined,
+    supersededByLeave: () => boolean,
+  ): Promise<boolean> => {
+    const { dangerouslyForceCodec, subscriberFmtpLine } =
+      this.clientPublishOptions || {};
+    const localWork = Promise.all([
+      getClientDetails(),
+      getGenericSdp('recvonly', dangerouslyForceCodec, subscriberFmtpLine),
+    ]);
+    const user = this.streamClient.user;
+    const failedSfus: string[] = [];
+    for (let round = 0; round < 2; round++) {
+      let response: FastJoinCallResponse | undefined;
+      try {
+        response = await this.clientEventReporter.track(
+          this.cid,
+          'CoordinatorJoin',
+          async () => {
+            const res = await requestFastJoin(
+              this.streamClient,
+              this.type,
+              this.id,
+              {
+                ...data,
+                location: 'auto',
+                e2ee: !!this.e2eeManager,
+                user_details: user
+                  ? { id: user.id, name: user.name }
+                  : undefined,
+                migrating_from_list: failedSfus.length
+                  ? [...failedSfus]
+                  : undefined,
+              },
+              supersededByLeave,
+            );
+            // the success event needs the call session from the response
+            if (res && !supersededByLeave()) {
+              await this.applyCoordinatorJoinResponse(res, data);
+            }
+            return res;
+          },
+        );
+      } catch (err) {
+        if (err instanceof FastJoinUnavailableError) {
+          this.logger.info('Fast join unavailable, joining regularly', err);
+          return false;
+        }
+        throw err;
+      }
+      if (!response || supersededByLeave()) return true;
+      const [clientDetails, subscriberSdp] = await localWork;
+      if (supersededByLeave()) return true;
+
+      const { candidates, stats_options: statsOptions } = response;
+      let unavailable = 0;
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i];
+        const isLast = i === candidates.length - 1;
+        const sfuClient: StreamSfuClient = new StreamSfuClient({
+          tag: String(this.sfuClientTag++),
+          cid: this.cid,
+          dispatcher: this.dispatcher,
+          credentials: candidate,
+          streamClient: this.streamClient,
+          enableTracing: statsOptions.enable_rtc_stats,
+          joinResponseTimeout: this.joinResponseTimeout,
+          rpcRequestTimeout: this.rpcRequestTimeout,
+          onSignalClose: (reason) =>
+            this.handleSfuSignalClose(sfuClient, reason),
+        });
+        this.unifiedSessionId ??= sfuClient.sessionId;
+        let result: FastJoinResponse | undefined;
+        let outcome: FastJoinOutcome;
+        try {
+          result = await sfuClient.fastJoin(
+            {
+              setupGrant: candidate.setup_grant,
+              unifiedSessionId: this.unifiedSessionId,
+              publisherSdp: '',
+              tracks: [],
+              subscriberSdp,
+              audioReceiveSlots: 0,
+              clientDetails,
+              capabilities: Array.from(this.clientCapabilities),
+              source: ParticipantSource.WEBRTC_UNSPECIFIED,
+              preferredPublishOptions: this.getPreferredPublishOptions(),
+              preferredSubscribeOptions: this.getPreferredSubscribeOptions(),
+            },
+            isLast
+              ? (this.rpcRequestTimeout ?? 5000)
+              : Call.FAST_JOIN_CANDIDATE_TIMEOUT_MS,
+          );
+          outcome = classifyFastJoinResponse(result);
+        } catch (err) {
+          outcome = classifyFastJoinError(err);
+          this.logger.warn(`FastJoin to ${sfuClient.edgeName} failed`, err);
+        }
+        if (supersededByLeave()) {
+          sfuClient.close(StreamSfuClient.JOIN_FAILED, 'Join superseded');
+          return true;
+        }
+        if (outcome === 'joined' && result) {
+          await this.applyFastJoin(sfuClient, candidate, result, {
+            clientDetails,
+            statsOptions,
+          });
+          return true;
+        }
+
+        sfuClient.close(StreamSfuClient.JOIN_FAILED, `FastJoin ${outcome}`);
+        if (result?.error) {
+          this.logger.warn(
+            `FastJoin to ${sfuClient.edgeName}: ${outcome}`,
+            result.error,
+          );
+        }
+        if (outcome === 'legacy') return false;
+        if (outcome === 'refused') {
+          throw new SfuJoinError({
+            error: result?.error,
+            reconnectStrategy: WebsocketReconnectStrategy.DISCONNECT,
+          });
+        }
+        if (outcome === 'unavailable') unavailable++;
+      }
+      if (unavailable === candidates.length) return false;
+      failedSfus.push(...candidates.map((c) => c.server.edge_name));
+    }
+    return false;
+  };
+
+  /**
+   * Sets the call up after a successful `FastJoin`, the way the regular join
+   * does after the SFU `JoinResponse`.
+   */
+  private applyFastJoin = async (
+    sfuClient: StreamSfuClient,
+    candidate: FastJoinCandidate,
+    result: FastJoinResponse,
+    opts: { clientDetails: ClientDetails; statsOptions: StatsOptions },
+  ) => {
+    const { clientDetails, statsOptions } = opts;
+    const { server, token, ice_servers } = candidate;
+    this.credentials = { server, token, ice_servers };
+    this.lastStatsOptions = statsOptions;
+    this.sfuClient = sfuClient;
+    this.trackSubscriptionManager.setSfuClient(sfuClient);
+    this.currentPublishOptions = result.publishOptions;
+    this.fastReconnectDeadlineSeconds = result.fastReconnectDeadlineSeconds;
+    if (result.callState) {
+      this.state.updateFromSfuCallState(result.callState, sfuClient.sessionId);
+    }
+    this.state.setCallingState(CallingState.JOINED);
+    this.hasJoinedOnce = true;
+
+    await this.initPublisherAndSubscriber({
+      sfuClient,
+      connectionConfig: toRtcConfiguration(ice_servers),
+      clientDetails,
+      statsOptions,
+      publishOptions: result.publishOptions,
+      closePreviousInstances: true,
+      unifiedSessionId: this.unifiedSessionId!,
+    });
+    if (result.subscriberSdp) {
+      this.dispatcher.dispatch(
+        {
+          eventPayload: {
+            oneofKind: 'subscriberOffer',
+            subscriberOffer: {
+              sdp: result.subscriberSdp,
+              negotiationId: result.subscriberNegotiationId,
+              iceRestart: false,
+            },
+          },
+        },
+        sfuClient.tag,
+      );
+    }
+
+    if (!this.watching) {
+      // the coordinator websocket may connect after the fast join
+      const joinLeaveGeneration = this.leaveGeneration;
+      this.streamClient.connectionIdPromise
+        ?.then(async () => {
+          if (this.leaveGeneration !== joinLeaveGeneration) return;
+          await this.api.get();
+          this.watching = true;
+          this.clientState.registerOrUpdateCall(this);
+        })
+        .catch((err) => this.logger.warn('Failed to watch the call', err));
+    }
   };
 
   /**
