@@ -796,6 +796,37 @@ describe('CallState', () => {
           state.updateFromEvent(startedEvent('https://cdn/new.m3u8'));
           expect(state.playbackType.type).toBe('webrtc');
         });
+
+        it('moves an HLS viewer to a new playlist from a refreshed call, when the event was missed', () => {
+          const state = new CallState();
+          state.setPlaybackType({
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          });
+
+          // e.g. the re-watch after the WS reconnects
+          state.updateFromCallResponse(
+            fromPartial({
+              egress: { hls: { playlist_url: 'https://cdn/new.m3u8' } },
+            }),
+          );
+          expect(state.playbackType).toEqual({
+            type: 'hls',
+            playlistUrl: 'https://cdn/new.m3u8',
+          });
+        });
+
+        it('keeps the playlist when a refreshed call has no running broadcast', () => {
+          const state = new CallState();
+          const playback = {
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          } as const;
+          state.setPlaybackType(playback);
+
+          state.updateFromCallResponse(fromPartial({ egress: {} }));
+          expect(state.playbackType).toBe(playback);
+        });
       });
 
       it('handles call.hls_broadcasting_stopped events', () => {

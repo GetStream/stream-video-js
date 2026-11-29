@@ -2,11 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HlsStatsTracer } from '../HlsStatsTracer';
 import type { HlsPlaybackState } from '../../../hls/types';
 
-/** A started tracer; the clock starts at 0. */
+/** A tracer; the clock starts at 0. */
 const setup = () => {
-  const onFirstPlay = vi.fn();
   const tracer = new HlsStatsTracer();
-  tracer.start(onFirstPlay);
   let now = 0;
   const advanceTo = (ms: number) => {
     vi.advanceTimersByTime(ms - now);
@@ -22,7 +20,7 @@ const setup = () => {
     advanceTo(ms);
     return tracer.sample();
   };
-  return { tracer, at, advanceTo, events, sample, onFirstPlay };
+  return { tracer, at, advanceTo, events, sample };
 };
 
 describe('HlsStatsTracer', () => {
@@ -97,15 +95,13 @@ describe('HlsStatsTracer', () => {
     expect(events()).toEqual([]);
   });
 
-  it('reports the first play once, and the end of the stream', () => {
-    const { at, events, onFirstPlay, tracer } = setup();
+  it('reports the end of the stream', () => {
+    const { at, events } = setup();
     at(0, 'playing');
     at(1_000, 'paused');
     at(2_000, 'playing');
     at(3_000, 'ended');
 
-    expect(onFirstPlay).toHaveBeenCalledTimes(1);
-    expect(tracer.hasPlayed).toBe(true);
     expect(events()).toEqual([{ type: 'stream_ended', data: null }]);
   });
 

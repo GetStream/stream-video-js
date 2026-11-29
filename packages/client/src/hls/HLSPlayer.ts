@@ -1,5 +1,6 @@
 import type { HlsJsConstructor, HlsPlaybackState } from './types';
-import type { HLSPlaybackStats } from '../gen/shims';
+import type { HLSPlaybackStats } from '../gen/coordinator';
+import { HlsStatsTracer } from '../stats/hls/HlsStatsTracer';
 
 type HlsJsInstance = InstanceType<HlsJsConstructor>;
 
@@ -83,7 +84,7 @@ export class HlsPlaybackError extends Error {
 }
 
 /** What the player reads from the stream and the `<video>` for a report. */
-export type HlsPlayerSample = Pick<
+export type HlsPlayerMetrics = Pick<
   HLSPlaybackStats,
   | 'bitrate_kbps'
   | 'width'
@@ -125,7 +126,7 @@ const getLiveStartPosition = (
 };
 
 export type HLSPlayerOptions = {
-  /** Called when the player's state changes; it starts in `loading`. */
+  /** Called with the initial `loading` on `start()`, then on each change. */
   onStateChange?: (state: HlsPlaybackState) => void;
   /** Called when playback can't start or can't recover. */
   onError?: (error: HlsPlaybackError) => void;
@@ -147,6 +148,8 @@ export class HLSPlayer {
   private readonly onStateChange: (state: HlsPlaybackState) => void;
   private readonly onError: (error: HlsPlaybackError) => void;
   private readonly onAutoplayBlocked: () => void;
+
+  readonly stats = new HlsStatsTracer();
 
   private hls: HlsJsInstance | undefined;
   private state: HlsPlaybackState = 'loading';
@@ -173,6 +176,8 @@ export class HLSPlayer {
   start = () => {
     if (this.isDestroyed || this.hasStarted) return;
     this.hasStarted = true;
+    // the initial state: only changes are reported after this
+    this.onStateChange(this.state);
     const { Hls, video } = this;
     for (const event of VIDEO_EVENTS) {
       video.addEventListener(event, this.onVideoEvent);
@@ -222,20 +227,16 @@ export class HLSPlayer {
     }
   };
 
-  /** The hls.js instance, or undefined when the browser plays natively. */
-  getHls = (): HlsJsInstance | undefined => this.hls;
-
   /** What the player reads from the stream and the `<video>` right now. */
-  sample = (): HlsPlayerSample => {
+  getMetrics = (): HlsPlayerMetrics => {
     const { video, hls } = this;
     const level = hls?.levels[hls.currentLevel];
 
     return {
-      // the rendition's declared `BANDWIDTH`; unknown with native playback
-      bitrate_kbps: level ? Math.round(level.bitrate / 1000) : undefined,
+      bitrate_kbps: level ? Math.round(level.bitrate / 1000) : 0,
       width: video.videoWidth,
       height: video.videoHeight,
-      dropped_frames: video.getVideoPlaybackQuality?.().droppedVideoFrames,
+      dropped_frames: video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0,
       buffer_length_ms: getBufferLengthMs(video),
       live_latency_ms: getLiveLatencyMs(video),
     };
@@ -244,6 +245,7 @@ export class HLSPlayer {
   destroy = () => {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    this.stats.stop();
     for (const event of VIDEO_EVENTS) {
       this.video.removeEventListener(event, this.onVideoEvent);
     }
@@ -291,6 +293,9 @@ export class HLSPlayer {
       return;
     }
     let state = VIDEO_STATES[event.type];
+    // a seek waiting for data at its new position is still seeking, as on
+    // Android: not a stall
+    if (state === 'buffering' && this.state === 'seeking') return;
     // before the first frame, waiting or seeking is still loading
     if (!this.hasPlayed && (state === 'buffering' || state === 'seeking')) {
       // unless the stream waits for the viewer to start it (blocked autoplay)
@@ -304,6 +309,7 @@ export class HLSPlayer {
     if (state === this.state) return;
     this.state = state;
     if (state === 'playing') this.hasPlayed = true;
+    this.stats.onState(state);
     this.onStateChange(state);
   };
 
@@ -322,6 +328,8 @@ export class HLSPlayer {
   private fail = (code: string) => {
     if (this.isStopped) return;
     this.hasFailed = true;
+    this.stats.traceError(code);
+    this.stats.stop();
     this.onError(new HlsPlaybackError(code));
   };
 }

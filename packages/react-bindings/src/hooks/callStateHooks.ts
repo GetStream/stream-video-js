@@ -269,9 +269,9 @@ export const usePlaybackType = (): PlaybackType => {
 
 /**
  * What the call's HLS player is doing, and the error that stopped it, while
- * the call is on HLS playback and `<HlsVideo />` plays it. `state` is
- * undefined otherwise, and once playback failed; `error` is cleared when
- * playback resumes.
+ * the call is on HLS playback and `<HlsVideo />` plays it; `state` is
+ * undefined otherwise. When playback fails, `state` keeps its last value, so
+ * check `error` first; `error` is cleared when playback resumes.
  *
  * @beta
  */

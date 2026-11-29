@@ -35,7 +35,6 @@ describe('HLSPlayer', () => {
     player.start();
 
     expect(instances).toHaveLength(1);
-    expect(player.getHls()).toBe(instances[0]);
     expect(instances[0].loadSource).toHaveBeenCalledWith(PLAYLIST_URL);
     expect(instances[0].attachMedia).toHaveBeenCalledWith(video);
 
@@ -53,7 +52,6 @@ describe('HLSPlayer', () => {
     player.start();
 
     expect(instances).toHaveLength(0);
-    expect(player.getHls()).toBeUndefined();
     expect(video.src).toBe(PLAYLIST_URL);
     expect(video.play).toHaveBeenCalledTimes(1);
   });
@@ -113,6 +111,38 @@ describe('HLSPlayer', () => {
       message: 'HLS playback failed: levelLoadError 404',
       code: 'levelLoadError 404',
     });
+  });
+
+  it('feeds its stats tracer before the callbacks run, and stops it on failure', () => {
+    const { Hls, instances } = createFakeHls();
+    const video = createVideo();
+    const seen: unknown[] = [];
+    const player = new HLSPlayer(Hls, video, PLAYLIST_URL, {
+      // the stats reporter reads the tracer from these callbacks
+      onStateChange: () => seen.push(player.stats.sample().stall_count),
+      onError: () => seen.push('error'),
+    });
+    player.start();
+
+    dispatchVideoEvent(video, 'playing');
+    dispatchVideoEvent(video, 'waiting'); // a stall
+    // the initial loading, the first frame, the stall
+    expect(seen).toEqual([0, 0, 1]);
+
+    instances[0].emit(Hls.Events.ERROR, {
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: 'manifestLoadError',
+      fatal: true,
+    });
+    expect(seen).toEqual([0, 0, 1, 'error']);
+    expect(
+      player.stats.take().snapshot.map(([type, , data]) => ({ type, data })),
+    ).toEqual([
+      { type: 'stall_start', data: null },
+      { type: 'error', data: { code: 'manifestLoadError' } },
+      // the failure ends the stall: nothing more is counted
+      expect.objectContaining({ type: 'stall_end' }),
+    ]);
   });
 
   it('leaves a segment 4xx to hls.js', () => {
@@ -226,7 +256,7 @@ describe('HLSPlayer', () => {
         buffered,
         seekable: timeRanges([20, 50]),
       });
-      return player.sample();
+      return player.getMetrics();
     };
 
     expect(sample(40, timeRanges([30, 46]))).toMatchObject({
@@ -288,7 +318,10 @@ describe('HLSPlayer', () => {
   });
 
   describe('state', () => {
-    /** A started player on a fresh video, and the states it reports. */
+    /**
+     * A started player on a fresh video, and the states it reports after the
+     * initial `loading`.
+     */
     const setup = () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
@@ -296,6 +329,9 @@ describe('HLSPlayer', () => {
       new HLSPlayer(Hls, video, PLAYLIST_URL, {
         onStateChange: (state) => states.push(state),
       }).start();
+      // the player reports its initial state when it starts
+      expect(states).toEqual(['loading']);
+      states.length = 0;
       return { Hls, hls: instances[0], video, states };
     };
 
@@ -354,6 +390,33 @@ describe('HLSPlayer', () => {
         'seeking',
         'playing',
       ]);
+    });
+
+    it('stays seeking while a seek waits for data, and counts no stall', () => {
+      const { Hls, instances } = createFakeHls();
+      const video = createVideo();
+      const states: string[] = [];
+      const player = new HLSPlayer(Hls, video, PLAYLIST_URL, {
+        onStateChange: (state) => states.push(state),
+      });
+      player.start();
+      expect(instances).toHaveLength(1);
+
+      dispatchVideoEvent(video, 'playing');
+      dispatchVideoEvent(video, 'seeking');
+      dispatchVideoEvent(video, 'waiting'); // the new position isn't buffered
+      dispatchVideoEvent(video, 'playing');
+
+      expect(states).toEqual(['loading', 'playing', 'seeking', 'playing']);
+      expect(player.stats.sample().stall_count).toBe(0);
+    });
+
+    it('reports a stall while playing as buffering', () => {
+      const { video, states } = setup();
+      dispatchVideoEvent(video, 'playing');
+      dispatchVideoEvent(video, 'waiting');
+
+      expect(states).toEqual(['playing', 'buffering']);
     });
 
     it('reports no state once it has failed', () => {

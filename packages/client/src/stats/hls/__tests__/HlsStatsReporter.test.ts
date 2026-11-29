@@ -1,25 +1,43 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HlsStatsReporter } from '../HlsStatsReporter';
 import { HlsStatsTracer } from '../HlsStatsTracer';
+import type { HlsPlaybackState } from '../../../hls/types';
 
 type Call = { body: any };
 
-/** The reporter's options, with the given `stats_options`. */
+/**
+ * The reporter's options, with the given `stats_options`, for a player whose
+ * stats are `tracer` and whose own metrics are empty.
+ */
 const reporterOptions = (tracer: HlsStatsTracer, options: object) => ({
   options: options as any,
   statsToken: 'token',
   callSessionId: 'session',
-  callType: 'livestream',
-  callId: 'test',
   unifiedSessionId: 'unified',
   clientDetails: {} as any,
-  tracer,
-  sample: () => tracer.sample(),
+  player: { stats: tracer, getMetrics: () => ({}) as never },
 });
 
 /**
- * A started reporter and its tracer. `respond` decides each request's outcome:
- * resolve, or throw a network error or an HTTP status.
+ * Drives `tracer` and `reporter` as the player and the manager do: the player
+ * feeds its tracer, and the manager starts the reporter on the first frame
+ * and tells it when playback failed.
+ */
+const asPlayer = (tracer: HlsStatsTracer, reporter: HlsStatsReporter) => ({
+  play: (state: HlsPlaybackState) => {
+    tracer.onState(state);
+    if (state === 'playing') reporter.start();
+  },
+  fail: (code: string) => {
+    tracer.traceError(code);
+    tracer.stop();
+    return reporter.fail(code);
+  },
+});
+
+/**
+ * A reporter, and a player to drive it with. `respond` decides each request's
+ * outcome: resolve, or throw a network error or an HTTP status.
  */
 const setup = (
   respond: (body: any, n: number) => 'ok' | 'network' | number = () => 'ok',
@@ -27,8 +45,8 @@ const setup = (
   reportingIntervalMs = 3_600_000,
 ) => {
   const calls: Call[] = [];
-  const streamClient = {
-    doAxiosRequest: vi.fn(async (_m: string, _u: string, body: any) => {
+  const api = {
+    reportHLSStats: vi.fn(async (body: any) => {
       const copy = JSON.parse(JSON.stringify(body));
       calls.push({ body: copy });
       const outcome = respond(copy, calls.length);
@@ -40,12 +58,11 @@ const setup = (
   };
   const tracer = new HlsStatsTracer();
   const reporter = new HlsStatsReporter(
-    streamClient as any,
+    api as any,
     reporterOptions(tracer, { reporting_hls_interval_ms: reportingIntervalMs }),
   );
-  reporter.start();
   const types = () => calls.map((c) => c.body.type);
-  return { calls, types, tracer, reporter };
+  return { calls, types, reporter, ...asPlayer(tracer, reporter) };
 };
 
 describe('HlsStatsReporter', () => {
@@ -57,10 +74,10 @@ describe('HlsStatsReporter', () => {
   });
 
   it('keeps `started` ahead of `ended` while retrying', async () => {
-    const { types, tracer, reporter } = setup((body, n) =>
+    const { types, play, reporter } = setup((body, n) =>
       body.type === 'started' && n === 1 ? 'network' : 'ok',
     );
-    tracer.onState('playing');
+    play('playing');
     await vi.advanceTimersByTimeAsync(0); // `started` failed, retry in 1 s
 
     const ended = reporter.stop(); // the viewer leaves meanwhile
@@ -72,31 +89,31 @@ describe('HlsStatsReporter', () => {
 
   it('does not start once stopped', async () => {
     const types: string[] = [];
-    const streamClient = {
-      doAxiosRequest: vi.fn(async (_m: string, _u: string, body: any) => {
+    const api = {
+      reportHLSStats: vi.fn(async (body: any) => {
         types.push(body.type);
       }),
     };
     const tracer = new HlsStatsTracer();
     const reporter = new HlsStatsReporter(
-      streamClient as any,
+      api as any,
       reporterOptions(tracer, { reporting_hls_interval_ms: 10_000 }),
     );
-    reporter.start();
+    const { play } = asPlayer(tracer, reporter);
 
     // e.g. the app unregistered the player as it started
     await reporter.stop();
-    tracer.onState('playing');
+    play('playing');
     await vi.advanceTimersByTimeAsync(30_000);
 
     expect(types).toEqual([]);
   });
 
   it('retries `ended` three times, with the same timestamp', async () => {
-    const { calls, types, tracer, reporter } = setup((body) =>
+    const { calls, types, play, reporter } = setup((body) =>
       body.type === 'ended' ? 'network' : 'ok',
     );
-    tracer.onState('playing');
+    play('playing');
     await vi.advanceTimersByTimeAsync(0);
 
     const ended = reporter.stop();
@@ -109,20 +126,19 @@ describe('HlsStatsReporter', () => {
 
   it('skips a `stats` report while one is sending', async () => {
     const types: string[] = [];
-    const streamClient = {
+    const api = {
       // a slow network: each report takes 25 s
-      doAxiosRequest: vi.fn(async (_m: string, _u: string, body: any) => {
+      reportHLSStats: vi.fn(async (body: any) => {
         types.push(body.type);
         await new Promise((resolve) => setTimeout(resolve, 25_000));
       }),
     };
     const tracer = new HlsStatsTracer();
     const reporter = new HlsStatsReporter(
-      streamClient as any,
+      api as any,
       reporterOptions(tracer, { reporting_hls_interval_ms: 10_000 }),
     );
-    reporter.start();
-    tracer.onState('playing');
+    asPlayer(tracer, reporter).play('playing');
     // `started` sends until 25 s: the 10 and 20 s ticks are skipped
     await vi.advanceTimersByTimeAsync(60_000);
 
@@ -134,12 +150,12 @@ describe('HlsStatsReporter', () => {
   });
 
   it('sends the events of a failed `stats` with the next one', async () => {
-    const { calls, types, tracer, reporter } = setup(
+    const { calls, types, play, reporter } = setup(
       (body, n) => (body.type === 'stats' && n === 2 ? 'network' : 'ok'),
       10_000,
     );
-    tracer.onState('playing');
-    tracer.onState('buffering'); // stall_start
+    play('playing');
+    play('buffering'); // stall_start
     await vi.advanceTimersByTimeAsync(10_000); // stats fails
     await vi.advanceTimersByTimeAsync(10_000); // next stats
 
@@ -151,28 +167,28 @@ describe('HlsStatsReporter', () => {
   });
 
   it('drops the events of a rejected report', async () => {
-    const { calls, tracer, reporter } = setup(
+    const { calls, play, reporter } = setup(
       (body, n) => (body.type === 'stats' && n === 2 ? 400 : 'ok'),
       10_000,
     );
-    tracer.onState('playing');
-    tracer.onState('buffering'); // stall_start
+    play('playing');
+    play('buffering'); // stall_start
     await vi.advanceTimersByTimeAsync(10_000); // rejected
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(calls[1].body.events.map((e: any) => e.type)).toEqual([
       'stall_start',
     ]);
-    expect(calls[2].body.events).toBeUndefined();
+    expect(calls[2].body.events).toEqual([]);
     await reporter.stop();
   });
 
   it('stops reporting when the stats token is refused', async () => {
-    const { types, tracer, reporter } = setup(
+    const { types, play, reporter } = setup(
       (body) => (body.type === 'started' ? 403 : 'ok'),
       10_000,
     );
-    tracer.onState('playing');
+    play('playing');
     await vi.advanceTimersByTimeAsync(30_000);
     await reporter.stop();
 
@@ -180,13 +196,13 @@ describe('HlsStatsReporter', () => {
   });
 
   it('keeps reporting after a failure and ends with its code', async () => {
-    const { calls, types, tracer, reporter } = setup(() => 'ok', 10_000);
-    tracer.onState('playing');
+    const { calls, types, play, reporter, fail } = setup(() => 'ok', 10_000);
+    play('playing');
     await vi.advanceTimersByTimeAsync(5_000);
 
-    await reporter.fail('fragLoadError 404');
+    await fail('fragLoadError 404');
     // a stall once playback failed is not counted
-    tracer.onState('buffering');
+    play('buffering');
     await vi.advanceTimersByTimeAsync(20_000);
     await reporter.stop();
 
@@ -197,7 +213,7 @@ describe('HlsStatsReporter', () => {
         data: { code: 'fragLoadError 404' },
       }),
     ]);
-    expect(calls[2].body.events).toBeUndefined();
+    expect(calls[2].body.events).toEqual([]);
     expect(calls[3].body).toMatchObject({
       type: 'ended',
       end_reason: 'error',
@@ -206,19 +222,22 @@ describe('HlsStatsReporter', () => {
     });
   });
 
-  it('sends only HLS events when the event buffer overflows', async () => {
-    const { calls, tracer, reporter } = setup();
-    tracer.onState('playing');
+  it('sends the newest events and the overflow marker when the buffer overflows', async () => {
+    const { calls, play, reporter } = setup();
+    play('playing');
     await vi.advanceTimersByTimeAsync(0);
     for (let i = 0; i < 60; i++) {
-      tracer.onState('buffering');
-      tracer.onState('playing');
+      play('buffering');
+      play('playing');
     }
     await reporter.stop();
 
-    const types = calls[1].body.events.map((e: any) => e.type);
-    expect(types).not.toContain('traceBufferOverflow');
-    expect(types.length).toBeGreaterThan(90);
+    const events = calls[1].body.events;
+    expect(events).toHaveLength(100);
+    expect(events[0]).toMatchObject({
+      type: 'traceBufferOverflow',
+      data: { dropped: expect.any(Number) },
+    });
   });
 
   it('sends nothing when stopped before the first frame', async () => {
@@ -228,8 +247,8 @@ describe('HlsStatsReporter', () => {
   });
 
   it('ends at once when playback fails before the first frame', async () => {
-    const { calls, types, reporter } = setup(() => 'ok', 10_000);
-    await reporter.fail('levelParsingError');
+    const { calls, types, reporter, fail } = setup(() => 'ok', 10_000);
+    await fail('levelParsingError');
     await vi.advanceTimersByTimeAsync(20_000);
     await reporter.stop();
 
@@ -252,18 +271,17 @@ describe('HlsStatsReporter interval', () => {
   /** The `stats` reports sent in a minute of playback, with these options. */
   const statsInAMinute = async (options: object) => {
     const types: string[] = [];
-    const streamClient = {
-      doAxiosRequest: vi.fn(async (_m: string, _u: string, body: any) => {
+    const api = {
+      reportHLSStats: vi.fn(async (body: any) => {
         types.push(body.type);
       }),
     };
     const tracer = new HlsStatsTracer();
     const reporter = new HlsStatsReporter(
-      streamClient as any,
+      api as any,
       reporterOptions(tracer, options),
     );
-    reporter.start();
-    tracer.onState('playing');
+    asPlayer(tracer, reporter).play('playing');
     await vi.advanceTimersByTimeAsync(60_000);
     await reporter.stop();
     return types.filter((type) => type === 'stats').length;

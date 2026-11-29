@@ -16,8 +16,8 @@ declare const timestampNsBrand: unique symbol;
  *   nowNs()                   the local clock, wire-comparable
  *   asTimestampNS(n)          brand a number already in ns (DB rows, fixtures) -- no conversion
  *
- * A request date field is typed `Date`, not this -- pass `nsToDate(t)` when handing a
- * server-sent timestamp back to the API, or `nsToRfc3339(t)` where precision matters.
+ * A request date field is typed `Date | string`, not this -- pass `nsToRfc3339(t)` when
+ * handing a server-sent timestamp back to the API, since a `Date` stops at the millisecond.
  *
  * Values above `Number.MAX_SAFE_INTEGER` are quantised to ~256ns, so ordering holds
  * but exact equality after a JSON round-trip does not.
@@ -951,7 +951,7 @@ export interface CallReportResponse {
 
 export interface CallRequest {
   channel_cid?: string;
-  starts_at?: Date;
+  starts_at?: Date | string;
   team?: string;
   video?: boolean;
   members?: Array<MemberRequest>;
@@ -1389,14 +1389,6 @@ export interface CallStatsReportReadyEvent {
    * The type of event, "call.report_ready" in this case
    */
   type: string;
-  /**
-   * Whether participants_overview is truncated by the server-side limit
-   */
-  is_trimmed?: boolean;
-  /**
-   * Top participant sessions overview
-   */
-  participants_overview?: Array<CallStatsParticipant>;
 }
 
 export interface CallStatsReportSummaryResponse {
@@ -1622,7 +1614,7 @@ export interface ClientEvent {
   /**
    * UTC timestamp at which the ICE connection was established earlier in the session, when applicable
    */
-  previously_connected_timestamp?: Date;
+  previously_connected_timestamp?: Date | string;
   /**
    * Total in-stage retries the client made before resolving (0–1000). Required on completed join events.
    */
@@ -1662,7 +1654,7 @@ export interface ClientEvent {
   /**
    * UTC timestamp at which the event was recorded
    */
-  timestamp?: Date;
+  timestamp?: Date | string;
   /**
    * Identifier of the media track the frame belongs to. Required on FirstVideoFrame; optional on FirstAudioFrame.
    */
@@ -2187,6 +2179,31 @@ export interface GroupedStatsResponse {
   unique: number;
 }
 
+export interface HLSPlaybackStats {
+  bitrate_kbps: number;
+  buffer_length_ms: number;
+  dropped_frames: number;
+  height: number;
+  live_latency_ms: number;
+  max_stall_duration_ms: number;
+  stall_count: number;
+  stall_duration_ms: number;
+  watch_duration_ms: number;
+  width: number;
+}
+
+export interface HLSPlayerEvent {
+  /**
+   * Unix time in milliseconds when the event happened
+   */
+  timestamp: number;
+  /**
+   * Event type, e.g. stall_start, stall_end, quality_change, error
+   */
+  type: string;
+  data?: Record<string, any>;
+}
+
 export interface HLSSettingsRequest {
   /**
    * Quality tracks for HLS. One of: 360p, 480p, 720p, 1080p, 1440p, portrait-360x640, portrait-480x854, portrait-720x1280, portrait-1080x1920, portrait-1440x2560
@@ -2430,6 +2447,10 @@ export interface JoinCallRequest {
    * if true and the call is created, the notification will include ring=true
    */
   ring?: boolean;
+  /**
+   * SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
+   */
+  unified_session_id?: string;
   video?: boolean;
   /**
    * List of SFU IDs to exclude when picking a new SFU for the participant
@@ -2884,6 +2905,10 @@ export interface PlaybackResponse {
    * Playback mode. One of: hls
    */
   type: 'hls';
+  /**
+   * Token to send as stats_token on HLS stats reports for this call session
+   */
+  stats_token?: string;
 }
 
 export interface PoorByCause {
@@ -3570,6 +3595,59 @@ export interface ReportClientEventResponse {
   duration: string;
 }
 
+export interface ReportHLSStatsRequest {
+  /**
+   * Call session the viewer is watching
+   */
+  call_session_id: string;
+  /**
+   * playback.stats_token from the join call response that sent the viewer to HLS
+   */
+  stats_token: string;
+  /**
+   * When the reported state happened on the client, Unix time in milliseconds (UTC). Defaults to the time the server receives the report; a time in the future is capped to it
+   */
+  timestamp: number;
+  /**
+   * Report type. One of: started, stats, ended
+   */
+  type: 'started' | 'stats' | 'ended';
+  /**
+   * SDK session ID for this call, the same value the SDK sends for its WebRTC sessions. Links the viewer's HLS and WebRTC sessions in call stats
+   */
+  unified_session_id: string;
+  /**
+   * Client-generated ID of this playback session, constant from started to ended
+   */
+  user_session_id: string;
+  browser?: string;
+  browser_version?: string;
+  /**
+   * Why playback ended, on an ended report. One of: left, error. Defaults to left
+   */
+  end_reason?: 'left' | 'error';
+  /**
+   * Player error code when end_reason is error
+   */
+  error_code?: string;
+  os?: string;
+  os_version?: string;
+  sdk?: string;
+  sdk_version?: string;
+  /**
+   * Player events since the previous report, shown on the participant timeline
+   */
+  events?: Array<HLSPlayerEvent>;
+  stats?: HLSPlaybackStats;
+}
+
+export interface ReportHLSStatsResponse {
+  /**
+   * Duration of the request in milliseconds
+   */
+  duration: string;
+}
+
 export interface ReportResponse {
   call: CallReportResponse;
   participants: ParticipantReportResponse;
@@ -4237,8 +4315,22 @@ export interface StartTranscriptionResponse {
 }
 
 export interface StatsOptions {
+  /**
+   * Whether to send WebRTC stats reports
+   */
   enable_rtc_stats: boolean;
+  /**
+   * How often to send WebRTC stats reports, in milliseconds
+   */
   reporting_interval_ms: number;
+  /**
+   * Whether to send HLS stats reports when playing the call over HLS (beta)
+   */
+  enable_hls_stats?: boolean;
+  /**
+   * How often to send HLS stats reports when playing the call over HLS, in milliseconds (beta)
+   */
+  reporting_hls_interval_ms?: number;
 }
 
 export interface StopAllRTMPBroadcastsResponse {
@@ -4507,7 +4599,7 @@ export interface UpdateCallRequest {
   /**
    * the time the call is scheduled to start
    */
-  starts_at?: Date;
+  starts_at?: Date | string;
   /**
    * Custom data for this object
    */
