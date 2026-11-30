@@ -108,21 +108,8 @@ const getBufferLengthMs = ({ buffered, currentTime }: HTMLVideoElement) => {
 const getLiveLatencyMs = ({ seekable, currentTime }: HTMLVideoElement) => {
   if (!seekable.length) return 0;
   const liveEdge = seekable.end(seekable.length - 1);
-  return Math.max(0, Math.round((liveEdge - currentTime) * 1000));
-};
 
-/**
- * Where a live stream starts: hls.js's live sync position, or with native
- * playback the live edge. Undefined when the stream isn't live.
- */
-const getLiveStartPosition = (
-  video: HTMLVideoElement,
-  hls: HlsJsInstance | undefined,
-) => {
-  if (hls) return hls.liveSyncPosition ?? undefined;
-  const { seekable } = video;
-  if (video.duration !== Infinity || !seekable.length) return undefined;
-  return seekable.end(seekable.length - 1);
+  return Math.max(0, Math.round((liveEdge - currentTime) * 1000));
 };
 
 export type HLSPlayerOptions = {
@@ -250,7 +237,6 @@ export class HLSPlayer {
       this.video.removeEventListener(event, this.onVideoEvent);
     }
     this.video.removeEventListener('error', this.onNativeError);
-    this.video.removeEventListener('play', this.startAtLiveEdge);
     this.hls?.destroy();
     this.hls = undefined;
     this.video.removeAttribute('src');
@@ -269,11 +255,6 @@ export class HLSPlayer {
       const name = (err as Error | undefined)?.name;
       if (name === 'AbortError' || name === 'NotSupportedError') return;
       if (name === 'NotAllowedError') {
-        // when the viewer starts it later, start from the live edge
-        this.video.addEventListener('play', this.startAtLiveEdge, {
-          once: true,
-        });
-        // loaded, and waiting for the viewer: not loading any more
         this.setState('paused');
         this.onAutoplayBlocked();
         return;
@@ -311,14 +292,6 @@ export class HLSPlayer {
     if (state === 'playing') this.hasPlayed = true;
     this.stats.onState(state);
     this.onStateChange(state);
-  };
-
-  private startAtLiveEdge = () => {
-    if (this.isStopped) return;
-    const position = getLiveStartPosition(this.video, this.hls);
-    if (position !== undefined && position > this.video.currentTime) {
-      this.video.currentTime = position;
-    }
   };
 
   private onNativeError = () => {

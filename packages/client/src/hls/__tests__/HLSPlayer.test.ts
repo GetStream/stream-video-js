@@ -270,53 +270,6 @@ describe('HLSPlayer', () => {
     });
   });
 
-  describe('after blocked autoplay', () => {
-    /** A video whose `currentTime` can be set, and whose play() is refused. */
-    const blockedVideo = () => {
-      const video = createVideo();
-      video.play = vi.fn().mockRejectedValue(autoplayBlocked());
-      let currentTime = 0;
-      Object.defineProperty(video, 'currentTime', {
-        configurable: true,
-        get: () => currentTime,
-        set: (time: number) => (currentTime = time),
-      });
-      return video;
-    };
-
-    it('starts at the live edge when the viewer plays', async () => {
-      const { Hls, instances } = createFakeHls();
-      const video = blockedVideo();
-      new HLSPlayer(Hls, video, PLAYLIST_URL).start();
-      const hls = instances[0];
-      video.currentTime = 4;
-      hls.emit(Hls.Events.MANIFEST_PARSED);
-      await flush();
-
-      hls.liveSyncPosition = 42;
-      dispatchVideoEvent(video, 'play');
-      expect(video.currentTime).toBe(42);
-
-      // only on that first play
-      video.currentTime = 50;
-      hls.liveSyncPosition = 60;
-      dispatchVideoEvent(video, 'play');
-      expect(video.currentTime).toBe(50);
-    });
-
-    it('starts at the end of the seekable range with native playback', async () => {
-      const { Hls } = createFakeHls(false);
-      const video = blockedVideo();
-      vi.spyOn(video, 'canPlayType').mockReturnValue('maybe');
-      setVideo(video, { duration: Infinity, seekable: timeRanges([10, 60]) });
-      new HLSPlayer(Hls, video, PLAYLIST_URL).start();
-      await flush();
-
-      dispatchVideoEvent(video, 'play');
-      expect(video.currentTime).toBe(60);
-    });
-  });
-
   describe('state', () => {
     /**
      * A started player on a fresh video, and the states it reports after the

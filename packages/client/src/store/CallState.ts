@@ -46,6 +46,7 @@ import {
   CallSettingsResponse,
   GetCallRingStateResponse,
   ClosedCaptionEvent,
+  EgressHLSResponse,
   EgressResponse,
   MemberResponse,
   OwnCapability,
@@ -1175,7 +1176,7 @@ export class CallState {
     setCurrentValue(this.egressSubject, call.egress);
     setCurrentValue(this.ingressSubject, call.ingress);
     // also catches a restart whose event was missed while the WS was down
-    this.followHlsPlaylist(call.egress.hls?.playlist_url);
+    this.updateHlsPlaylistUrl(call.egress.hls);
     const { individual_recording, composite_recording, raw_recording } =
       call.egress;
     setCurrentValue(
@@ -1289,23 +1290,21 @@ export class CallState {
     event: CallHLSBroadcastingStartedEvent,
   ) => {
     this.updateFromCallResponse(event.call);
-    this.followHlsPlaylist(event.hls_playlist_url);
   };
 
   /**
-   * A restarted broadcast plays from a new URL: a viewer on HLS moves to it.
-   * The grant and the call's `egress.hls` carry the same URL, so an unchanged
-   * one is ignored, as is an empty one (the broadcast stopped).
+   * Moves an HLS viewer to a restarted broadcast's playlist, once it runs:
+   * a starting broadcast's playlists are empty until its first segment.
    */
-  private followHlsPlaylist = (playlistUrl: string | undefined) => {
+  private updateHlsPlaylistUrl = (hls: EgressHLSResponse | undefined) => {
     const { playbackType } = this;
     if (
       playbackType.type === 'hls' &&
-      playlistUrl &&
-      playlistUrl !== playbackType.playlistUrl &&
-      isHttpsUrl(playlistUrl)
+      hls?.status === 'running' &&
+      hls.playlist_url !== playbackType.playlistUrl &&
+      isHttpsUrl(hls.playlist_url)
     ) {
-      this.setPlaybackType({ type: 'hls', playlistUrl });
+      this.setPlaybackType({ type: 'hls', playlistUrl: hls.playlist_url });
     }
   };
 
