@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.telecom.DisconnectCause
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallEndpointCompat
+import io.getstream.rn.callingx.debugLog
 import kotlinx.coroutines.channels.Channel
 
 /**
@@ -44,7 +45,16 @@ sealed class Call {
          *
          * @return true if the action was sent, false otherwise
          */
-        fun processAction(action: CallAction) = actionSource.trySend(action).isSuccess
+        fun processAction(action: CallAction): Boolean {
+            val delivered = actionSource.trySend(action).isSuccess
+            if (action is CallAction.Disconnect) {
+                debugLog(
+                    "[Callingx] Call",
+                    "[repository] processAction[$id]: Disconnect queued=$delivered, pending=$isPending, cause=${action.cause.code}",
+                )
+            }
+            return delivered
+        }
     }
 
     /**
