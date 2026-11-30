@@ -20,6 +20,12 @@ const VIDEO_EVENTS = [...Object.keys(VIDEO_STATES), 'seeked'];
 /** `HTMLMediaElement.HAVE_FUTURE_DATA`: enough data to play on. */
 const HAVE_FUTURE_DATA = 3;
 
+/**
+ * How long a stream may load before its first frame: a stream that never
+ * becomes playable fails with `load_timeout`, as on iOS and Android.
+ */
+const FIRST_FRAME_TIMEOUT_MS = 60_000;
+
 /** Request Timeout and Too Many Requests: 4xx responses worth retrying. */
 const TRANSIENT_CLIENT_ERRORS = new Set([408, 429]);
 
@@ -144,6 +150,7 @@ export class HLSPlayer {
   private hasStarted = false;
   private isDestroyed = false;
   private hasFailed = false;
+  private firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     Hls: HlsJsConstructor,
@@ -164,6 +171,10 @@ export class HLSPlayer {
     this.hasStarted = true;
     // the initial state: only changes are reported after this
     this.onStateChange(this.state);
+    this.firstFrameTimer = setTimeout(() => {
+      this.hls?.stopLoad();
+      this.fail('load_timeout');
+    }, FIRST_FRAME_TIMEOUT_MS);
     const { Hls, video } = this;
     for (const event of VIDEO_EVENTS) {
       video.addEventListener(event, this.onVideoEvent);
@@ -195,13 +206,28 @@ export class HLSPlayer {
           this.fail(`${data.details} ${data.response.code}`);
           return;
         }
-        if (!data.fatal) return;
+        // a load hls.js retries, or the media error it recovers from: a
+        // stream that never plays ends with it
+        const traceRecoverable = (code: string) => {
+          if (!this.hasPlayed) this.stats.traceError(code);
+        };
+        if (!data.fatal) {
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            traceRecoverable(
+              data.response?.code
+                ? `${data.details} ${data.response.code}`
+                : data.details,
+            );
+          }
+          return;
+        }
 
         if (
           data.type === Hls.ErrorTypes.MEDIA_ERROR &&
           !this.hasRecoveredMedia
         ) {
           this.hasRecoveredMedia = true;
+          traceRecoverable(data.details);
           hls.recoverMediaError();
           return;
         }
@@ -240,6 +266,7 @@ export class HLSPlayer {
   destroy = () => {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    clearTimeout(this.firstFrameTimer);
     this.stats.stop();
     for (const event of VIDEO_EVENTS) {
       this.video.removeEventListener(event, this.onVideoEvent);
@@ -263,6 +290,8 @@ export class HLSPlayer {
       const name = (err as Error | undefined)?.name;
       if (name === 'AbortError' || name === 'NotSupportedError') return;
       if (name === 'NotAllowedError') {
+        // the stream waits for the viewer, not the other way round
+        clearTimeout(this.firstFrameTimer);
         this.setState('paused');
         this.onAutoplayBlocked();
         return;
@@ -295,7 +324,10 @@ export class HLSPlayer {
   private setState = (state: HlsPlaybackState) => {
     if (state === this.state) return;
     this.state = state;
-    if (state === 'playing') this.hasPlayed = true;
+    if (state === 'playing') {
+      this.hasPlayed = true;
+      clearTimeout(this.firstFrameTimer);
+    }
     this.stats.onState(state);
     this.onStateChange(state);
   };
@@ -307,6 +339,7 @@ export class HLSPlayer {
   private fail = (code: string) => {
     if (this.isStopped) return;
     this.hasFailed = true;
+    clearTimeout(this.firstFrameTimer);
     this.stats.traceError(code);
     this.stats.stop();
     this.onError(new HlsPlaybackError(code));

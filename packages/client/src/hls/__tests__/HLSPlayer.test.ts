@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HLSPlayer } from '../HLSPlayer';
 import {
   autoplayBlocked,
@@ -163,6 +163,77 @@ describe('HLSPlayer', () => {
     buffered('main', 3_000_000, 6);
     buffered('audio', 500_000, 6); // a separate audio track isn't the video
     expect(player.stats.sample().bitrate_kbps).toBe(4_000);
+  });
+
+  it('records the network errors hls.js retries, not its other warnings', () => {
+    const { Hls, instances } = createFakeHls();
+    const player = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL);
+    player.start();
+    instances[0].emit(Hls.Events.ERROR, {
+      type: Hls.ErrorTypes.MEDIA_ERROR,
+      details: 'bufferStalledError',
+      fatal: false,
+    });
+    expect(player.stats.getErrorCode()).toBeUndefined();
+
+    instances[0].emit(Hls.Events.ERROR, {
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: 'levelLoadError',
+      fatal: false,
+      response: { code: 500 },
+    });
+    expect(player.stats.getErrorCode()).toBe('levelLoadError 500');
+  });
+
+  describe('a stream that never plays', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('fails with load_timeout after 60 s without a first frame', () => {
+      const { Hls, instances } = createFakeHls();
+      const onError = vi.fn();
+      new HLSPlayer(Hls, createVideo(), PLAYLIST_URL, { onError }).start();
+
+      vi.advanceTimersByTime(59_999);
+      expect(onError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onError.mock.calls[0][0]).toMatchObject({ code: 'load_timeout' });
+      expect(instances[0].stopLoad).toHaveBeenCalled();
+    });
+
+    it('does not time out once it played, or once destroyed', () => {
+      const { Hls } = createFakeHls();
+      const onError = vi.fn();
+      const video = createVideo();
+      new HLSPlayer(Hls, video, PLAYLIST_URL, { onError }).start();
+      dispatchVideoEvent(video, 'playing');
+
+      const other = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL, {
+        onError,
+      });
+      other.start();
+      other.destroy();
+
+      vi.advanceTimersByTime(120_000);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('does not time out while autoplay is blocked', async () => {
+      const { Hls, instances } = createFakeHls();
+      const onError = vi.fn();
+      const video = createVideo();
+      video.play = vi.fn().mockRejectedValue(autoplayBlocked());
+      new HLSPlayer(Hls, video, PLAYLIST_URL, { onError }).start();
+      instances[0].emit(Hls.Events.MANIFEST_PARSED);
+      await vi.advanceTimersByTimeAsync(0); // the blocked `play()`
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(onError).not.toHaveBeenCalled();
+    });
   });
 
   it('leaves a segment 4xx to hls.js', () => {

@@ -28,7 +28,8 @@ const asPlayer = (tracer: HlsStatsTracer, reporter: HlsStatsReporter) => ({
   fail: (code: string) => {
     tracer.traceError(code);
     tracer.stop();
-    return reporter.fail(code);
+    // as the manager does: the player doesn't recover
+    return reporter.stop();
   },
 });
 
@@ -61,7 +62,7 @@ const setup = (
   const types = () => calls.map((c) => c.body.type);
   // as the manager does, when the player starts loading
   reporter.start();
-  return { calls, types, reporter, ...asPlayer(tracer, reporter) };
+  return { calls, types, reporter, tracer, ...asPlayer(tracer, reporter) };
 };
 
 describe('HlsStatsReporter', () => {
@@ -247,6 +248,28 @@ describe('HlsStatsReporter', () => {
     expect(types()).toEqual(['started', 'ended']);
     expect(calls[1].body).toMatchObject({ end_reason: 'left' });
     expect(calls[1].body.events).toEqual([]);
+  });
+
+  it('ends with the retried error when stopped before the first frame', async () => {
+    const { calls, types, reporter, tracer } = setup();
+    tracer.traceError('levelLoadError 500');
+    await reporter.stop(); // the viewer leaves while the load is retried
+
+    expect(types()).toEqual(['started', 'ended']);
+    expect(calls[1].body).toMatchObject({
+      end_reason: 'error',
+      error_code: 'levelLoadError 500',
+    });
+  });
+
+  it('ends as left once the stream played after a retried error', async () => {
+    const { calls, reporter, tracer, play } = setup();
+    tracer.traceError('levelLoadError 500');
+    play('playing');
+    await reporter.stop();
+
+    expect(calls[1].body).toMatchObject({ end_reason: 'left' });
+    expect(calls[1].body).not.toHaveProperty('error_code');
   });
 
   it('sends `started` and `ended` when playback fails before the first frame', async () => {

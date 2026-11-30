@@ -49,7 +49,6 @@ export class HlsStatsReporter {
   private isStarted = false;
   private isStopped = false;
   private isTokenRefused = false;
-  private errorCode: string | undefined;
 
   constructor(
     api: CallApi,
@@ -109,22 +108,16 @@ export class HlsStatsReporter {
 
     if (!this.isStarted) return;
 
+    const errorCode = this.player.stats.getErrorCode();
     await this.send(
       {
         type: 'ended',
         stats: this.sample(),
-        end_reason: this.errorCode ? 'error' : 'left',
-        error_code: this.errorCode,
+        end_reason: errorCode ? 'error' : 'left',
+        error_code: errorCode,
       },
       true,
     );
-  };
-
-  /** A failure ends the session at once: the player doesn't recover. */
-  fail = async (code: string) => {
-    if (this.isStopped || this.errorCode) return;
-    this.errorCode = code;
-    await this.stop();
   };
 
   private sample = (): HLSPlaybackStats => ({

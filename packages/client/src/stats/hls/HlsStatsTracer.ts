@@ -30,6 +30,7 @@ export class HlsStatsTracer {
   private mediaBytes = 0;
   private mediaSeconds = 0;
 
+  private errorCode: string | undefined;
   private hasPlayed = false;
   private isStalled = false;
   private isStopped = false;
@@ -38,6 +39,7 @@ export class HlsStatsTracer {
     if (this.isStopped || next === this.state) return;
 
     this.closeSpan();
+    if (next === 'playing') this.errorCode = undefined;
     if (next === 'playing' && !this.hasPlayed) {
       this.hasPlayed = true;
       this.events.trace('first_frame', null);
@@ -81,10 +83,18 @@ export class HlsStatsTracer {
     };
   };
 
-  /** Also after `stop()`, so the final report carries the failure. */
+  /**
+   * An error: the session ends with it unless playback recovers. A repeat of
+   * the same code isn't traced again. Also after `stop()`, so the final
+   * report carries a failure.
+   */
   traceError = (code: string) => {
-    this.events.trace('error', { code });
+    if (code !== this.errorCode) this.events.trace('error', { code });
+    this.errorCode = code;
   };
+
+  /** The error playback hasn't recovered from, if any. */
+  getErrorCode = () => this.errorCode;
 
   take = (): TraceSlice => this.events.take();
 

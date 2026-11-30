@@ -39,6 +39,7 @@ export default function HlsViewerPage(props: ServerSideCredentialsProps) {
     const _call = _client.call(callType, callId);
     setClient(_client);
     setCall(_call);
+    window.client = _client;
     window.call = _call;
     _call
       .join({ enableHlsPlayback: true })

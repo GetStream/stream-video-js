@@ -132,7 +132,8 @@ export class HlsPlaybackManager {
       onError: (error) => {
         this.logger.error(error.message, error);
         unmarkBlocked();
-        void reporter?.fail(error.code);
+        // the player doesn't recover: its tracer holds the error
+        void reporter?.stop();
         this.state.setHlsPlaybackError(error);
       },
       onAutoplayBlocked: () => {

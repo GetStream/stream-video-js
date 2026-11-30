@@ -136,6 +136,22 @@ describe('HlsStatsTracer', () => {
     });
   });
 
+  it('keeps an error until playback recovers', () => {
+    const { tracer, at, events } = setup();
+    tracer.traceError('levelLoadError 500');
+    tracer.traceError('levelLoadError 500'); // the same retry again
+    tracer.traceError('levelLoadError 503');
+    expect(tracer.getErrorCode()).toBe('levelLoadError 503');
+
+    at(0, 'playing'); // recovered: the error is forgotten
+    expect(tracer.getErrorCode()).toBeUndefined();
+    expect(events()).toEqual([
+      { type: 'error', data: { code: 'levelLoadError 500' } },
+      { type: 'error', data: { code: 'levelLoadError 503' } },
+      { type: 'first_frame', data: null },
+    ]);
+  });
+
   it('measures the bitrate of the media buffered, across qualities', () => {
     const tracer = new HlsStatsTracer();
     expect(tracer.sample().bitrate_kbps).toBe(0);
