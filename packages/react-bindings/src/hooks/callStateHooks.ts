@@ -286,6 +286,22 @@ export const useHlsPlaybackState = (): {
 };
 
 /**
+ * The hls.js instance that plays the call's HLS stream, for apps that handle
+ * it on their own: its events, its qualities. Pass hls.js's type:
+ * `useHlsInstance<Hls>()`. A restarted broadcast gets a new instance;
+ * undefined while no player plays, and with the browser's native HLS.
+ *
+ * The SDK owns it: don't destroy it, load another source or attach it to
+ * another element.
+ *
+ * @beta
+ */
+export const useHlsInstance = <Hls = unknown>(): Hls | undefined => {
+  const { hlsInstance$ } = useCallState();
+  return useObservableValue(hlsInstance$) as Hls | undefined;
+};
+
+/**
  * Utility hook providing the actual start time of the current session.
  * Useful for calculating the call duration.
  */

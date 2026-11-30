@@ -8,16 +8,17 @@ interface HlsJsInstance {
   recoverMediaError(): void;
   stopLoad(): void;
   destroy(): void;
-  /** The renditions in the playlist; `bitrate` is its `BANDWIDTH`, in bps. */
-  readonly levels: ReadonlyArray<{ readonly bitrate: number }>;
-  /** The index of the rendition playing, `-1` before one plays. */
-  readonly currentLevel: number;
   /**
    * Where live playback should be: the target distance from the live edge,
    * in seconds of media time. `null` before the playlist loads, or when the
    * stream isn't live.
    */
   readonly liveSyncPosition: number | null;
+  /**
+   * The recording time of the frame playing, from the playlist's
+   * `#EXT-X-PROGRAM-DATE-TIME`. `null` when the playlist has none.
+   */
+  readonly playingDate: Date | null;
 }
 
 /**
@@ -29,7 +30,7 @@ interface HlsJsInstance {
 export interface HlsJsConstructor {
   new (config?: any): HlsJsInstance;
   isSupported(): boolean;
-  Events: { MANIFEST_PARSED: string; ERROR: string };
+  Events: { MANIFEST_PARSED: string; ERROR: string; FRAG_BUFFERED: string };
   ErrorTypes: { NETWORK_ERROR: string; MEDIA_ERROR: string };
   ErrorDetails: {
     MANIFEST_LOAD_ERROR: string;

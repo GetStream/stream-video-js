@@ -158,6 +158,7 @@ export class CallState {
   private hlsPlaybackErrorSubject = new BehaviorSubject<
     HlsPlaybackError | undefined
   >(undefined);
+  private hlsInstanceSubject = new BehaviorSubject<unknown>(undefined);
   private startedAtSubject = new BehaviorSubject<Date | undefined>(undefined);
   private participantCountSubject = new BehaviorSubject<number>(0);
   private anonymousParticipantCountSubject = new BehaviorSubject<number>(0);
@@ -289,6 +290,19 @@ export class CallState {
    * @beta
    */
   hlsPlaybackError$: Observable<HlsPlaybackError | undefined>;
+
+  /**
+   * The hls.js instance that plays the call's HLS stream, for apps that
+   * handle it on their own: its events, its qualities. A restarted broadcast
+   * gets a new one; undefined while no player plays, and with the browser's
+   * native HLS (Safari without Media Source Extensions).
+   *
+   * The SDK owns it: don't destroy it, load another source or attach it to
+   * another element.
+   *
+   * @beta
+   */
+  hlsInstance$: Observable<unknown>;
 
   /**
    * The backstage state.
@@ -499,6 +513,7 @@ export class CallState {
     this.playbackType$ = duc(this.playbackTypeSubject);
     this.hlsPlaybackState$ = duc(this.hlsPlaybackStateSubject);
     this.hlsPlaybackError$ = duc(this.hlsPlaybackErrorSubject);
+    this.hlsInstance$ = duc(this.hlsInstanceSubject);
     this.ownCapabilities$ = combineLatest([
       this.ownCapabilitiesSubject,
       this.callGrantsSubject.pipe(startWith(undefined)),
@@ -1108,6 +1123,25 @@ export class CallState {
    */
   setHlsPlaybackError = (error: HlsPlaybackError | undefined) => {
     return this.setCurrentValue(this.hlsPlaybackErrorSubject, error);
+  };
+
+  /**
+   * The hls.js instance that plays the call's HLS stream.
+   *
+   * @beta
+   */
+  get hlsInstance(): unknown {
+    return this.getCurrentValue(this.hlsInstance$);
+  }
+
+  /**
+   * Sets the hls.js instance that plays the call's HLS stream.
+   *
+   * @internal
+   * @param hls the instance, or undefined when no hls.js player plays.
+   */
+  setHlsInstance = (hls: unknown) => {
+    return this.setCurrentValue(this.hlsInstanceSubject, hls);
   };
 
   /**

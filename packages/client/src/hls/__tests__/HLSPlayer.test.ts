@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HLSPlayer } from '../HLSPlayer';
 import {
   autoplayBlocked,
@@ -84,8 +84,10 @@ describe('HLSPlayer', () => {
       expect(shouldRetry(undefined, true)).toBe(true);
       expect(shouldRetry(undefined, false)).toBe(false);
     }
-    expect(config.liveMaxLatencyDurationCount).toBe(7);
+    expect(config.liveMaxLatencyDurationCount).toBe(6);
     expect(config.backBufferLength).toBe(10);
+    expect(config.capLevelToPlayerSize).toBe(true);
+    expect(config.liveDurationInfinity).toBe(true);
   });
 
   it('fails once when a playlist answers with a 4xx', () => {
@@ -138,11 +140,100 @@ describe('HLSPlayer', () => {
     expect(
       player.stats.take().snapshot.map(([type, , data]) => ({ type, data })),
     ).toEqual([
+      { type: 'first_frame', data: null },
       { type: 'stall_start', data: null },
       { type: 'error', data: { code: 'manifestLoadError' } },
       // the failure ends the stall: nothing more is counted
       expect.objectContaining({ type: 'stall_end' }),
     ]);
+  });
+
+  it('feeds its tracer the buffered segments of the main stream', () => {
+    const { Hls, instances } = createFakeHls();
+    const player = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL);
+    player.start();
+    const buffered = (id: string, loaded: number, duration: number) =>
+      instances[0].emit(Hls.Events.FRAG_BUFFERED, {
+        id,
+        frag: { duration },
+        part: null,
+        stats: { loaded },
+      });
+
+    buffered('main', 3_000_000, 6);
+    buffered('audio', 500_000, 6); // a separate audio track isn't the video
+    expect(player.stats.sample().bitrate_kbps).toBe(4_000);
+  });
+
+  it('records the network errors hls.js retries, not its other warnings', () => {
+    const { Hls, instances } = createFakeHls();
+    const player = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL);
+    player.start();
+    instances[0].emit(Hls.Events.ERROR, {
+      type: Hls.ErrorTypes.MEDIA_ERROR,
+      details: 'bufferStalledError',
+      fatal: false,
+    });
+    expect(player.stats.getErrorCode()).toBeUndefined();
+
+    instances[0].emit(Hls.Events.ERROR, {
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: 'levelLoadError',
+      fatal: false,
+      response: { code: 500 },
+    });
+    expect(player.stats.getErrorCode()).toBe('levelLoadError 500');
+  });
+
+  describe('a stream that never plays', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('fails with load_timeout after 60 s without a first frame', () => {
+      const { Hls, instances } = createFakeHls();
+      const onError = vi.fn();
+      new HLSPlayer(Hls, createVideo(), PLAYLIST_URL, { onError }).start();
+
+      vi.advanceTimersByTime(59_999);
+      expect(onError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onError.mock.calls[0][0]).toMatchObject({ code: 'load_timeout' });
+      expect(instances[0].stopLoad).toHaveBeenCalled();
+    });
+
+    it('does not time out once it played, or once destroyed', () => {
+      const { Hls } = createFakeHls();
+      const onError = vi.fn();
+      const video = createVideo();
+      new HLSPlayer(Hls, video, PLAYLIST_URL, { onError }).start();
+      dispatchVideoEvent(video, 'playing');
+
+      const other = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL, {
+        onError,
+      });
+      other.start();
+      other.destroy();
+
+      vi.advanceTimersByTime(120_000);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('does not time out while autoplay is blocked', async () => {
+      const { Hls, instances } = createFakeHls();
+      const onError = vi.fn();
+      const video = createVideo();
+      video.play = vi.fn().mockRejectedValue(autoplayBlocked());
+      new HLSPlayer(Hls, video, PLAYLIST_URL, { onError }).start();
+      instances[0].emit(Hls.Events.MANIFEST_PARSED);
+      await vi.advanceTimersByTimeAsync(0); // the blocked `play()`
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(onError).not.toHaveBeenCalled();
+    });
   });
 
   it('leaves a segment 4xx to hls.js', () => {
@@ -270,6 +361,34 @@ describe('HLSPlayer', () => {
     });
   });
 
+  it('measures the delay from the recording time when the playlist has it', () => {
+    vi.useFakeTimers({ now: new Date('2026-11-30T14:00:11.500Z') });
+    try {
+      const { Hls, instances } = createFakeHls();
+      const video = createVideo();
+      const player = new HLSPlayer(Hls, video, PLAYLIST_URL);
+      player.start();
+      setVideo(video, {
+        currentTime: 40,
+        buffered: timeRanges([30, 46]),
+        seekable: timeRanges([20, 50]),
+      });
+
+      // no #EXT-X-PROGRAM-DATE-TIME: behind the newest segment
+      expect(player.getMetrics().live_latency_ms).toBe(10_000);
+
+      // the frame on screen was recorded at 14:00:00
+      instances[0].playingDate = new Date('2026-11-30T14:00:00.000Z');
+      expect(player.getMetrics().live_latency_ms).toBe(11_500);
+
+      // a viewer clock behind the recording clock isn't a negative delay
+      instances[0].playingDate = new Date('2026-11-30T14:00:20.000Z');
+      expect(player.getMetrics().live_latency_ms).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('state', () => {
     /**
      * A started player on a fresh video, and the states it reports after the
@@ -343,6 +462,23 @@ describe('HLSPlayer', () => {
         'seeking',
         'playing',
       ]);
+    });
+
+    it('is paused again after a seek of a paused video (hls.js to the live edge)', () => {
+      const { video, states } = setup();
+      dispatchVideoEvent(video, 'playing');
+      dispatchVideoEvent(video, 'pause');
+      dispatchVideoEvent(video, 'seeking');
+      dispatchVideoEvent(video, 'seeked');
+      expect(states).toEqual(['playing', 'paused', 'seeking', 'paused']);
+    });
+
+    it('is still loading after a seek before the first frame', () => {
+      const { video, states } = setup();
+      // hls.js seeks to its start position while the video is still paused
+      dispatchVideoEvent(video, 'seeking');
+      dispatchVideoEvent(video, 'seeked');
+      expect(states).toEqual([]);
     });
 
     it('stays seeking while a seek waits for data, and counts no stall', () => {

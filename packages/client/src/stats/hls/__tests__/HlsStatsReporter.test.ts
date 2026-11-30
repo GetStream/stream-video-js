@@ -22,18 +22,16 @@ const reporterOptions = (tracer: HlsStatsTracer, options: object) => ({
 
 /**
  * Drives `tracer` and `reporter` as the player and the manager do: the player
- * feeds its tracer, and the manager starts the reporter on the first frame
- * and tells it when playback failed.
+ * feeds its tracer, and the manager tells the reporter when playback failed.
+ * The manager starts the reporter as the player starts loading.
  */
 const asPlayer = (tracer: HlsStatsTracer, reporter: HlsStatsReporter) => ({
-  play: (state: HlsPlaybackState) => {
-    tracer.onState(state);
-    if (state === 'playing') reporter.start();
-  },
+  play: (state: HlsPlaybackState) => tracer.onState(state),
   fail: (code: string) => {
     tracer.traceError(code);
     tracer.stop();
-    return reporter.fail(code);
+    // as the manager does: the player doesn't recover
+    return reporter.stop();
   },
 });
 
@@ -64,7 +62,9 @@ const setup = (
     reporterOptions(tracer, { reporting_hls_interval_ms: reportingIntervalMs }),
   );
   const types = () => calls.map((c) => c.body.type);
-  return { calls, types, reporter, ...asPlayer(tracer, reporter) };
+  // as the manager does, when the player starts loading
+  reporter.start();
+  return { calls, types, reporter, tracer, ...asPlayer(tracer, reporter) };
 };
 
 describe('HlsStatsReporter', () => {
@@ -107,6 +107,7 @@ describe('HlsStatsReporter', () => {
 
     // e.g. the app unregistered the player as it started
     await reporter.stop();
+    reporter.start();
     play('playing');
     await vi.advanceTimersByTimeAsync(30_000);
 
@@ -144,6 +145,7 @@ describe('HlsStatsReporter', () => {
       streamClient as any,
       reporterOptions(tracer, { reporting_hls_interval_ms: 10_000 }),
     );
+    reporter.start();
     asPlayer(tracer, reporter).play('playing');
     // `started` sends until 25 s: the 10 and 20 s ticks are skipped
     await vi.advanceTimersByTimeAsync(60_000);
@@ -167,6 +169,7 @@ describe('HlsStatsReporter', () => {
 
     expect(types()).toEqual(['started', 'stats', 'stats']);
     expect(calls[2].body.events.map((e: any) => e.type)).toEqual([
+      'first_frame',
       'stall_start',
     ]);
     await reporter.stop();
@@ -183,6 +186,7 @@ describe('HlsStatsReporter', () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(calls[1].body.events.map((e: any) => e.type)).toEqual([
+      'first_frame',
       'stall_start',
     ]);
     expect(calls[2].body.events).toEqual([]);
@@ -201,31 +205,28 @@ describe('HlsStatsReporter', () => {
     expect(types()).toEqual(['started']);
   });
 
-  it('keeps reporting after a failure and ends with its code', async () => {
+  it('ends at once when playback fails, with its code', async () => {
     const { calls, types, play, reporter, fail } = setup(() => 'ok', 10_000);
     play('playing');
     await vi.advanceTimersByTimeAsync(5_000);
 
     await fail('fragLoadError 404');
-    // a stall once playback failed is not counted
+    // nothing more is reported once playback failed
     play('buffering');
     await vi.advanceTimersByTimeAsync(20_000);
     await reporter.stop();
 
-    expect(types()).toEqual(['started', 'stats', 'stats', 'ended']);
-    expect(calls[1].body.events).toEqual([
-      expect.objectContaining({
-        type: 'error',
-        data: { code: 'fragLoadError 404' },
-      }),
-    ]);
-    expect(calls[2].body.events).toEqual([]);
-    expect(calls[3].body).toMatchObject({
+    expect(types()).toEqual(['started', 'ended']);
+    expect(calls[1].body).toMatchObject({
       type: 'ended',
       end_reason: 'error',
       error_code: 'fragLoadError 404',
       stats: { watch_duration_ms: 5_000, stall_count: 0 },
     });
+    expect(calls[1].body.events.map((e: any) => e.type)).toEqual([
+      'first_frame',
+      'error',
+    ]);
   });
 
   it('sends the newest events and the overflow marker when the buffer overflows', async () => {
@@ -246,20 +247,45 @@ describe('HlsStatsReporter', () => {
     });
   });
 
-  it('sends nothing when stopped before the first frame', async () => {
-    const { types, reporter } = setup();
+  it('sends `started` and `ended` when stopped before the first frame', async () => {
+    const { calls, types, reporter } = setup();
     await reporter.stop();
-    expect(types()).toEqual([]);
+
+    expect(types()).toEqual(['started', 'ended']);
+    expect(calls[1].body).toMatchObject({ end_reason: 'left' });
+    expect(calls[1].body.events).toEqual([]);
   });
 
-  it('ends at once when playback fails before the first frame', async () => {
+  it('ends with the retried error when stopped before the first frame', async () => {
+    const { calls, types, reporter, tracer } = setup();
+    tracer.traceError('levelLoadError 500');
+    await reporter.stop(); // the viewer leaves while the load is retried
+
+    expect(types()).toEqual(['started', 'ended']);
+    expect(calls[1].body).toMatchObject({
+      end_reason: 'error',
+      error_code: 'levelLoadError 500',
+    });
+  });
+
+  it('ends as left once the stream played after a retried error', async () => {
+    const { calls, reporter, tracer, play } = setup();
+    tracer.traceError('levelLoadError 500');
+    play('playing');
+    await reporter.stop();
+
+    expect(calls[1].body).toMatchObject({ end_reason: 'left' });
+    expect(calls[1].body).not.toHaveProperty('error_code');
+  });
+
+  it('sends `started` and `ended` when playback fails before the first frame', async () => {
     const { calls, types, reporter, fail } = setup(() => 'ok', 10_000);
     await fail('levelParsingError');
     await vi.advanceTimersByTimeAsync(20_000);
     await reporter.stop();
 
-    expect(types()).toEqual(['ended']);
-    expect(calls[0].body).toMatchObject({
+    expect(types()).toEqual(['started', 'ended']);
+    expect(calls[1].body).toMatchObject({
       end_reason: 'error',
       error_code: 'levelParsingError',
     });
@@ -289,6 +315,7 @@ describe('HlsStatsReporter interval', () => {
       streamClient as any,
       reporterOptions(tracer, options),
     );
+    reporter.start();
     asPlayer(tracer, reporter).play('playing');
     await vi.advanceTimersByTimeAsync(60_000);
     await reporter.stop();

@@ -20,6 +20,12 @@ const VIDEO_EVENTS = [...Object.keys(VIDEO_STATES), 'seeked'];
 /** `HTMLMediaElement.HAVE_FUTURE_DATA`: enough data to play on. */
 const HAVE_FUTURE_DATA = 3;
 
+/**
+ * How long a stream may load before its first frame: a stream that never
+ * becomes playable fails with `load_timeout`, as on iOS and Android.
+ */
+const FIRST_FRAME_TIMEOUT_MS = 60_000;
+
 /** Request Timeout and Too Many Requests: 4xx responses worth retrying. */
 const TRANSIENT_CLIENT_ERRORS = new Set([408, 429]);
 
@@ -62,10 +68,10 @@ const HLS_CONFIG = {
   playlistLoadPolicy: loadPolicy(20_000),
   fragLoadPolicy: loadPolicy(120_000),
   liveSyncDurationCount: 3,
-  liveMaxLatencyDurationCount: 7,
-  // Media already played, kept for small seeks back. hls.js keeps all of it
-  // by default, which grows without limit over a long live stream.
+  liveMaxLatencyDurationCount: 6,
   backBufferLength: 10,
+  capLevelToPlayerSize: true,
+  liveDurationInfinity: true,
 };
 
 /**
@@ -86,12 +92,7 @@ export class HlsPlaybackError extends Error {
 /** What the player reads from the stream and the `<video>` for a report. */
 export type HlsPlayerMetrics = Pick<
   HLSPlaybackStats,
-  | 'bitrate_kbps'
-  | 'width'
-  | 'height'
-  | 'dropped_frames'
-  | 'buffer_length_ms'
-  | 'live_latency_ms'
+  'width' | 'height' | 'dropped_frames' | 'buffer_length_ms' | 'live_latency_ms'
 >;
 
 /** The media buffered ahead of the playhead, in milliseconds. */
@@ -104,7 +105,11 @@ const getBufferLengthMs = ({ buffered, currentTime }: HTMLVideoElement) => {
   return 0;
 };
 
-/** How far the playhead is behind the live edge, in milliseconds. */
+/**
+ * How far the playhead is behind the newest segment in the playlist, in
+ * milliseconds. Leaves out the time before a segment is listed: use only
+ * without the segments' recording time.
+ */
 const getLiveLatencyMs = ({ seekable, currentTime }: HTMLVideoElement) => {
   if (!seekable.length) return 0;
   const liveEdge = seekable.end(seekable.length - 1);
@@ -145,6 +150,7 @@ export class HLSPlayer {
   private hasStarted = false;
   private isDestroyed = false;
   private hasFailed = false;
+  private firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     Hls: HlsJsConstructor,
@@ -165,6 +171,10 @@ export class HLSPlayer {
     this.hasStarted = true;
     // the initial state: only changes are reported after this
     this.onStateChange(this.state);
+    this.firstFrameTimer = setTimeout(() => {
+      this.hls?.stopLoad();
+      this.fail('load_timeout');
+    }, FIRST_FRAME_TIMEOUT_MS);
     const { Hls, video } = this;
     for (const event of VIDEO_EVENTS) {
       video.addEventListener(event, this.onVideoEvent);
@@ -174,6 +184,11 @@ export class HLSPlayer {
       const hls = new Hls(HLS_CONFIG);
       this.hls = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, this.play);
+      hls.on(Hls.Events.FRAG_BUFFERED, (_event, { id, frag, part, stats }) => {
+        // the main stream: its video, and the audio muxed with it
+        if (id !== 'main') return;
+        this.stats.onSegment(stats.loaded, (part ?? frag).duration);
+      });
       const playlistLoadErrors = new Set<string>([
         Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
         Hls.ErrorDetails.LEVEL_LOAD_ERROR,
@@ -191,13 +206,28 @@ export class HLSPlayer {
           this.fail(`${data.details} ${data.response.code}`);
           return;
         }
-        if (!data.fatal) return;
+        // a load hls.js retries, or the media error it recovers from: a
+        // stream that never plays ends with it
+        const traceRecoverable = (code: string) => {
+          if (!this.hasPlayed) this.stats.traceError(code);
+        };
+        if (!data.fatal) {
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            traceRecoverable(
+              data.response?.code
+                ? `${data.details} ${data.response.code}`
+                : data.details,
+            );
+          }
+          return;
+        }
 
         if (
           data.type === Hls.ErrorTypes.MEDIA_ERROR &&
           !this.hasRecoveredMedia
         ) {
           this.hasRecoveredMedia = true;
+          traceRecoverable(data.details);
           hls.recoverMediaError();
           return;
         }
@@ -214,24 +244,29 @@ export class HLSPlayer {
     }
   };
 
+  /** The hls.js instance; undefined before `start()` and with native HLS. */
+  getHls = (): unknown => this.hls;
+
   /** What the player reads from the stream and the `<video>` right now. */
   getMetrics = (): HlsPlayerMetrics => {
     const { video, hls } = this;
-    const level = hls?.levels[hls.currentLevel];
+    const playingDate = hls?.playingDate;
 
     return {
-      bitrate_kbps: level ? Math.round(level.bitrate / 1000) : 0,
       width: video.videoWidth,
       height: video.videoHeight,
       dropped_frames: video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0,
       buffer_length_ms: getBufferLengthMs(video),
-      live_latency_ms: getLiveLatencyMs(video),
+      live_latency_ms: playingDate
+        ? Math.max(0, Math.round(Date.now() - playingDate.getTime()))
+        : getLiveLatencyMs(video),
     };
   };
 
   destroy = () => {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    clearTimeout(this.firstFrameTimer);
     this.stats.stop();
     for (const event of VIDEO_EVENTS) {
       this.video.removeEventListener(event, this.onVideoEvent);
@@ -255,6 +290,8 @@ export class HLSPlayer {
       const name = (err as Error | undefined)?.name;
       if (name === 'AbortError' || name === 'NotSupportedError') return;
       if (name === 'NotAllowedError') {
+        // the stream waits for the viewer, not the other way round
+        clearTimeout(this.firstFrameTimer);
         this.setState('paused');
         this.onAutoplayBlocked();
         return;
@@ -266,20 +303,18 @@ export class HLSPlayer {
   private onVideoEvent = (event: Event) => {
     if (this.isStopped) return;
     const { paused, readyState } = this.video;
-    // Safari fires `playing` on a paused video when it blocks autoplay
     if (event.type === 'playing' && paused) return;
     if (event.type === 'seeked') {
-      // Safari fires no `playing` after a seek that lands on buffered media
-      if (!paused && readyState >= HAVE_FUTURE_DATA) this.setState('playing');
+      if (paused) {
+        if (this.hasPlayed) this.setState('paused');
+      } else if (readyState >= HAVE_FUTURE_DATA) {
+        this.setState('playing');
+      }
       return;
     }
     let state = VIDEO_STATES[event.type];
-    // a seek waiting for data at its new position is still seeking, as on
-    // Android: not a stall
     if (state === 'buffering' && this.state === 'seeking') return;
-    // before the first frame, waiting or seeking is still loading
     if (!this.hasPlayed && (state === 'buffering' || state === 'seeking')) {
-      // unless the stream waits for the viewer to start it (blocked autoplay)
       if (this.state === 'paused' && paused) return;
       state = 'loading';
     }
@@ -289,7 +324,10 @@ export class HLSPlayer {
   private setState = (state: HlsPlaybackState) => {
     if (state === this.state) return;
     this.state = state;
-    if (state === 'playing') this.hasPlayed = true;
+    if (state === 'playing') {
+      this.hasPlayed = true;
+      clearTimeout(this.firstFrameTimer);
+    }
     this.stats.onState(state);
     this.onStateChange(state);
   };
@@ -301,6 +339,7 @@ export class HLSPlayer {
   private fail = (code: string) => {
     if (this.isStopped) return;
     this.hasFailed = true;
+    clearTimeout(this.firstFrameTimer);
     this.stats.traceError(code);
     this.stats.stop();
     this.onError(new HlsPlaybackError(code));

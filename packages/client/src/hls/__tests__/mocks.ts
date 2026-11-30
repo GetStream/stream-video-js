@@ -9,7 +9,11 @@ export const createFakeHls = (supported = true) => {
   const instances: FakeHls[] = [];
   class FakeHls {
     static isSupported = () => supported;
-    static Events = { MANIFEST_PARSED: 'manifestParsed', ERROR: 'hlsError' };
+    static Events = {
+      MANIFEST_PARSED: 'manifestParsed',
+      ERROR: 'hlsError',
+      FRAG_BUFFERED: 'hlsFragBuffered',
+    };
     static ErrorTypes = {
       NETWORK_ERROR: 'networkError',
       MEDIA_ERROR: 'mediaError',
@@ -26,9 +30,8 @@ export const createFakeHls = (supported = true) => {
     recoverMediaError = vi.fn();
     stopLoad = vi.fn();
     destroy = vi.fn();
-    levels = [{ bitrate: 3_000 }, { bitrate: 3_300_000 }];
-    currentLevel = -1;
     liveSyncPosition: number | null = null;
+    playingDate: Date | null = null;
     config: any;
 
     constructor(config?: any) {

@@ -44,6 +44,7 @@ describe('HlsStatsTracer', () => {
       max_stall_duration_ms: 2_000,
     });
     expect(events()).toEqual([
+      { type: 'first_frame', data: null },
       { type: 'stall_start', data: null },
       { type: 'stall_end', data: { duration_ms: 2_000 } },
     ]);
@@ -63,6 +64,7 @@ describe('HlsStatsTracer', () => {
       stall_duration_ms: 24_000,
     });
     expect(events()).toEqual([
+      { type: 'first_frame', data: null },
       { type: 'stall_start', data: null },
       { type: 'stall_end', data: { duration_ms: 24_000 } },
     ]);
@@ -92,7 +94,7 @@ describe('HlsStatsTracer', () => {
       watch_duration_ms: 14_000,
       stall_count: 0,
     });
-    expect(events()).toEqual([]);
+    expect(events()).toEqual([{ type: 'first_frame', data: null }]);
   });
 
   it('reports the end of the stream', () => {
@@ -102,7 +104,11 @@ describe('HlsStatsTracer', () => {
     at(2_000, 'playing');
     at(3_000, 'ended');
 
-    expect(events()).toEqual([{ type: 'stream_ended', data: null }]);
+    // the first frame once, though playback starts twice
+    expect(events()).toEqual([
+      { type: 'first_frame', data: null },
+      { type: 'stream_ended', data: null },
+    ]);
   });
 
   it('ignores a system clock change', () => {
@@ -126,7 +132,38 @@ describe('HlsStatsTracer', () => {
       stall_count: 1,
       stall_duration_ms: 200,
       max_stall_duration_ms: 200,
+      bitrate_kbps: 0,
     });
+  });
+
+  it('keeps an error until playback recovers', () => {
+    const { tracer, at, events } = setup();
+    tracer.traceError('levelLoadError 500');
+    tracer.traceError('levelLoadError 500'); // the same retry again
+    tracer.traceError('levelLoadError 503');
+    expect(tracer.getErrorCode()).toBe('levelLoadError 503');
+
+    at(0, 'playing'); // recovered: the error is forgotten
+    expect(tracer.getErrorCode()).toBeUndefined();
+    expect(events()).toEqual([
+      { type: 'error', data: { code: 'levelLoadError 500' } },
+      { type: 'error', data: { code: 'levelLoadError 503' } },
+      { type: 'first_frame', data: null },
+    ]);
+  });
+
+  it('measures the bitrate of the media buffered, across qualities', () => {
+    const tracer = new HlsStatsTracer();
+    expect(tracer.sample().bitrate_kbps).toBe(0);
+
+    tracer.onSegment(2_000_000, 4); // 4,000 kbps
+    tracer.onSegment(1_000_000, 4); // 2,000 kbps, after a quality switch
+    expect(tracer.sample().bitrate_kbps).toBe(3_000);
+
+    tracer.onSegment(0, 4); // an empty segment isn't counted
+    tracer.stop();
+    tracer.onSegment(4_000_000, 4); // nor one after the player stopped
+    expect(tracer.sample().bitrate_kbps).toBe(3_000);
   });
 
   it('ignores states once stopped', () => {

@@ -33,13 +33,15 @@ export default function HlsViewerPage(props: ServerSideCredentialsProps) {
       apiKey,
       user: { id: user.id!, name: user.name },
       token: userToken,
-      options: { enableHlsPlayback: true },
     });
     const _call = _client.call(callType, callId);
     setClient(_client);
     setCall(_call);
+    window.client = _client;
     window.call = _call;
-    _call.join().catch((err) => console.error('Failed to join', err));
+    _call
+      .join({ enableHlsPlayback: true })
+      .catch((err) => console.error('Failed to join', err));
     return () => {
       _call
         .leave()

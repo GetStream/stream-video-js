@@ -15,7 +15,7 @@ import { HlsPlaybackError } from '../hls';
 import { UnsupportedPlaybackError } from '../errors/UnsupportedPlaybackError';
 import { CallingState } from '../store/CallingState';
 import { WebsocketReconnectStrategy } from '../gen/video/sfu/models/models';
-import type { JoinCallRequest } from '../gen/coordinator';
+import { OwnCapability, type JoinCallRequest } from '../gen/coordinator';
 import type { JoinCallRequestShim } from '../gen/shims';
 import {
   autoplayBlocked,
@@ -82,14 +82,16 @@ describe('Call HLS playback', () => {
   });
 
   describe('join', () => {
-    /** The join request's HLS fields, for an app with this opt-in. */
-    const declared = async (enableHlsPlayback: boolean) => {
-      const streamClient = new StreamClient('abc', { enableHlsPlayback });
+    /** The join request's HLS fields, for a join with this opt-in. */
+    const declared = async (enableHlsPlayback?: boolean) => {
+      const streamClient = new StreamClient('abc');
       const joining = createCall(streamClient);
       const post = vi
         .spyOn(streamClient, 'post')
         .mockRejectedValue(new Error('not sent'));
-      await joining.doJoinRequest().catch(() => {});
+      await joining
+        .join({ enableHlsPlayback, maxJoinRetries: 1 })
+        .catch(() => {});
       const request: (JoinCallRequest & JoinCallRequestShim) | undefined =
         post.mock.calls[0]?.[1];
       return {
@@ -98,7 +100,7 @@ describe('Call HLS playback', () => {
       };
     };
 
-    it('declares HLS only when the app opted in', async () => {
+    it('declares HLS only when the join opts in', async () => {
       expect(await declared(true)).toEqual({
         capabilities: ['hls'],
         hasSessionId: true,
@@ -107,6 +109,22 @@ describe('Call HLS playback', () => {
         capabilities: undefined,
         hasSessionId: false,
       });
+      expect(await declared()).toEqual({
+        capabilities: undefined,
+        hasSessionId: false,
+      });
+    });
+
+    it('keeps the opt-in out of the coordinator request', async () => {
+      const streamClient = new StreamClient('abc');
+      const joining = createCall(streamClient);
+      const post = vi
+        .spyOn(streamClient, 'post')
+        .mockRejectedValue(new Error('not sent'));
+      await joining
+        .join({ enableHlsPlayback: true, maxJoinRetries: 1 })
+        .catch(() => {});
+      expect(post.mock.calls[0]?.[1]).not.toHaveProperty('enableHlsPlayback');
     });
 
     describe('playback grant check', () => {
@@ -119,8 +137,10 @@ describe('Call HLS playback', () => {
 
       /** A call whose coordinator join answers with `response`. */
       const callAnswering = (enableHlsPlayback: boolean, response: unknown) => {
-        const streamClient = new StreamClient('abc', { enableHlsPlayback });
+        const streamClient = new StreamClient('abc');
         const joining = createCall(streamClient);
+        // what `join({ enableHlsPlayback })` sets before the request
+        (joining as any).enableHlsPlayback = enableHlsPlayback;
         const join = vi
           .spyOn(streamClient, 'post')
           .mockResolvedValue(response as never);
@@ -236,6 +256,38 @@ describe('Call HLS playback', () => {
 
       // the `call.ended` event handles that case
       setSession({ ended_at: 2 });
+      expect(leave).not.toHaveBeenCalled();
+    });
+
+    it('leaves when the live ends and it may not stay backstage', async () => {
+      await call.setup();
+      const leave = vi.spyOn(call, 'leave').mockResolvedValue();
+      joinOverHls();
+
+      call.state.setBackstage(false); // live
+      expect(leave).not.toHaveBeenCalled();
+      call.state.setBackstage(true); // the host stopped the live
+      expect(leave).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays when the live ends and it may join backstage', async () => {
+      await call.setup();
+      const leave = vi.spyOn(call, 'leave').mockResolvedValue();
+      call.permissionsContext.setPermissions([OwnCapability.JOIN_BACKSTAGE]);
+      joinOverHls();
+
+      call.state.setBackstage(false);
+      call.state.setBackstage(true);
+      expect(leave).not.toHaveBeenCalled();
+    });
+
+    it('does not leave a WebRTC call going backstage: SFU events handle it', async () => {
+      await call.setup();
+      const leave = vi.spyOn(call, 'leave').mockResolvedValue();
+      call.state.setPlaybackType({ type: 'webrtc' });
+
+      call.state.setBackstage(false);
+      call.state.setBackstage(true);
       expect(leave).not.toHaveBeenCalled();
     });
 
@@ -414,6 +466,31 @@ describe('Call HLS playback', () => {
       expect(video.volume).toBe(1);
     });
 
+    it('exposes the hls.js instance while it plays', () => {
+      const { Hls, instances } = createFakeHls();
+      const { unregister } = call.registerHlsPlayer(Hls, createVideo());
+      expect(call.state.hlsInstance).toBe(instances[0]);
+
+      // a restarted broadcast: a new player, a new instance
+      call.state.setPlaybackType({
+        type: 'hls',
+        playlistUrl: 'https://cdn.example.com/restarted.m3u8',
+      });
+      expect(instances).toHaveLength(2);
+      expect(call.state.hlsInstance).toBe(instances[1]);
+
+      unregister();
+      expect(call.state.hlsInstance).toBeUndefined();
+    });
+
+    it('exposes no hls.js instance with native HLS', () => {
+      const { Hls } = createFakeHls(false);
+      const video = createVideo();
+      video.canPlayType = () => 'maybe';
+      call.registerHlsPlayer(Hls, video);
+      expect(call.state.hlsInstance).toBeUndefined();
+    });
+
     it('follows a restarted broadcast to its new URL', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
@@ -484,6 +561,17 @@ describe('Call HLS playback', () => {
       expect(reports).toEqual([]);
     });
 
+    it('sends `started` as the player starts, before the first frame', async () => {
+      const reports = captureReports();
+      joinWithStats('token');
+      const { Hls } = createFakeHls();
+      call.registerHlsPlayer(Hls, createVideo());
+
+      // still loading: no frame yet
+      await vi.waitFor(() => expect(reports).toHaveLength(1));
+      expect(reports[0]).toMatchObject({ type: 'started', events: [] });
+    });
+
     it('reports stats for a player registered as the call turns to HLS', async () => {
       const reports = captureReports();
       call.state.setPlaybackType({ type: 'webrtc' });
@@ -506,7 +594,13 @@ describe('Call HLS playback', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
       const { unregister } = call.registerHlsPlayer(Hls, video);
-      instances[0].currentLevel = 1;
+      // a 4 s segment of 1.5 MB: 3,000 kbps
+      instances[0].emit(Hls.Events.FRAG_BUFFERED, {
+        id: 'main',
+        frag: { duration: 4 },
+        part: null,
+        stats: { loaded: 1_500_000 },
+      });
 
       dispatchVideoEvent(video, 'playing');
       instances[0].emit(Hls.Events.ERROR, {
@@ -522,7 +616,7 @@ describe('Call HLS playback', () => {
         type: 'ended',
         end_reason: 'error',
         error_code: 'levelParsingError',
-        stats: { bitrate_kbps: 3_300 },
+        stats: { bitrate_kbps: 3_000 },
       });
     });
   });
