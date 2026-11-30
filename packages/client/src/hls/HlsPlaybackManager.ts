@@ -123,7 +123,6 @@ export class HlsPlaybackManager {
     const player = new HLSPlayer(Hls, videoElement, url, {
       onStateChange: (state) => {
         if (state === 'playing') {
-          reporter?.start();
           unmarkBlocked();
           this.state.setHlsPlaybackError(undefined);
         }
@@ -147,6 +146,7 @@ export class HlsPlaybackManager {
     });
 
     const reporter = this.createReporter(player);
+    reporter?.start();
     const unmarkBlocked = () => {
       if (this.blockedAudioTracker.isBlocked(videoElement)) {
         this.blockedAudioTracker.markBlocked(videoElement, false);
@@ -160,12 +160,14 @@ export class HlsPlaybackManager {
       void reporter?.stop();
       player.destroy();
       unmarkBlocked();
+      this.state.setHlsInstance(undefined);
       this.state.setHlsPlaybackState(undefined);
       this.state.setHlsPlaybackError(undefined);
     };
 
     try {
       player.start();
+      this.state.setHlsInstance(player.getHls());
     } catch (err) {
       stop();
       throw err;

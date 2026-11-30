@@ -63,9 +63,9 @@ const HLS_CONFIG = {
   fragLoadPolicy: loadPolicy(120_000),
   liveSyncDurationCount: 3,
   liveMaxLatencyDurationCount: 7,
-  // Media already played, kept for small seeks back. hls.js keeps all of it
-  // by default, which grows without limit over a long live stream.
   backBufferLength: 10,
+  capLevelToPlayerSize: true,
+  liveDurationInfinity: true,
 };
 
 /**
@@ -86,12 +86,7 @@ export class HlsPlaybackError extends Error {
 /** What the player reads from the stream and the `<video>` for a report. */
 export type HlsPlayerMetrics = Pick<
   HLSPlaybackStats,
-  | 'bitrate_kbps'
-  | 'width'
-  | 'height'
-  | 'dropped_frames'
-  | 'buffer_length_ms'
-  | 'live_latency_ms'
+  'width' | 'height' | 'dropped_frames' | 'buffer_length_ms' | 'live_latency_ms'
 >;
 
 /** The media buffered ahead of the playhead, in milliseconds. */
@@ -104,7 +99,11 @@ const getBufferLengthMs = ({ buffered, currentTime }: HTMLVideoElement) => {
   return 0;
 };
 
-/** How far the playhead is behind the live edge, in milliseconds. */
+/**
+ * How far the playhead is behind the newest segment in the playlist, in
+ * milliseconds. Leaves out the time before a segment is listed: use only
+ * without the segments' recording time.
+ */
 const getLiveLatencyMs = ({ seekable, currentTime }: HTMLVideoElement) => {
   if (!seekable.length) return 0;
   const liveEdge = seekable.end(seekable.length - 1);
@@ -174,6 +173,11 @@ export class HLSPlayer {
       const hls = new Hls(HLS_CONFIG);
       this.hls = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, this.play);
+      hls.on(Hls.Events.FRAG_BUFFERED, (_event, { id, frag, part, stats }) => {
+        // the main stream: its video, and the audio muxed with it
+        if (id !== 'main') return;
+        this.stats.onSegment(stats.loaded, (part ?? frag).duration);
+      });
       const playlistLoadErrors = new Set<string>([
         Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
         Hls.ErrorDetails.LEVEL_LOAD_ERROR,
@@ -214,18 +218,22 @@ export class HLSPlayer {
     }
   };
 
+  /** The hls.js instance; undefined before `start()` and with native HLS. */
+  getHls = (): unknown => this.hls;
+
   /** What the player reads from the stream and the `<video>` right now. */
   getMetrics = (): HlsPlayerMetrics => {
     const { video, hls } = this;
-    const level = hls?.levels[hls.currentLevel];
+    const playingDate = hls?.playingDate;
 
     return {
-      bitrate_kbps: level ? Math.round(level.bitrate / 1000) : 0,
       width: video.videoWidth,
       height: video.videoHeight,
       dropped_frames: video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0,
       buffer_length_ms: getBufferLengthMs(video),
-      live_latency_ms: getLiveLatencyMs(video),
+      live_latency_ms: playingDate
+        ? Math.max(0, Math.round(Date.now() - playingDate.getTime()))
+        : getLiveLatencyMs(video),
     };
   };
 
@@ -266,20 +274,18 @@ export class HLSPlayer {
   private onVideoEvent = (event: Event) => {
     if (this.isStopped) return;
     const { paused, readyState } = this.video;
-    // Safari fires `playing` on a paused video when it blocks autoplay
     if (event.type === 'playing' && paused) return;
     if (event.type === 'seeked') {
-      // Safari fires no `playing` after a seek that lands on buffered media
-      if (!paused && readyState >= HAVE_FUTURE_DATA) this.setState('playing');
+      if (paused) {
+        if (this.hasPlayed) this.setState('paused');
+      } else if (readyState >= HAVE_FUTURE_DATA) {
+        this.setState('playing');
+      }
       return;
     }
     let state = VIDEO_STATES[event.type];
-    // a seek waiting for data at its new position is still seeking, as on
-    // Android: not a stall
     if (state === 'buffering' && this.state === 'seeking') return;
-    // before the first frame, waiting or seeking is still loading
     if (!this.hasPlayed && (state === 'buffering' || state === 'seeking')) {
-      // unless the stream waits for the viewer to start it (blocked autoplay)
       if (this.state === 'paused' && paused) return;
       state = 'loading';
     }

@@ -12,13 +12,16 @@ import type { CallApi } from '../../gen/coordinator/video/CallApi';
 import { hasPending, withoutConcurrency } from '../../helpers/concurrency';
 import { videoLoggerSystem } from '../../logger';
 
+type ReportedPlayer = Pick<HLSPlayer, 'stats' | 'getMetrics'>;
+
 export type HlsStatsReporterOptions = {
   options: StatsOptions;
   statsToken: string;
   callSessionId: string;
   unifiedSessionId: string;
   clientDetails: ClientDetails;
-  player: HLSPlayer;
+  /** The player's tracer and live readings: all the reporter reads. */
+  player: ReportedPlayer;
 };
 
 type Report = Pick<
@@ -37,7 +40,7 @@ export class HlsStatsReporter {
   private readonly logger = videoLoggerSystem.getLogger('HlsStatsReporter');
 
   private readonly api: CallApi;
-  private readonly player: HLSPlayer;
+  private readonly player: ReportedPlayer;
   private readonly reportingIntervalMs: number;
   private readonly session: Omit<ReportHLSStatsRequest, 'type' | 'timestamp'>;
 
@@ -81,7 +84,10 @@ export class HlsStatsReporter {
     };
   }
 
-  /** On the first frame: sends `started` and starts the `stats` reports. */
+  /**
+   * When the player starts loading: sends `started` and starts the `stats`
+   * reports. The first frame is the tracer's `first_frame` event.
+   */
   start = () => {
     if (this.isStarted || this.isStopped) return;
 
@@ -94,14 +100,14 @@ export class HlsStatsReporter {
     }, this.reportingIntervalMs);
   };
 
-  /** Sends `ended`, if playback started or failed. */
+  /** Sends `ended`, closing what `started` opened. */
   stop = async () => {
     if (this.isStopped) return;
 
     this.isStopped = true;
     clearInterval(this.intervalId);
 
-    if (!this.isStarted && !this.errorCode) return;
+    if (!this.isStarted) return;
 
     await this.send(
       {
@@ -114,11 +120,11 @@ export class HlsStatsReporter {
     );
   };
 
-  /** Before the first frame, a failure ends the session at once. */
+  /** A failure ends the session at once: the player doesn't recover. */
   fail = async (code: string) => {
     if (this.isStopped || this.errorCode) return;
     this.errorCode = code;
-    if (!this.isStarted) await this.stop();
+    await this.stop();
   };
 
   private sample = (): HLSPlaybackStats => ({

@@ -86,6 +86,8 @@ describe('HLSPlayer', () => {
     }
     expect(config.liveMaxLatencyDurationCount).toBe(7);
     expect(config.backBufferLength).toBe(10);
+    expect(config.capLevelToPlayerSize).toBe(true);
+    expect(config.liveDurationInfinity).toBe(true);
   });
 
   it('fails once when a playlist answers with a 4xx', () => {
@@ -138,11 +140,29 @@ describe('HLSPlayer', () => {
     expect(
       player.stats.take().snapshot.map(([type, , data]) => ({ type, data })),
     ).toEqual([
+      { type: 'first_frame', data: null },
       { type: 'stall_start', data: null },
       { type: 'error', data: { code: 'manifestLoadError' } },
       // the failure ends the stall: nothing more is counted
       expect.objectContaining({ type: 'stall_end' }),
     ]);
+  });
+
+  it('feeds its tracer the buffered segments of the main stream', () => {
+    const { Hls, instances } = createFakeHls();
+    const player = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL);
+    player.start();
+    const buffered = (id: string, loaded: number, duration: number) =>
+      instances[0].emit(Hls.Events.FRAG_BUFFERED, {
+        id,
+        frag: { duration },
+        part: null,
+        stats: { loaded },
+      });
+
+    buffered('main', 3_000_000, 6);
+    buffered('audio', 500_000, 6); // a separate audio track isn't the video
+    expect(player.stats.sample().bitrate_kbps).toBe(4_000);
   });
 
   it('leaves a segment 4xx to hls.js', () => {
@@ -270,6 +290,34 @@ describe('HLSPlayer', () => {
     });
   });
 
+  it('measures the delay from the recording time when the playlist has it', () => {
+    vi.useFakeTimers({ now: new Date('2026-11-30T14:00:11.500Z') });
+    try {
+      const { Hls, instances } = createFakeHls();
+      const video = createVideo();
+      const player = new HLSPlayer(Hls, video, PLAYLIST_URL);
+      player.start();
+      setVideo(video, {
+        currentTime: 40,
+        buffered: timeRanges([30, 46]),
+        seekable: timeRanges([20, 50]),
+      });
+
+      // no #EXT-X-PROGRAM-DATE-TIME: behind the newest segment
+      expect(player.getMetrics().live_latency_ms).toBe(10_000);
+
+      // the frame on screen was recorded at 14:00:00
+      instances[0].playingDate = new Date('2026-11-30T14:00:00.000Z');
+      expect(player.getMetrics().live_latency_ms).toBe(11_500);
+
+      // a viewer clock behind the recording clock isn't a negative delay
+      instances[0].playingDate = new Date('2026-11-30T14:00:20.000Z');
+      expect(player.getMetrics().live_latency_ms).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('state', () => {
     /**
      * A started player on a fresh video, and the states it reports after the
@@ -343,6 +391,23 @@ describe('HLSPlayer', () => {
         'seeking',
         'playing',
       ]);
+    });
+
+    it('is paused again after a seek of a paused video (hls.js to the live edge)', () => {
+      const { video, states } = setup();
+      dispatchVideoEvent(video, 'playing');
+      dispatchVideoEvent(video, 'pause');
+      dispatchVideoEvent(video, 'seeking');
+      dispatchVideoEvent(video, 'seeked');
+      expect(states).toEqual(['playing', 'paused', 'seeking', 'paused']);
+    });
+
+    it('is still loading after a seek before the first frame', () => {
+      const { video, states } = setup();
+      // hls.js seeks to its start position while the video is still paused
+      dispatchVideoEvent(video, 'seeking');
+      dispatchVideoEvent(video, 'seeked');
+      expect(states).toEqual([]);
     });
 
     it('stays seeking while a seek waits for data, and counts no stall', () => {

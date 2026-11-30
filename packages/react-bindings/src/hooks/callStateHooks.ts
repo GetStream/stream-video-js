@@ -268,6 +268,22 @@ export const usePlaybackType = (): PlaybackType => {
 };
 
 /**
+ * The hls.js instance that plays the call's HLS stream, for apps that handle
+ * it on their own: its events, its qualities. Pass hls.js's type:
+ * `useHlsInstance<Hls>()`. A restarted broadcast gets a new instance;
+ * undefined while no player plays, and with the browser's native HLS.
+ *
+ * The SDK owns it: don't destroy it, load another source or attach it to
+ * another element.
+ *
+ * @beta
+ */
+export const useHlsInstance = <Hls = unknown>(): Hls | undefined => {
+  const { hlsInstance$ } = useCallState();
+  return useObservableValue(hlsInstance$) as Hls | undefined;
+};
+
+/**
  * What the call's HLS player is doing, and the error that stopped it, while
  * the call is on HLS playback and `<HlsVideo />` plays it; `state` is
  * undefined otherwise. When playback fails, `state` keeps its last value, so

@@ -147,6 +147,7 @@ export class CallState {
   private hlsPlaybackErrorSubject = subject<HlsPlaybackError | undefined>(
     undefined,
   );
+  private hlsInstanceSubject = subject<unknown>(undefined);
   private startedAtSubject = subject<Date>();
   private participantCountSubject = subject(0);
   private anonymousParticipantCountSubject = subject(0);
@@ -240,6 +241,19 @@ export class CallState {
    * @beta
    */
   hlsPlaybackState$ = duc(this.hlsPlaybackStateSubject);
+
+  /**
+   * The hls.js instance that plays the call's HLS stream, for apps that
+   * handle it on their own: its events, its qualities. A restarted broadcast
+   * gets a new one; undefined while no player plays, and with the browser's
+   * native HLS (Safari without Media Source Extensions).
+   *
+   * The SDK owns it: don't destroy it, load another source or attach it to
+   * another element.
+   *
+   * @beta
+   */
+  hlsInstance$ = duc(this.hlsInstanceSubject);
 
   /**
    * The error that stopped HLS playback, with its `code`. Cleared when
@@ -812,6 +826,25 @@ export class CallState {
   get hlsPlaybackState(): HlsPlaybackState | undefined {
     return getCurrentValue(this.hlsPlaybackStateSubject);
   }
+
+  /**
+   * The hls.js instance that plays the call's HLS stream.
+   *
+   * @beta
+   */
+  get hlsInstance(): unknown {
+    return getCurrentValue(this.hlsInstanceSubject);
+  }
+
+  /**
+   * Sets the hls.js instance that plays the call's HLS stream.
+   *
+   * @internal
+   * @param hls the instance, or undefined when no hls.js player plays.
+   */
+  setHlsInstance = (hls: unknown) => {
+    return setCurrentValue(this.hlsInstanceSubject, hls);
+  };
 
   /**
    * Sets what the HLS player is doing.
