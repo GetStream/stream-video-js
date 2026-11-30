@@ -2,15 +2,14 @@ import Foundation
 import AVFoundation
 import UIKit
 import Intents
-import stream_react_native_webrtc
+import React
+import stream_video_react_native
 
 // MARK: - Event Names
 @objcMembers public class CallingxEvents: NSObject {
     public static let didReceiveStartCallAction = "didReceiveStartCallAction"
     public static let didToggleHoldAction = "didToggleHoldCallAction"
     public static let didPerformSetMutedCallAction = "didPerformSetMutedCallAction"
-    public static let didAudioInterruption = "didAudioInterruption"
-    public static let didChangeAudioRoute = "didChangeAudioRoute"
     public static let didDisplayIncomingCall = "didDisplayIncomingCall"
     public static let didActivateAudioSession = "didActivateAudioSession"
     public static let didDeactivateAudioSession = "didDeactivateAudioSession"
@@ -40,25 +39,9 @@ import stream_react_native_webrtc
 
     // MARK: - Instance Properties
     @objc public weak var eventEmitter: CallingxEventEmitter?
-    @objc public weak var webRTCModule: WebRTCModule?
 
     private var canSendEvents: Bool = false
     private var isSetup: Bool = false
-    /// Token for the process-wide ADM engine hooks registered in `init`. Registering in `init` is
-    /// safe here (unlike `StreamInCallManagerImpl`, which needs `RCTInitializing.initialize`):
-    /// `CallingxImpl` is a process singleton via `getSharedInstance`, and `CallingxModule` is a
-    /// `dispatch_once` singleton, so the throwaway `[klass new]` from `RCTModuleProviders` returns
-    /// the same instance and never registers a second hook set.
-    private var engineHooksToken: NSObject?
-    /// Backing storage for the backend's view of the desired engine gate.
-    private var desiredEngineAvailability: RTCAudioEngineAvailability = .default
-    /// Serializes each store+apply (`setDesiredEngineAvailability`) and read+apply (`didCreateModule`
-    /// replay) so a late replay can't overwrite a newer value. Lock order: this queue → registry lock
-    /// (`currentAudioDeviceModuleOrNil`) → BlockingCall onto the WebRTC worker. The worker-thread hooks
-    /// (`willEnable`/`willStart`/`didDisable`) must never touch it: its holder may be blocked on the
-    /// worker in `setEngineAvailability`, so that would deadlock.
-    private let engineAvailabilityQueue = DispatchQueue(label: "io.getstream.callingx.engineAvailability")
-
     @objc public static func getSharedInstance() -> CallingxImpl {
         if sharedInstance == nil {
             sharedInstance = CallingxImpl()
@@ -74,53 +57,21 @@ import stream_react_native_webrtc
         isSetup = false
         canSendEvents = false
 
-        // Interruptions stay on NSNotificationCenter: the delegate's
-        // `audioSessionDidBeginInterruption:` callback doesn't carry userInfo, and
-        // `AVAudioSessionInterruptionReasonKey` (which we branch on for hardware
-        // mic-mute / route-disconnect) lives there.
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(onAudioInterruption(_:)),
-            name: AVAudioSession.interruptionNotification,
-            object: nil
-        )
-
-        // Process-wide (every per-call ADM). `willEnable`/`willStart`/`didDisable` run synchronously on
-        // the WebRTC worker thread inside the engine state transition: no ADM calls and no
-        // `engineAvailabilityQueue` there. Activation stays with the system call backend (`didActivate`).
-        engineHooksToken = AudioDeviceModule.addEngineHooks(
-            willEnable: { _, isRecordingEnabled in
-                guard CallingxSessionOwnership.callingxOwnsSession else { return 0 }
-                // Re-apply the callingx category/mode so an engine rebuild starts on it.
-                let result = AudioSessionManager.shared.applyConfigurationForEngineEnable(isRecordingEnabled: isRecordingEnabled)
-                if result == 0 {
-                    // Set before libwebrtc's voice-processing mute toggle (between willEnable and
-                    // willStart), so the backend ignores that startup mute instead of reporting it.
-                    CallingxImpl.existingBackend()?.setAudioEngineStarting(true)
-                }
-                return result
-            },
-            willStart: { _, _ in
-                // Engine is now rendering; voice-processing mute reflects real intent again. Not gated
-                // on ownership: clearing is harmless for non-callingx calls.
+        // The audio session (configuration, activation hand-off, engine gate and hooks) is owned by
+        // the SDK's `StreamAudioSession`; the backends forward the system callbacks to it. Here we
+        // only track the startup voice-processing mute: `willEnable` fires for a system-owned
+        // session once its configuration applied (before libwebrtc's mute toggle, which the backend
+        // then ignores instead of reporting it); `willStart` / `didDisable` clear the flag (the
+        // latter guards against an enable that never starts). Delivered on the WebRTC worker
+        // thread: no ADM calls, no blocking.
+        StreamAudioSession.shared.setEngineEventHandler { event in
+            switch event {
+            case .willEnable:
+                CallingxImpl.existingBackend()?.setAudioEngineStarting(true)
+            case .willStart, .didDisable:
                 CallingxImpl.existingBackend()?.setAudioEngineStarting(false)
-            },
-            didDisable: { _, _ in
-                // Stuck-flag guard: willEnable fired but no willStart follows (enable rolled back,
-                // engine prepared but never started). A later start sets/clears it again.
-                CallingxImpl.existingBackend()?.setAudioEngineStarting(false)
-            },
-            didCreateModule: { [weak self] adm in
-                // Replays the desired gate onto the new per-call ADM, for a system callback that landed
-                // before join built the factory. Runs before `createCallFactory` resolves, so before any
-                // engine enable. Only when callingx owns the session: a stale `.none` from `didDeactivate`
-                // must never reach a non-callingx call's ADM. Idempotent.
-                guard let self, CallingxSessionOwnership.callingxOwnsSession else { return }
-                self.engineAvailabilityQueue.sync {
-                    _ = adm.setEngineAvailability(self.desiredEngineAvailability)
-                }
             }
-        )
+        }
 
         CallingxImpl.sharedInstance = self
 
@@ -132,9 +83,6 @@ import stream_react_native_webrtc
     
     deinit {
         NotificationCenter.default.removeObserver(self)
-        if let engineHooksToken {
-            AudioDeviceModule.removeEngineHooks(engineHooksToken)
-        }
         canSendEvents = false
         isSetup = false
     }
@@ -263,68 +211,6 @@ import stream_react_native_webrtc
         }
     }
     
-    // MARK: - Audio Session Interruption
-
-    // Observability + JS-event only; audio recovery is WebRTC's: AudioEngineDevice
-    // restarts the engine on interruption-end. We do not touch the session here.
-    @objc private func onAudioInterruption(_ notification: Notification) {
-        guard CallingxSessionOwnership.callingxOwnsSession else {
-            return
-        }
-
-        guard let info = notification.userInfo,
-              let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else {
-            return
-        }
-
-        let reason = interruptionReason(info)
-        var payload: [String: Any] = ["source": "callingx"]
-        if let reason {
-            payload["reason"] = reason
-        }
-
-        switch type {
-        case .began:
-            payload["phase"] = "began"
-            sendEvent(CallingxEvents.didAudioInterruption, body: payload)
-            CallingxLog.core.debugPublic("Audio interruption began (reason=\(reason ?? "n/a")). Recovery owned by WebRTC AudioEngineDevice.")
-        case .ended:
-            var shouldResume = false
-            if let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt {
-                shouldResume = AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume)
-            }
-            payload["phase"] = "ended"
-            payload["shouldResume"] = shouldResume
-            sendEvent(CallingxEvents.didAudioInterruption, body: payload)
-            CallingxLog.core.debugPublic("Audio interruption ended (shouldResume=\(shouldResume)). WebRTC restarts the engine.")
-        @unknown default:
-            break
-        }
-    }
-
-    private func interruptionReason(_ info: [AnyHashable: Any]) -> String? {
-        guard #available(iOS 14.5, *),
-              let reasonRaw = info[AVAudioSessionInterruptionReasonKey] as? UInt,
-              let reason = AVAudioSession.InterruptionReason(rawValue: reasonRaw) else {
-            return nil
-        }
-        if #available(iOS 17.0, *) {
-            switch reason {
-            case .builtInMicMuted:
-                return "builtInMicMuted"
-            case .routeDisconnected:
-                return "routeDisconnected"
-            default:
-                break
-            }
-        }
-        if reason == .default {
-            return "default"
-        }
-        return "raw(\(reason.rawValue))"
-    }
-
     // MARK: - Setup Methods
     @objc public func setup(options: [String: Any]) {
         // Persist first: the backend is chosen from the persisted settings when it is created.
@@ -508,28 +394,6 @@ import stream_react_native_webrtc
     // MARK: - Audio Configuration
 
     @objc public func setDefaultAudioDeviceEndpointType(_ endpointType: String) {
-        AudioSessionManager.shared.setDefaultAudioDeviceEndpointType(endpointType)
-    }
-
-    // MARK: - Helper Methods
-    /// Records the desired engine availability and applies it to the current call's ADM if one
-    /// exists. When the ADM doesn't exist yet (a system call callback landed before join built the
-    /// per-call factory), the direct apply is a no-op and the stored value is replayed onto the
-    /// ADM in the `didCreateModule` engine hook.
-    func setDesiredEngineAvailability(_ availability: RTCAudioEngineAvailability) {
-        engineAvailabilityQueue.sync {
-            self.desiredEngineAvailability = availability
-            _ = self.getCurrentAudioDeviceModule()?.setEngineAvailability(availability)
-        }
-    }
-
-    /// The live call factory's ADM, or nil when no call is active. Never triggers a default factory
-    /// build, so wiring before a call exists (or after it ends) is a safe no-op.
-    private func getCurrentAudioDeviceModule() -> AudioDeviceModule? {
-        guard let adm = webRTCModule?.currentAudioDeviceModuleOrNil() else {
-            CallingxLog.core.errorPublic("No live call factory ADM. WebRTCModule missing, or wired outside the join↔leave window.")
-            return nil
-        }
-        return adm
+        StreamAudioSession.shared.setDefaultAudioDevice(endpointType, owner: .system)
     }
 }

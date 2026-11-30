@@ -409,7 +409,6 @@ export type EventName =
   | 'didDisplayIncomingCall'
   | 'didToggleHoldCallAction'
   | 'didChangeAudioRoute'
-  | 'didAudioInterruption'
   | 'didReceiveStartCallAction'
   | 'didPerformSetMutedCallAction'
   | 'didPerformDTMFAction'
@@ -430,13 +429,6 @@ export type RingCallPushPayload = {
   receiver_id?: string;
   video?: string;
   version?: string;
-};
-
-export type IOSAudioInterruptionEvent = {
-  source: 'callingx';
-  phase: 'began' | 'ended';
-  reason?: 'default' | 'builtInMicMuted' | 'routeDisconnected' | (string & {});
-  shouldResume?: boolean;
 };
 
 export type EventParams = {
@@ -465,7 +457,6 @@ export type EventParams = {
     digits: string;
   };
   didChangeAudioRoute: undefined;
-  didAudioInterruption: IOSAudioInterruptionEvent;
   didReceiveStartCallAction: {
     callId: string;
   };

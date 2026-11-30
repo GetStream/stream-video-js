@@ -23,7 +23,7 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
-    - stream-react-native-webrtc
+    - stream-video-react-native
     - Yoga
   - DoubleConversion (1.1.6):
     - ReactNativeDependencies
@@ -2990,7 +2990,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 2a9d6e1d9873337543f08d9dbc007b288f4e113b
-  Callingx: d947f9e37af7f58e9e291731843030896470c298
+  Callingx: a994718234164926f8e0f18b056ca21a3a1cb7d8
   DoubleConversion: e85e4faac763226bfd1cc4c6a98d8355149b27a5
   fast_float: 908e5ee35999f3d91af4b962ac951acac591866c
   FBLazyVector: 953381a667ad5f4119b929026e53c4f3aa0da7e7
@@ -3097,11 +3097,11 @@ SPEC CHECKSUMS:
   RNSVG: 5ba6ae7e4887d875f114720a1cae0a2fdcffc30d
   RNWorklets: ec2adca24e3ce8d80b14b976cfe7b8d22b9d7682
   SocketRocket: d57b1af80c029e12a75cd9b218287c67381e4593
-  stream-chat-react-native: 75225eb1bf1a4823d7a8f282b0b822edebe47e9d
-  stream-io-noise-cancellation-react-native: aa283f29f6bc6511d1433cb3227e3c14d922a2dd
-  stream-io-video-filters-react-native: 669ef657118be6817f346b467a20d31182fca163
-  stream-react-native-webrtc: 638a5aa8d0fc5caae2e054acf1c03684746c12ba
-  stream-video-react-native: 1b8270fc6cb5b7f4a782e665e98e7d59ab1a1185
+  stream-chat-react-native: 875eeb9cc43b7ba87ba4773184f5803614182b12
+  stream-io-noise-cancellation-react-native: 44ce71d38502a4446240fe902115e9044ca2935e
+  stream-io-video-filters-react-native: 516a688fedf6a0e6803b11ddb982906bce973a66
+  stream-react-native-webrtc: 59a8bcdcc4e16da7ba437eb72d2b0c4818c45b9d
+  stream-video-react-native: 9db9e23ca1cb4f6340c84c9279d2a25d6ca9e838
   StreamVideoNoiseCancellation: 41f5a712aba288f9636b64b17ebfbdff52c61490
   Teleport: bc331d3a973b032ebee62a706e42bfce613f0200
   VisionCamera: 68d40255fa8866e815cbbb063730102d3da276fd

@@ -847,8 +847,7 @@ describe('AudioSessionDiagnosticsTracer', () => {
     ],
     [
       'audioSessionActivated',
-      (callingx: CallingxListeners) =>
-        callingx.didAudioInterruption?.({ source: 'callingx', phase: 'began' }),
+      () => interruptionListener({ source: 'callingx', phase: 'began' }),
       (callingx: CallingxListeners) => callingx.didActivateAudioSession?.(),
     ],
   ])(

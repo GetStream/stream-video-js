@@ -150,10 +150,6 @@
   [_impl chooseAudioDeviceEndpoint:deviceId];
 }
 
-- (void)reapplyAudioRoute {
-  [_impl reapplyAudioRoute];
-}
-
 - (void)setForceSpeakerphoneOn:(BOOL)enable {
   [_impl setForceSpeakerphoneOn:enable];
 }
