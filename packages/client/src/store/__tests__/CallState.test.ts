@@ -722,11 +722,16 @@ describe('CallState', () => {
       });
 
       describe('call.hls_broadcasting_started for HLS viewers', () => {
+        // as the backend sends it: the call has the broadcast as running
         const startedEvent = (hls_playlist_url: string) =>
           fromPartial<VideoEvent>({
             type: 'call.hls_broadcasting_started',
             hls_playlist_url,
-            call: { egress: {} },
+            call: {
+              egress: {
+                hls: { playlist_url: hls_playlist_url, status: 'running' },
+              },
+            },
           });
 
         it('moves an HLS viewer to the new playlist', () => {
@@ -774,6 +779,64 @@ describe('CallState', () => {
           const state = new CallState();
           state.updateFromEvent(startedEvent('https://cdn/new.m3u8'));
           expect(state.playbackType.type).toBe('webrtc');
+        });
+
+        it('moves an HLS viewer to a new playlist from a refreshed call, when the event was missed', () => {
+          const state = new CallState();
+          state.setPlaybackType({
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          });
+
+          // e.g. the re-watch after the WS reconnects
+          state.updateFromCallResponse(
+            fromPartial({
+              egress: {
+                hls: {
+                  playlist_url: 'https://cdn/new.m3u8',
+                  status: 'running',
+                },
+              },
+            }),
+          );
+          expect(state.playbackType).toEqual({
+            type: 'hls',
+            playlistUrl: 'https://cdn/new.m3u8',
+          });
+        });
+
+        it('waits for a starting broadcast to run before moving to its playlist', () => {
+          const state = new CallState();
+          const playback = {
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          } as const;
+          state.setPlaybackType(playback);
+
+          // its playlists are empty placeholders until the first segment
+          state.updateFromCallResponse(
+            fromPartial({
+              egress: {
+                hls: {
+                  playlist_url: 'https://cdn/new.m3u8',
+                  status: 'starting',
+                },
+              },
+            }),
+          );
+          expect(state.playbackType).toBe(playback);
+        });
+
+        it('keeps the playlist when a refreshed call has no running broadcast', () => {
+          const state = new CallState();
+          const playback = {
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          } as const;
+          state.setPlaybackType(playback);
+
+          state.updateFromCallResponse(fromPartial({ egress: {} }));
+          expect(state.playbackType).toBe(playback);
         });
       });
 

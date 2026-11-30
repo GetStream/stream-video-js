@@ -59,14 +59,7 @@ export type HlsPlaybackState =
  *
  * @beta
  */
-export type HlsPlayback<H extends HlsJsConstructor = HlsJsConstructor> = {
-  /**
-   * The hls.js instance that plays the stream now: a restarted broadcast
-   * gets a new one. Undefined when the browser plays HLS natively (Safari
-   * without Media Source Extensions). Listen to it and read from it; stop
-   * playback with `unregister()`, never with `hls.destroy()`.
-   */
-  hls: InstanceType<H> | undefined;
+export type HlsPlayback = {
   /** Stops playback and ends the stats session. */
   unregister: () => void;
 };

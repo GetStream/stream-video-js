@@ -43,6 +43,7 @@ import {
   CallSettingsResponse,
   GetCallRingStateResponse,
   ClosedCaptionEvent,
+  EgressHLSResponse,
   EgressResponse,
   MemberResponse,
   OwnCapability,
@@ -274,8 +275,8 @@ export class CallState {
 
   /**
    * What the HLS player is doing, while the call is on HLS playback and a
-   * player plays it. Undefined otherwise, and once playback failed (see
-   * `hlsPlaybackError$`).
+   * player plays it; undefined otherwise. When playback fails, it keeps its
+   * last value: check `hlsPlaybackError$` first.
    *
    * @beta
    */
@@ -1448,6 +1449,8 @@ export class CallState {
     this.setCurrentValue(this.customSubject, call.custom);
     this.setCurrentValue(this.egressSubject, call.egress);
     this.setCurrentValue(this.ingressSubject, call.ingress);
+    // also catches a restart whose event was missed while the WS was down
+    this.updateHlsPlaylistUrl(call.egress.hls);
     const { individual_recording, composite_recording, raw_recording } =
       call.egress;
     this.setCurrentValue(
@@ -1561,15 +1564,21 @@ export class CallState {
     event: CallHLSBroadcastingStartedEvent,
   ) => {
     this.updateFromCallResponse(event.call);
-    // a restarted broadcast: a viewer on HLS moves to the new URL
+  };
+
+  /**
+   * Moves an HLS viewer to a restarted broadcast's playlist, once it runs:
+   * a starting broadcast's playlists are empty until its first segment.
+   */
+  private updateHlsPlaylistUrl = (hls: EgressHLSResponse | undefined) => {
     const { playbackType } = this;
-    const playlistUrl = event.hls_playlist_url;
     if (
       playbackType.type === 'hls' &&
-      playlistUrl !== playbackType.playlistUrl &&
-      isHttpsUrl(playlistUrl)
+      hls?.status === 'running' &&
+      hls.playlist_url !== playbackType.playlistUrl &&
+      isHttpsUrl(hls.playlist_url)
     ) {
-      this.setPlaybackType({ type: 'hls', playlistUrl });
+      this.setPlaybackType({ type: 'hls', playlistUrl: hls.playlist_url });
     }
   };
 

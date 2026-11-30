@@ -12,6 +12,9 @@ import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { StreamVideoWriteableStateStore } from '../store';
 import { getCurrentValue } from '../store/rxUtils';
 import { HlsPlaybackError } from '../hls';
+import { UnsupportedPlaybackError } from '../errors/UnsupportedPlaybackError';
+import { CallingState } from '../store/CallingState';
+import { WebsocketReconnectStrategy } from '../gen/video/sfu/models/models';
 import type { JoinCallRequest } from '../gen/coordinator';
 import type { JoinCallRequestShim } from '../gen/shims';
 import {
@@ -37,6 +40,26 @@ const createCall = (streamClient = new StreamClient('abc')) =>
 describe('Call HLS playback', () => {
   let call: Call;
 
+  /**
+   * Joins `call` over HLS through `joinHlsPlayback`, with these `playback`
+   * and `stats_options` fields. Drops an earlier HLS join first, so a test
+   * can join again.
+   */
+  const joinOverHls = (playback: object = {}, statsOptions: object = {}) => {
+    (call as any).hlsPlaybackManager?.dispose();
+    (call as any).unifiedSessionId ??= 'unified';
+    const grant = { type: 'hls', playlist_url: PLAYLIST_URL, ...playback };
+    (call as any).joinHlsPlayback(
+      {
+        call: { session: { id: 'session' } },
+        playback: grant,
+        stats_options: statsOptions,
+      },
+      grant,
+      {},
+    );
+  };
+
   beforeEach(() => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       headers: { get: () => 'AMS1-P2' },
@@ -51,7 +74,6 @@ describe('Call HLS playback', () => {
       },
     });
     call = createCall();
-    call.state.setPlaybackType({ type: 'hls', playlistUrl: PLAYLIST_URL });
   });
 
   afterEach(() => {
@@ -87,21 +109,95 @@ describe('Call HLS playback', () => {
       });
     });
 
-    it('plays a granted https playlist until the viewer leaves', async () => {
-      const grant = (playlistUrl: string) =>
-        (call as any).hlsPlayback.join(
-          { call: {}, playback: { playlist_url: playlistUrl } },
-          {},
-          'unified',
+    describe('playback grant check', () => {
+      const grantResponse = (type = 'hls') => ({
+        call: { id: 'x' },
+        members: [],
+        own_capabilities: [],
+        playback: { type, playlist_url: PLAYLIST_URL },
+      });
+
+      /** A call whose coordinator join answers with `response`. */
+      const callAnswering = (enableHlsPlayback: boolean, response: unknown) => {
+        const streamClient = new StreamClient('abc', { enableHlsPlayback });
+        const joining = createCall(streamClient);
+        const join = vi
+          .spyOn(streamClient, 'post')
+          .mockResolvedValue(response as never);
+        // only whether the response is applied matters here
+        const applied = vi
+          .spyOn(joining.state, 'updateFromCallResponse')
+          .mockImplementation(() => {});
+        return { joining, join, applied };
+      };
+
+      it('accepts an HLS grant the join asked for', async () => {
+        const { joining, applied } = callAnswering(true, grantResponse());
+
+        await expect(joining.doJoinRequest()).resolves.toMatchObject({
+          playback: { type: 'hls' },
+        });
+        expect(applied).toHaveBeenCalled();
+      });
+
+      it('rejects a grant when the app did not opt in, before applying the response', async () => {
+        const { joining, applied } = callAnswering(false, grantResponse());
+
+        await expect(joining.doJoinRequest()).rejects.toThrow(
+          UnsupportedPlaybackError,
         );
-      call.state.setPlaybackType({ type: 'webrtc' });
+        expect(applied).not.toHaveBeenCalled();
+      });
 
-      expect(() => grant('http://example.com/live.m3u8')).toThrow(
-        'Received an HLS playback grant without an https URL',
-      );
+      it('rejects a grant on a rejoin, which never asks for HLS', async () => {
+        const { joining, join } = callAnswering(true, grantResponse());
+        joining['reconnectStrategy'] = WebsocketReconnectStrategy.REJOIN;
+
+        await expect(joining.doJoinRequest()).rejects.toThrow(
+          UnsupportedPlaybackError,
+        );
+        expect(join.mock.calls[0][1]).not.toHaveProperty(
+          'playback_capabilities',
+        );
+      });
+
+      it('rejects a playback type other than HLS', async () => {
+        const { joining } = callAnswering(true, grantResponse('dash'));
+
+        await expect(joining.doJoinRequest()).rejects.toThrow(
+          'Received a dash playback grant that this join did not ask for',
+        );
+      });
+
+      it('rejects a grant without an https URL, before applying the response', async () => {
+        const response = grantResponse();
+        response.playback.playlist_url = 'http://example.com/live.m3u8';
+        const { joining, applied } = callAnswering(true, response);
+
+        await expect(joining.doJoinRequest()).rejects.toThrow(
+          new UnsupportedPlaybackError(
+            'Received an HLS playback grant without an https URL',
+          ),
+        );
+        expect(applied).not.toHaveBeenCalled();
+      });
+
+      it('fails the join without retrying it', async () => {
+        const { joining, join } = callAnswering(false, grantResponse());
+        vi.spyOn(joining, 'get').mockResolvedValue({} as never);
+
+        await expect(joining.join()).rejects.toThrow(UnsupportedPlaybackError);
+        expect(join).toHaveBeenCalledTimes(1);
+        expect(joining.state.callingState).not.toBe(CallingState.JOINED);
+        expect(joining.state.playbackType).toEqual({ type: 'webrtc' });
+      });
+    });
+
+    it('plays the granted playlist until the viewer leaves', async () => {
       expect(call.state.playbackType).toEqual({ type: 'webrtc' });
+      expect((call as any).hlsPlaybackManager).toBeUndefined();
 
-      grant(PLAYLIST_URL);
+      joinOverHls();
       expect(call.state.playbackType).toEqual({
         type: 'hls',
         playlistUrl: PLAYLIST_URL,
@@ -109,15 +205,81 @@ describe('Call HLS playback', () => {
 
       await call.leave();
       expect(call.state.playbackType).toEqual({ type: 'webrtc' });
+      expect((call as any).hlsPlaybackManager).toBeUndefined();
+    });
+  });
+
+  describe('a viewer joined over HLS', () => {
+    const setSession = (session: object) =>
+      (call.state as any).sessionSubject.next({ id: 'session', ...session });
+
+    it('leaves when the session ends, without the call.ended event', async () => {
+      await call.setup();
+      const leave = vi.spyOn(call, 'leave').mockResolvedValue();
+      joinOverHls();
+
+      // ending the live sets the call's ended_at, not the session's
+      setSession({ live_ended_at: 1 });
+      expect(leave).not.toHaveBeenCalled();
+
+      // e.g. the re-watch after the WS reconnects, the event lost meanwhile
+      setSession({ live_ended_at: 1, ended_at: 2 });
+      expect(leave).toHaveBeenCalledTimes(1);
+      expect(leave).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'ended' }),
+      );
+    });
+
+    it('does not leave a WebRTC call when the session ends', async () => {
+      await call.setup();
+      const leave = vi.spyOn(call, 'leave').mockResolvedValue();
+
+      // the `call.ended` event handles that case
+      setSession({ ended_at: 2 });
+      expect(leave).not.toHaveBeenCalled();
+    });
+
+    it('stops watching the session once it leaves', async () => {
+      await call.setup();
+      joinOverHls();
+      await call.leave();
+      const leave = vi.spyOn(call, 'leave');
+
+      setSession({ ended_at: 2 });
+      expect(leave).not.toHaveBeenCalled();
+    });
+
+    it('neither goes offline nor reconnects on network changes', async () => {
+      await call.setup();
+      joinOverHls();
+      // as after a WebRTC join, so only the HLS check stops the handling
+      (call as any).hasJoinedOnce = true;
+      const handleNetworkChanged = vi.spyOn(
+        (call as any).offlineState,
+        'handleNetworkChanged',
+      );
+
+      call.streamClient.dispatchEvent({
+        type: 'network.changed',
+        online: false,
+      });
+      call.streamClient.dispatchEvent({
+        type: 'network.changed',
+        online: true,
+      });
+
+      expect(handleNetworkChanged).not.toHaveBeenCalled();
+      expect(call.state.callingState).toBe(CallingState.JOINED);
     });
   });
 
   describe('registerHlsPlayer', () => {
+    beforeEach(() => joinOverHls());
+
     it('throws when the call is not on HLS playback', () => {
-      call.state.setPlaybackType({ type: 'webrtc' });
       const { Hls } = createFakeHls();
 
-      expect(() => call.registerHlsPlayer(Hls, createVideo())).toThrow(
+      expect(() => createCall().registerHlsPlayer(Hls, createVideo())).toThrow(
         'The call is not on HLS playback',
       );
     });
@@ -156,8 +318,8 @@ describe('Call HLS playback', () => {
       });
       expect(call.state.hlsPlaybackError).toBeInstanceOf(HlsPlaybackError);
       expect(call.state.hlsPlaybackError?.code).toBe('bufferAppendError');
-      // a failed player is no longer playing
-      expect(call.state.hlsPlaybackState).toBeUndefined();
+      // the last state stays next to the error, as on Android
+      expect(call.state.hlsPlaybackState).toBe('playing');
 
       unregister();
       expect(call.state.hlsPlaybackError).toBeUndefined();
@@ -256,7 +418,6 @@ describe('Call HLS playback', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
       const playback = call.registerHlsPlayer(Hls, video);
-      expect(playback.hls).toBe(instances[0]);
 
       const restartedUrl = 'https://cdn.example.com/restarted.m3u8';
       call.state.setPlaybackType({ type: 'hls', playlistUrl: restartedUrl });
@@ -264,7 +425,6 @@ describe('Call HLS playback', () => {
       expect(instances[0].destroy).toHaveBeenCalledTimes(1);
       expect(instances[1].loadSource).toHaveBeenCalledWith(restartedUrl);
       expect(instances[1].attachMedia).toHaveBeenCalledWith(video);
-      expect(playback.hls).toBe(instances[1]);
 
       playback.unregister();
       expect(instances[1].destroy).toHaveBeenCalledTimes(1);
@@ -289,19 +449,11 @@ describe('Call HLS playback', () => {
       expect(call.state.hlsPlaybackState).toBeUndefined();
     });
 
-    /** Applies an HLS join, as `joinHlsPlayback` does. */
+    /** Joins over HLS with this stats token and these stats options. */
     const joinWithStats = (statsToken: string | undefined, enabled = true) =>
-      (call as any).hlsPlayback.join(
-        {
-          call: { session: { id: 'session' } },
-          playback: { playlist_url: PLAYLIST_URL, stats_token: statsToken },
-          stats_options: {
-            enable_hls_stats: enabled,
-            reporting_hls_interval_ms: 3_600_000,
-          },
-        },
-        {},
-        'unified',
+      joinOverHls(
+        { stats_token: statsToken },
+        { enable_hls_stats: enabled, reporting_hls_interval_ms: 3_600_000 },
       );
     /** The bodies of the call's `hls_stats` requests. */
     const captureReports = () => {

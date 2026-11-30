@@ -1,17 +1,16 @@
-import { HLSPlayer, type HlsPlayerSample } from './HLSPlayer';
+import { distinctUntilChanged, filter, map, skip } from 'rxjs';
+import { HLSPlayer } from './HLSPlayer';
 import type { HlsJsConstructor, HlsPlayback } from './types';
-import { HlsStatsReporter, HlsStatsTracer } from '../stats/hls';
-import type { CallState } from '../store';
+import { HlsStatsReporter } from '../stats/hls';
+import type { CallState, PlaybackType } from '../store';
 import type { StreamClient } from '../coordinator/connection/client';
 import type { JoinCallResponse, StatsOptions } from '../gen/coordinator';
-import { isHttpsUrl } from '../coordinator/connection/utils';
-import type { ClientDetails } from '../gen/video/sfu/models/models';
 import type {
   HLSPlaybackResponseShim,
   HLSStatsOptionsShim,
-  JoinCallResponseShim,
   PlaybackResponse,
 } from '../gen/shims';
+import type { ClientDetails } from '../gen/video/sfu/models/models';
 import type { SpeakerState } from '../devices/SpeakerState';
 import type { BlockedAudioTracker } from '../helpers/BlockedAudioTracker';
 import { videoLoggerSystem } from '../logger';
@@ -23,23 +22,20 @@ export type HlsPlaybackManagerOptions = {
   streamClient: StreamClient;
   callType: string;
   callId: string;
-};
-
-/** What the HLS stats reports need from the join that sent this viewer to HLS. */
-type JoinStats = {
-  options: StatsOptions & HLSStatsOptionsShim;
-  statsToken: string | undefined;
-  callSessionId: string | undefined;
-  unifiedSessionId: string | undefined;
+  joinResponse: JoinCallResponse;
+  playback: PlaybackResponse & HLSPlaybackResponseShim;
   clientDetails: ClientDetails;
+  unifiedSessionId: string | undefined;
 };
 
 /** One player, playing one playlist URL. */
-type Player = { url: string; hls: unknown; stop: () => void };
+type Player = { url: string; stop: () => void };
 
 /**
- * Plays a call's HLS stream: one player at a time, connected to the call
- * state, the speaker, the blocked-autoplay tracker and the HLS stats.
+ * Plays a call's HLS stream, for the join that sent the viewer to HLS: one
+ * player at a time, connected to the call state, the speaker, the
+ * blocked-autoplay tracker and the HLS stats. Created on that join, and
+ * disposed when the call leaves.
  */
 export class HlsPlaybackManager {
   private readonly logger = videoLoggerSystem.getLogger('HlsPlaybackManager');
@@ -50,58 +46,43 @@ export class HlsPlaybackManager {
   private readonly callType: string;
   private readonly callId: string;
 
-  /** Kept from the join that sent this viewer to HLS. */
-  private joinStats?: JoinStats;
-  /** Stops the registered player, if any. */
+  readonly playlistUrl: string;
+
+  private readonly statsOptions: StatsOptions & HLSStatsOptionsShim;
+  private readonly statsToken: string | undefined;
+  private readonly callSessionId: string | undefined;
+  private readonly unifiedSessionId: string | undefined;
+  private readonly clientDetails: ClientDetails;
+
   private unregisterPlayer?: () => void;
 
   constructor(options: HlsPlaybackManagerOptions) {
+    const { joinResponse, playback } = options;
+
     this.state = options.state;
     this.speaker = options.speaker;
     this.blockedAudioTracker = options.blockedAudioTracker;
     this.streamClient = options.streamClient;
     this.callType = options.callType;
     this.callId = options.callId;
-  }
+    this.playlistUrl = playback.playlist_url;
 
-  /**
-   * Applies the join that sent this viewer to HLS: moves the call to HLS
-   * playback of the granted playlist, and keeps what the HLS stats need.
-   *
-   * @throws when the playlist URL isn't an https URL.
-   */
-  join = (
-    joinResponse: JoinCallResponse & JoinCallResponseShim,
-    clientDetails: ClientDetails,
-    unifiedSessionId: string | undefined,
-  ) => {
-    const playback = joinResponse.playback as
-      (PlaybackResponse & HLSPlaybackResponseShim) | undefined;
-    const playlistUrl = playback?.playlist_url ?? '';
-    // the URL is signed, so the error doesn't echo it
-    if (!isHttpsUrl(playlistUrl)) {
-      throw new Error('Received an HLS playback grant without an https URL');
-    }
-    // before the playback type, so a player registered on it reports stats
-    this.joinStats = {
-      options: joinResponse.stats_options,
-      statsToken: playback?.stats_token,
-      callSessionId: joinResponse.call.session?.id,
-      unifiedSessionId,
-      clientDetails,
-    };
-    this.state.setPlaybackType({ type: 'hls', playlistUrl });
-  };
+    this.statsOptions = joinResponse.stats_options;
+    this.statsToken = playback.stats_token;
+    this.callSessionId = joinResponse.call.session?.id;
+    this.unifiedSessionId = options.unifiedSessionId;
+    this.clientDetails = options.clientDetails;
+  }
 
   /**
    * Plays the call's HLS stream in `videoElement`, and follows it to its new
    * URL when the broadcast restarts. A new registration replaces the previous
    * one. See `Call.registerHlsPlayer()`.
    */
-  register = <H extends HlsJsConstructor>(
-    Hls: H,
+  register = (
+    Hls: HlsJsConstructor,
     videoElement: HTMLVideoElement,
-  ): HlsPlayback<H> => {
+  ): HlsPlayback => {
     const { playbackType } = this.state;
     if (playbackType.type !== 'hls') {
       throw new Error('The call is not on HLS playback');
@@ -109,17 +90,15 @@ export class HlsPlaybackManager {
     this.unregisterPlayer?.();
 
     let player = this.play(Hls, videoElement, playbackType.playlistUrl);
-    const unbindSpeaker = this.bindSpeaker(videoElement);
-    // a restarted broadcast plays from a new URL, in the same <video>
-    const subscription = this.state.playbackType$.subscribe((next) => {
-      if (next.type !== 'hls' || next.playlistUrl === player.url) return;
+    const unbindPlaylist = this.bindPlaylist((playlistUrl) => {
       player.stop();
       try {
-        player = this.play(Hls, videoElement, next.playlistUrl);
+        player = this.play(Hls, videoElement, playlistUrl);
       } catch (err) {
         this.logger.error('Failed to play the restarted HLS stream', err);
       }
     });
+    const unbindSpeaker = this.bindSpeaker(videoElement);
 
     let unregistered = false;
     const unregister = () => {
@@ -128,27 +107,18 @@ export class HlsPlaybackManager {
       if (this.unregisterPlayer === unregister) {
         this.unregisterPlayer = undefined;
       }
-      subscription.unsubscribe();
+      unbindPlaylist();
       player.stop();
       unbindSpeaker();
     };
     this.unregisterPlayer = unregister;
 
-    return {
-      get hls() {
-        return player.hls as InstanceType<H> | undefined;
-      },
-      unregister,
-    };
+    return { unregister };
   };
 
-  /** Stops the player, if one plays, and forgets the stats options. */
+  /** Stops the player, if one plays. */
   dispose = () => {
     this.unregisterPlayer?.();
-    this.joinStats = undefined;
-    if (this.state.playbackType.type === 'hls') {
-      this.state.setPlaybackType({ type: 'webrtc' });
-    }
   };
 
   /** Starts a player on `url`, with its own stats session. */
@@ -157,31 +127,23 @@ export class HlsPlaybackManager {
     videoElement: HTMLVideoElement,
     url: string,
   ): Player => {
-    const stats = this.createStats(() => player.sample());
-
     const player = new HLSPlayer(Hls, videoElement, url, {
       onStateChange: (state) => {
-        stats?.tracer.onState(state);
         if (state === 'playing') {
-          // started some other way, e.g. by the app's own play button
+          reporter?.start();
           unmarkBlocked();
           this.state.setHlsPlaybackError(undefined);
         }
-        // the stream ended: stop reporting, the viewer stays on the last frame
-        if (state === 'ended') void stats?.reporter.stop();
+        if (state === 'ended') void reporter?.stop();
         this.state.setHlsPlaybackState(state);
       },
       onError: (error) => {
         this.logger.error(error.message, error);
-        unmarkBlocked(); // nothing left to resume
-        void stats?.reporter.fail(error.code);
-        // the player is stopped: its last state no longer holds
-        this.state.setHlsPlaybackState(undefined);
+        unmarkBlocked();
+        void reporter?.fail(error.code);
         this.state.setHlsPlaybackError(error);
       },
       onAutoplayBlocked: () => {
-        // The same signal as blocked WebRTC audio: `autoplayBlocked$` turns
-        // true, and `call.resumeAudio()` or any tap on the page starts it.
         this.blockedAudioTracker.markBlocked(
           videoElement,
           true,
@@ -190,21 +152,19 @@ export class HlsPlaybackManager {
         );
       },
     });
+
+    const reporter = this.createReporter(player);
     const unmarkBlocked = () => {
       if (this.blockedAudioTracker.isBlocked(videoElement)) {
         this.blockedAudioTracker.markBlocked(videoElement, false);
       }
     };
 
-    this.state.setHlsPlaybackState('loading');
-    stats?.reporter.start();
-
     let stopped = false;
     const stop = () => {
       if (stopped) return;
       stopped = true;
-      // the final stats report samples the player, so before it is destroyed
-      void stats?.reporter.stop();
+      void reporter?.stop();
       player.destroy();
       unmarkBlocked();
       this.state.setHlsPlaybackState(undefined);
@@ -214,40 +174,58 @@ export class HlsPlaybackManager {
     try {
       player.start();
     } catch (err) {
-      stop(); // the caller gets no `unregister` to clean up with
+      stop();
       throw err;
     }
 
-    return { url, hls: player.getHls(), stop };
+    return { url, stop };
   };
 
   /**
-   * The stats tracer and reporter of a player, or undefined when HLS stats
-   * are off or the join didn't sign a stats token.
+   * The stats reporter of a player, or undefined when there are no reports:
+   * turned off for the call, or the server couldn't sign a token.
    */
-  private createStats = (samplePlayer: () => HlsPlayerSample) => {
-    const { joinStats } = this;
+  private createReporter = (player: HLSPlayer) => {
+    const { statsOptions, statsToken, callSessionId, unifiedSessionId } = this;
     if (
-      !joinStats ||
-      joinStats.options?.enable_hls_stats === false ||
-      !joinStats.statsToken ||
-      !joinStats.callSessionId ||
-      !joinStats.unifiedSessionId
+      statsOptions.enable_hls_stats === false ||
+      !statsToken ||
+      !callSessionId ||
+      !unifiedSessionId
     ) {
-      return undefined;
+      return;
     }
-    const tracer = new HlsStatsTracer();
-    const reporter = new HlsStatsReporter(this.streamClient, {
-      ...joinStats,
-      statsToken: joinStats.statsToken,
-      callSessionId: joinStats.callSessionId,
-      unifiedSessionId: joinStats.unifiedSessionId,
+
+    return new HlsStatsReporter(this.streamClient, {
+      options: statsOptions,
+      statsToken,
+      callSessionId,
       callType: this.callType,
       callId: this.callId,
-      tracer,
-      sample: () => ({ ...tracer.sample(), ...samplePlayer() }),
+      unifiedSessionId,
+      clientDetails: this.clientDetails,
+      player,
     });
-    return { tracer, reporter };
+  };
+
+  /**
+   * Calls `onRestart` with the new playlist URL when the broadcast restarts.
+   *
+   * @returns a function that stops following restarts.
+   */
+  private bindPlaylist = (onRestart: (playlistUrl: string) => void) => {
+    const subscription = this.state.playbackType$
+      .pipe(
+        filter(
+          (playback): playback is Extract<PlaybackType, { type: 'hls' }> =>
+            playback.type === 'hls',
+        ),
+        map((playback) => playback.playlistUrl),
+        distinctUntilChanged(),
+        skip(1),
+      )
+      .subscribe(onRestart);
+    return () => subscription.unsubscribe();
   };
 
   /**

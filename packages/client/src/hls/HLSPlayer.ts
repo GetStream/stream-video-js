@@ -1,5 +1,6 @@
 import type { HlsJsConstructor, HlsPlaybackState } from './types';
 import type { HLSPlaybackStats } from '../gen/shims';
+import { HlsStatsTracer } from '../stats/hls/HlsStatsTracer';
 
 type HlsJsInstance = InstanceType<HlsJsConstructor>;
 
@@ -83,7 +84,7 @@ export class HlsPlaybackError extends Error {
 }
 
 /** What the player reads from the stream and the `<video>` for a report. */
-export type HlsPlayerSample = Pick<
+export type HlsPlayerMetrics = Pick<
   HLSPlaybackStats,
   | 'bitrate_kbps'
   | 'width'
@@ -107,25 +108,12 @@ const getBufferLengthMs = ({ buffered, currentTime }: HTMLVideoElement) => {
 const getLiveLatencyMs = ({ seekable, currentTime }: HTMLVideoElement) => {
   if (!seekable.length) return 0;
   const liveEdge = seekable.end(seekable.length - 1);
+
   return Math.max(0, Math.round((liveEdge - currentTime) * 1000));
 };
 
-/**
- * Where a live stream starts: hls.js's live sync position, or with native
- * playback the live edge. Undefined when the stream isn't live.
- */
-const getLiveStartPosition = (
-  video: HTMLVideoElement,
-  hls: HlsJsInstance | undefined,
-) => {
-  if (hls) return hls.liveSyncPosition ?? undefined;
-  const { seekable } = video;
-  if (video.duration !== Infinity || !seekable.length) return undefined;
-  return seekable.end(seekable.length - 1);
-};
-
 export type HLSPlayerOptions = {
-  /** Called when the player's state changes; it starts in `loading`. */
+  /** Called with the initial `loading` on `start()`, then on each change. */
   onStateChange?: (state: HlsPlaybackState) => void;
   /** Called when playback can't start or can't recover. */
   onError?: (error: HlsPlaybackError) => void;
@@ -147,6 +135,8 @@ export class HLSPlayer {
   private readonly onStateChange: (state: HlsPlaybackState) => void;
   private readonly onError: (error: HlsPlaybackError) => void;
   private readonly onAutoplayBlocked: () => void;
+
+  readonly stats = new HlsStatsTracer();
 
   private hls: HlsJsInstance | undefined;
   private state: HlsPlaybackState = 'loading';
@@ -173,6 +163,8 @@ export class HLSPlayer {
   start = () => {
     if (this.isDestroyed || this.hasStarted) return;
     this.hasStarted = true;
+    // the initial state: only changes are reported after this
+    this.onStateChange(this.state);
     const { Hls, video } = this;
     for (const event of VIDEO_EVENTS) {
       video.addEventListener(event, this.onVideoEvent);
@@ -222,20 +214,16 @@ export class HLSPlayer {
     }
   };
 
-  /** The hls.js instance, or undefined when the browser plays natively. */
-  getHls = (): HlsJsInstance | undefined => this.hls;
-
   /** What the player reads from the stream and the `<video>` right now. */
-  sample = (): HlsPlayerSample => {
+  getMetrics = (): HlsPlayerMetrics => {
     const { video, hls } = this;
     const level = hls?.levels[hls.currentLevel];
 
     return {
-      // the rendition's declared `BANDWIDTH`; unknown with native playback
-      bitrate_kbps: level ? Math.round(level.bitrate / 1000) : undefined,
+      bitrate_kbps: level ? Math.round(level.bitrate / 1000) : 0,
       width: video.videoWidth,
       height: video.videoHeight,
-      dropped_frames: video.getVideoPlaybackQuality?.().droppedVideoFrames,
+      dropped_frames: video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0,
       buffer_length_ms: getBufferLengthMs(video),
       live_latency_ms: getLiveLatencyMs(video),
     };
@@ -244,11 +232,11 @@ export class HLSPlayer {
   destroy = () => {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    this.stats.stop();
     for (const event of VIDEO_EVENTS) {
       this.video.removeEventListener(event, this.onVideoEvent);
     }
     this.video.removeEventListener('error', this.onNativeError);
-    this.video.removeEventListener('play', this.startAtLiveEdge);
     this.hls?.destroy();
     this.hls = undefined;
     this.video.removeAttribute('src');
@@ -267,11 +255,6 @@ export class HLSPlayer {
       const name = (err as Error | undefined)?.name;
       if (name === 'AbortError' || name === 'NotSupportedError') return;
       if (name === 'NotAllowedError') {
-        // when the viewer starts it later, start from the live edge
-        this.video.addEventListener('play', this.startAtLiveEdge, {
-          once: true,
-        });
-        // loaded, and waiting for the viewer: not loading any more
         this.setState('paused');
         this.onAutoplayBlocked();
         return;
@@ -291,6 +274,9 @@ export class HLSPlayer {
       return;
     }
     let state = VIDEO_STATES[event.type];
+    // a seek waiting for data at its new position is still seeking, as on
+    // Android: not a stall
+    if (state === 'buffering' && this.state === 'seeking') return;
     // before the first frame, waiting or seeking is still loading
     if (!this.hasPlayed && (state === 'buffering' || state === 'seeking')) {
       // unless the stream waits for the viewer to start it (blocked autoplay)
@@ -304,15 +290,8 @@ export class HLSPlayer {
     if (state === this.state) return;
     this.state = state;
     if (state === 'playing') this.hasPlayed = true;
+    this.stats.onState(state);
     this.onStateChange(state);
-  };
-
-  private startAtLiveEdge = () => {
-    if (this.isStopped) return;
-    const position = getLiveStartPosition(this.video, this.hls);
-    if (position !== undefined && position > this.video.currentTime) {
-      this.video.currentTime = position;
-    }
   };
 
   private onNativeError = () => {
@@ -322,6 +301,8 @@ export class HLSPlayer {
   private fail = (code: string) => {
     if (this.isStopped) return;
     this.hasFailed = true;
+    this.stats.traceError(code);
+    this.stats.stop();
     this.onError(new HlsPlaybackError(code));
   };
 }

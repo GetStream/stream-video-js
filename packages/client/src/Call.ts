@@ -1,5 +1,6 @@
 import { StreamSfuClient } from './StreamSfuClient';
 import { SfuJoinError } from './errors';
+import { UnsupportedPlaybackError } from './errors/UnsupportedPlaybackError';
 import { FastReconnectRejectedError } from './errors/FastReconnectRejectedError';
 import {
   BasePeerConnectionOpts,
@@ -181,6 +182,7 @@ import { CallTypes } from './CallType';
 import { StreamClient } from './coordinator/connection/client';
 import {
   generateUUIDv4,
+  isHttpsUrl,
   retryInterval,
   sleep,
 } from './coordinator/connection/utils';
@@ -193,7 +195,12 @@ import {
   StreamCallEvent,
 } from './coordinator/connection/types';
 import { getClientDetails } from './helpers/client-details';
-import type { JoinCallRequestShim, JoinCallResponseShim } from './gen/shims';
+import type {
+  HLSPlaybackResponseShim,
+  JoinCallRequestShim,
+  JoinCallResponseShim,
+  PlaybackResponse,
+} from './gen/shims';
 import {
   CameraManager,
   getRNDefaultAudioDevice,
@@ -330,7 +337,7 @@ export class Call {
   private sfuStatsReporter?: SfuStatsReporter;
   private lastStatsOptions?: StatsOptions;
   /** Plays the call's HLS stream, when the server sent this viewer to HLS. */
-  private readonly hlsPlayback: HlsPlaybackManager;
+  private hlsPlaybackManager?: HlsPlaybackManager;
   private ringTimeout: RingTimeout | undefined;
   private ringStatePoller: RingStatePoller | undefined;
 
@@ -495,14 +502,6 @@ export class Call {
     );
     this.blockedAudioTracker = new BlockedAudioTracker(this.tracer);
     this.leaveCallHooks.add(this.blockedAudioTracker.reset);
-    this.hlsPlayback = new HlsPlaybackManager({
-      state: this.state,
-      speaker: this.speaker.state,
-      blockedAudioTracker: this.blockedAudioTracker,
-      streamClient: this.streamClient,
-      callType: this.type,
-      callId: this.id,
-    });
 
     if (typeof document !== 'undefined') {
       this.audioBindingsWatchdog = new AudioBindingsWatchdog(
@@ -630,6 +629,19 @@ export class Call {
             'Could not leave a call that was accepted or rejected elsewhere',
           );
         });
+      }),
+    );
+
+    this.leaveCallHooks.add(
+      createSubscription(this.state.session$, (session) => {
+        if (this.state.playbackType.type !== 'hls') return;
+        if (!session?.ended_at || this.leavesInProgress > 0) return;
+        this.leave({
+          message: 'call ended during HLS playback',
+          reason: 'ended',
+        }).catch((err) =>
+          this.logger.warn('Failed to leave an ended call', err),
+        );
       }),
     );
   };
@@ -858,7 +870,11 @@ export class Call {
       this.sfuStatsReporter?.stop();
       this.sfuStatsReporter = undefined;
       this.lastStatsOptions = undefined;
-      this.hlsPlayback.dispose();
+      this.hlsPlaybackManager?.dispose();
+      this.hlsPlaybackManager = undefined;
+      if (this.state.playbackType.type === 'hls') {
+        this.state.setPlaybackType({ type: 'webrtc' });
+      }
 
       await this.subscriber?.dispose();
       this.clientEventReporter.abort(this.cid, {
@@ -1371,7 +1387,8 @@ export class Call {
                 this.logger.warn(`Failed to join call (${attempt})`, this.cid);
                 if (
                   (err instanceof ErrorFromResponse && err.unrecoverable) ||
-                  (err instanceof SfuJoinError && err.unrecoverable)
+                  (err instanceof SfuJoinError && err.unrecoverable) ||
+                  err instanceof UnsupportedPlaybackError
                 ) {
                   throw err;
                 }
@@ -1484,11 +1501,11 @@ export class Call {
           );
           return;
         }
-        if (joinResponse.playback) {
-          // an HLS viewer gets empty credentials: no SFU
+        const { playback } = joinResponse;
+        if (playback) {
           const clientDetails = await getClientDetails();
           if (supersededByLeave()) return;
-          this.joinHlsPlayback(joinResponse, clientDetails);
+          this.joinHlsPlayback(joinResponse, playback, clientDetails);
           return;
         }
         this.credentials = joinResponse.credentials;
@@ -1523,8 +1540,12 @@ export class Call {
             joinResponseTimeout: this.joinResponseTimeout,
             rpcRequestTimeout: this.rpcRequestTimeout,
             // a new session_id is necessary for the REJOIN strategy.
-            // we use the previous session_id if available
-            sessionId: performingRejoin ? undefined : previousSessionId,
+            // we use the previous session_id if available. The first session
+            // takes the unified session id when a join that declared HLS
+            // created it, so the unified id stays the first session's id.
+            sessionId: performingRejoin
+              ? undefined
+              : (previousSessionId ?? this.unifiedSessionId),
             onSignalClose: (reason) =>
               this.handleSfuSignalClose(sfuClient, reason),
           })
@@ -1763,20 +1784,36 @@ export class Call {
    * The coordinator WebSocket keeps delivering call events as usual.
    *
    * @param joinResponse the join response that carries the playback grant.
+   * @param playback the playback response
    * @param clientDetails this SDK, browser and OS, for the HLS stats reports.
    */
   private joinHlsPlayback = (
-    joinResponse: JoinCallResponse & JoinCallResponseShim,
+    joinResponse: JoinCallResponse,
+    playback: PlaybackResponse & HLSPlaybackResponseShim,
     clientDetails: ClientDetails,
   ) => {
-    this.hlsPlayback.join(joinResponse, clientDetails, this.unifiedSessionId);
+    const manager = new HlsPlaybackManager({
+      state: this.state,
+      speaker: this.speaker.state,
+      blockedAudioTracker: this.blockedAudioTracker,
+      streamClient: this.streamClient,
+      callType: this.type,
+      callId: this.id,
+      joinResponse,
+      playback,
+      clientDetails,
+      unifiedSessionId: this.unifiedSessionId,
+    });
+
+    this.hlsPlaybackManager = manager;
+    this.state.setPlaybackType({
+      type: 'hls',
+      playlistUrl: manager.playlistUrl,
+    });
     this.state.setCallingState(CallingState.JOINED);
 
-    delete this.joinCallData?.ring;
-    delete this.joinCallData?.notify;
-
     this.logger.info(
-      `Joined call ${this.cid} with HLS playback (reason: ${joinResponse.playback?.reason})`,
+      `Joined call ${this.cid} with HLS playback (reason: ${playback.reason})`,
     );
   };
 
@@ -2134,17 +2171,15 @@ export class Call {
       return;
     }
     const e2ee = !!this.e2eeManager;
-    // Only the first join declares HLS: a viewer on WebRTC stays there.
-    // React Native has no HLS player yet.
     const declaresHls =
       this.reconnectStrategy === WebsocketReconnectStrategy.UNSPECIFIED &&
       this.streamClient.options.enableHlsPlayback &&
       !isReactNative();
+
     const request: JoinCallRequest & JoinCallRequestShim = {
       ...data,
       location,
       e2ee,
-      // an HLS viewer has no SFU session to take it from
       ...(declaresHls && {
         playback_capabilities: ['hls'],
         unified_session_id: (this.unifiedSessionId ??= generateUUIDv4()),
@@ -2160,6 +2195,25 @@ export class Call {
         'Join superseded by leave; not applying coordinator response',
       );
       return joinResponse;
+    }
+
+    // Only the playback this join asked for: a grant comes without SFU
+    // credentials, so an app that can't play it would join to nothing.
+    // Only a playback this join asked for, and can play: a grant comes
+    // without SFU credentials, so the join can't fall back to WebRTC.
+    const { playback } = joinResponse;
+    if (playback) {
+      if (!declaresHls || playback.type !== 'hls') {
+        throw new UnsupportedPlaybackError(
+          `Received a ${playback.type} playback grant that this join did not ask for`,
+        );
+      }
+      // the error doesn't echo the URL: it may carry a signature
+      if (!isHttpsUrl(playback.playlist_url)) {
+        throw new UnsupportedPlaybackError(
+          'Received an HLS playback grant without an https URL',
+        );
+      }
     }
 
     this.state.updateFromCallResponse(joinResponse.call);
@@ -2497,7 +2551,10 @@ export class Call {
             // we don't need to handle the error if the call is offline
             // network change event will trigger the reconnection
           }
-          if (error instanceof ErrorFromResponse && error.unrecoverable) {
+          if (
+            (error instanceof ErrorFromResponse && error.unrecoverable) ||
+            error instanceof UnsupportedPlaybackError
+          ) {
             this.logger.warn(
               `[Reconnect] Can't reconnect due to coordinator unrecoverable error`,
               error,
@@ -2755,6 +2812,9 @@ export class Call {
       'network.changed',
       (e) => {
         this.tracer.trace('network.changed', e);
+        // an HLS viewer has no SFU session to reconnect: its player retries
+        // the playlist and segment loads until the network returns
+        if (this.state.playbackType.type === 'hls') return;
         if (!e.online) {
           this.logger.debug('[Reconnect] Going offline');
           if (!this.hasJoinedOnce) return;
@@ -4111,13 +4171,18 @@ export class Call {
    * @beta
    * @param Hls hls.js's `Hls` class.
    * @param videoElement the video element to play the stream in.
-   * @returns the hls.js instance and a function that stops playback.
+   * @returns a function that stops playback.
    * @throws when the call is not on HLS playback.
    */
-  registerHlsPlayer = <H extends HlsJsConstructor>(
-    Hls: H,
+  registerHlsPlayer = (
+    Hls: HlsJsConstructor,
     videoElement: HTMLVideoElement,
-  ): HlsPlayback<H> => this.hlsPlayback.register(Hls, videoElement);
+  ): HlsPlayback => {
+    if (!this.hlsPlaybackManager) {
+      throw new Error('The call is not on HLS playback');
+    }
+    return this.hlsPlaybackManager.register(Hls, videoElement);
+  };
 
   private bindFirstVideoFrameDetector = (
     videoElement: HTMLVideoElement,
