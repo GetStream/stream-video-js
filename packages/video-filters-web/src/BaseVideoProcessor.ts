@@ -101,14 +101,14 @@ export abstract class BaseVideoProcessor {
    * canvas is garbage collected otherwise, and drops its oldest contexts
    * when too many are alive, such as the one the page renders with.
    */
-  private releaseContext(): void {
+  private releaseContext = (): void => {
     // Unset when stopped before it started.
     if (!this.canvas) return;
-    this.canvas
-      .getContext('webgl2')
-      ?.getExtension('WEBGL_lose_context')
-      ?.loseContext();
-  }
+    const gl = this.canvas.getContext('webgl2');
+    // loseContext() on an already lost context raises INVALID_OPERATION.
+    if (!gl || gl.isContextLost()) return;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
 
   protected updateStats(delay: number): void {
     this.frames++;
