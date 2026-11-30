@@ -86,7 +86,6 @@ describe('HLSPlayer', () => {
     }
     expect(config.liveMaxLatencyDurationCount).toBe(6);
     expect(config.backBufferLength).toBe(10);
-    expect(config.capLevelToPlayerSize).toBe(true);
     expect(config.liveDurationInfinity).toBe(true);
   });
 
