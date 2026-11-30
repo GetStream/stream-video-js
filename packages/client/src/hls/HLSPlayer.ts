@@ -68,7 +68,7 @@ const HLS_CONFIG = {
   playlistLoadPolicy: loadPolicy(20_000),
   fragLoadPolicy: loadPolicy(120_000),
   liveSyncDurationCount: 3,
-  liveMaxLatencyDurationCount: 7,
+  liveMaxLatencyDurationCount: 6,
   backBufferLength: 10,
   capLevelToPlayerSize: true,
   liveDurationInfinity: true,
