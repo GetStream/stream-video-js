@@ -2,7 +2,7 @@ import { CallingState, CallState } from '../store';
 import type { Subscriber } from '../rtc';
 import { Tracer } from '../stats';
 import { hasAudio, hasScreenShareAudio } from './participantUtils';
-import { countInboundPackets } from './inboundPackets';
+import { videoLoggerSystem } from '../logger';
 
 export type InboundAudioStallDetectorOptions = {
   state: CallState;
@@ -10,7 +10,30 @@ export type InboundAudioStallDetectorOptions = {
   tracer: Tracer;
   /** How long no inbound audio packet may arrive before it's traced. */
   stallThresholdMs?: number;
+  /**
+   * How long a remote audio track may keep receiving packets without being
+   * played out before {@link onPlayoutStalled} is called.
+   */
+  playoutStallThresholdMs?: number;
   pollingIntervalMs?: number;
+  /**
+   * Called with the ids of the remote audio tracks that receive packets but
+   * are no longer played out. Called again for a track that stays stalled
+   * for another `playoutStallThresholdMs`.
+   */
+  onPlayoutStalled?: (trackIds: string[]) => void;
+  /**
+   * Whether to read the stats on this poll. Lets a caller that only needs
+   * the playout check skip it while nothing could be recovered.
+   */
+  shouldCheck?: () => boolean;
+};
+
+type PlayoutSample = {
+  packets: number;
+  samples: number;
+  stalledSince?: number;
+  reported?: boolean;
 };
 
 /**
@@ -18,7 +41,12 @@ export type InboundAudioStallDetectorOptions = {
  * participant publishes audio, yet the subscriber hasn't received an audio
  * packet for `stallThresholdMs`. Unmuted senders keep sending packets
  * (DTX included), so silence alone doesn't trigger it, and calls where
- * everyone is muted are never checked. Trace-only, no recovery.
+ * everyone is muted are never checked.
+ *
+ * It also reports remote audio tracks whose packets keep arriving while
+ * their decoded samples don't advance: the track isn't played out, e.g.
+ * after an audio focus loss on Android left the element "playing" but
+ * silent. Recovering those is up to `onPlayoutStalled`.
  *
  * @returns a function that stops the detector.
  */
@@ -27,13 +55,18 @@ export const createInboundAudioStallDetector = ({
   subscriber,
   tracer,
   stallThresholdMs = 5000,
+  playoutStallThresholdMs = 4000,
   pollingIntervalMs = 2000,
+  onPlayoutStalled,
+  shouldCheck = () => true,
 }: InboundAudioStallDetectorOptions) => {
+  const logger = videoLoggerSystem.getLogger('InboundAudioStallDetector');
   let lastPackets: number | undefined;
   let lastProgressAt = Date.now();
   let stalledSince: number | undefined;
   let stopped = false;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let playout = new Map<string, PlayoutSample>();
 
   const reset = (now: number) => {
     lastPackets = undefined;
@@ -48,6 +81,11 @@ export const createInboundAudioStallDetector = ({
             (p) => hasAudio(p) || hasScreenShareAudio(p),
           )
         : [];
+    if (senders.length > 0 && !shouldCheck()) {
+      reset(now);
+      playout.clear();
+      return;
+    }
     if (senders.length === 0) {
       if (stalledSince !== undefined) {
         tracer.trace('inboundAudio.stallEnded', {
@@ -57,10 +95,34 @@ export const createInboundAudioStallDetector = ({
         stalledSince = undefined;
       }
       reset(now);
+      playout.clear();
       return;
     }
 
-    const packets = await countInboundPackets(subscriber, 'audio');
+    const report = await subscriber.getStats();
+    let packets = 0;
+    const receivers = new Map<string, RTCInboundRtpStreamStats>();
+    report.forEach((s) => {
+      if (s.type !== 'inbound-rtp' || s.kind !== 'audio') return;
+      packets += s.packetsReceived ?? 0;
+      if (!s.trackIdentifier) return;
+      // a receiver may still list the stream of a previous SSRC: keep the
+      // one that has received the most packets
+      const known = receivers.get(s.trackIdentifier);
+      const knownPackets = known?.packetsReceived ?? -1;
+      if ((s.packetsReceived ?? 0) > knownPackets) {
+        receivers.set(s.trackIdentifier, s);
+      }
+    });
+
+    checkPackets(packets, senders.length, now);
+    checkPlayout(receivers, now);
+  };
+
+  /**
+   * Traces "joined but silent" from the total of the received audio packets.
+   */
+  const checkPackets = (packets: number, senders: number, now: number) => {
     if (lastPackets === undefined || packets < lastPackets) {
       // first sample, or the receivers changed: start a new baseline
       lastPackets = packets;
@@ -77,7 +139,6 @@ export const createInboundAudioStallDetector = ({
         });
         stalledSince = undefined;
       }
-      return;
     }
     if (
       stalledSince === undefined &&
@@ -86,8 +147,53 @@ export const createInboundAudioStallDetector = ({
       stalledSince = lastProgressAt;
       tracer.trace('inboundAudio.stalled', {
         noPacketsForMs: now - lastProgressAt,
-        remoteAudioSenders: senders.length,
+        remoteAudioSenders: senders,
       });
+    }
+  };
+
+  /**
+   * Tracks the decoded samples of each receiver. A receiver whose packets
+   * advance while its samples don't is stalled; samples that advance, or
+   * packets that stop (a muted sender), end the stall.
+   */
+  const checkPlayout = (
+    receivers: Map<string, RTCInboundRtpStreamStats>,
+    now: number,
+  ) => {
+    const next = new Map<string, PlayoutSample>();
+    const stalled: string[] = [];
+    const newlyStalled: string[] = [];
+    receivers.forEach((s, trackId) => {
+      const { packetsReceived = 0, totalSamplesReceived } = s;
+      if (totalSamplesReceived === undefined) return;
+      const current: PlayoutSample = {
+        packets: packetsReceived,
+        samples: totalSamplesReceived,
+      };
+      next.set(trackId, current);
+      const previous = playout.get(trackId);
+      if (!previous) return;
+      const flowing = packetsReceived > previous.packets;
+      const playing = totalSamplesReceived > previous.samples;
+      if (!flowing || playing) return;
+      current.stalledSince = previous.stalledSince ?? now;
+      current.reported = previous.reported;
+      if (now - current.stalledSince < playoutStallThresholdMs) return;
+      stalled.push(trackId);
+      if (!current.reported) newlyStalled.push(trackId);
+      current.stalledSince = now;
+      current.reported = true;
+    });
+    playout = next;
+    if (stalled.length === 0) return;
+    if (newlyStalled.length > 0) {
+      tracer.trace('inboundAudio.playoutStalled', { trackIds: newlyStalled });
+    }
+    try {
+      onPlayoutStalled?.(stalled);
+    } catch (err) {
+      logger.warn('Failed to recover stalled audio playout', err);
     }
   };
 

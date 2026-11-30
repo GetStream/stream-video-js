@@ -1889,12 +1889,20 @@ export class Call {
     }
 
     this.stopInboundAudioStallDetector?.();
+    const dynascaleManager = this.dynascaleManager;
     this.stopInboundAudioStallDetector =
-      enableTracing && this.subscriber
+      this.subscriber && (enableTracing || dynascaleManager)
         ? createInboundAudioStallDetector({
             state: this.state,
             subscriber: this.subscriber,
             tracer: this.tracer,
+            onPlayoutStalled: dynascaleManager?.recoverStalledAudio,
+            // without tracing, it only recovers playback, so poll less
+            // often and only while there is audio to recover
+            ...(!enableTracing && {
+              pollingIntervalMs: 5000,
+              shouldCheck: dynascaleManager?.hasPlayingAudioElements,
+            }),
           })
         : undefined;
 

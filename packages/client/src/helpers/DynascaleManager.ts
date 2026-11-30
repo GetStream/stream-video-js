@@ -601,6 +601,41 @@ export class DynascaleManager {
     return watchdog;
   };
 
+  /**
+   * Reloads the audio elements that play any of the given remote tracks,
+   * for audio that arrives but is no longer played out. Skipped while the
+   * page is hidden or an audio interruption is in progress: a reload then
+   * would stall the same way, and the next stall report retries it.
+   *
+   * @internal
+   *
+   * @param trackIds the ids of the stalled remote audio tracks.
+   */
+  recoverStalledAudio = (trackIds: string[]) => {
+    if (document.hidden || sharedAudioContext.isInterrupted()) return;
+    const stalled = new Set(trackIds);
+    this.playbackWatchdogs.forEach((watchdog) => {
+      if (watchdog.kind !== 'audio') return;
+      const stream = watchdog.getSource();
+      if (!stream || !('getAudioTracks' in stream)) return;
+      const tracks = stream.getAudioTracks();
+      if (tracks.some((track) => stalled.has(track.id))) watchdog.reload();
+    });
+  };
+
+  /**
+   * Whether any remote audio plays through an audio element, the playback
+   * that {@link recoverStalledAudio} can recover.
+   *
+   * @internal
+   */
+  hasPlayingAudioElements = () => {
+    for (const watchdog of this.playbackWatchdogs) {
+      if (watchdog.kind === 'audio' && watchdog.isPlaying()) return true;
+    }
+    return false;
+  };
+
   private disposePlaybackWatchdog = (watchdog?: MediaPlaybackWatchdog) => {
     if (!watchdog) return;
     watchdog.dispose();

@@ -4,6 +4,13 @@ import { retryInterval, timeboxed } from '../coordinator/connection/utils';
 
 type MediaKind = 'audio' | 'video';
 
+/** Reloads allowed per stall episode. */
+const MAX_RELOADS = 3;
+/** The wait before the first retry of a reload, doubled for each next one. */
+const RELOAD_BACKOFF_MS = 5000;
+/** A stall reported after this quiet period starts a new episode. */
+const RELOAD_EPISODE_GAP_MS = 30000;
+
 export type MediaPlaybackWatchdogOptions = {
   element: HTMLMediaElement;
   kind: MediaKind;
@@ -42,6 +49,9 @@ export class MediaPlaybackWatchdog {
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private attempt = 0;
+  private reloads = 0;
+  private nextReloadAt = 0;
+  private lastStallAt: number | undefined;
   private ownPause = false;
   private disposed = false;
   private stopped = false;
@@ -70,6 +80,19 @@ export class MediaPlaybackWatchdog {
     this.element.addEventListener('pause', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('suspend', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('playing', this.onPlaying, { signal });
+  };
+
+  /**
+   * The media the watched element plays.
+   */
+  getSource = () => this.element.srcObject;
+
+  /**
+   * Whether the watched element has a source and is playing it.
+   */
+  isPlaying = () => {
+    const { srcObject, paused, ended } = this.element;
+    return !this.disposed && !!srcObject && !paused && !ended;
   };
 
   dispose = () => {
@@ -139,6 +162,60 @@ export class MediaPlaybackWatchdog {
     const { paused, srcObject, ended } = this.element;
     if (!paused || !srcObject || ended) return;
     void this.attemptPlay();
+  };
+
+  /**
+   * Reloads a playing element whose media no longer plays out, e.g. remote
+   * audio that keeps arriving but is never rendered after an audio focus
+   * loss on Android. The element reports it is playing, so a `play()` alone
+   * does nothing; re-assigning the source rebuilds its renderer.
+   *
+   * Meant to be called on every stall report. Retries back off, and an
+   * episode gives up after {@link MAX_RELOADS} reloads. A report that comes
+   * after a quiet period starts a new episode with a fresh budget. A page
+   * that has never had a user gesture isn't reloaded: the autoplay policy
+   * could reject the new `play()`.
+   *
+   * @returns whether the element was reloaded.
+   */
+  reload = (): boolean => {
+    const now = Date.now();
+    const lastStallAt = this.lastStallAt;
+    this.lastStallAt = now;
+    if (
+      lastStallAt === undefined ||
+      now - lastStallAt > RELOAD_EPISODE_GAP_MS
+    ) {
+      this.reloads = 0;
+      this.nextReloadAt = 0;
+    }
+    if (this.disposed || this.isInterrupted()) return false;
+    const { srcObject, paused, ended } = this.element;
+    if (!srcObject || paused || ended) return false;
+    if (!hasHadUserGesture()) return false;
+    if (now < this.nextReloadAt) return false;
+    if (this.reloads >= MAX_RELOADS) {
+      if (this.reloads === MAX_RELOADS) {
+        this.reloads += 1;
+        this.tracer.trace('mediaPlayback.reload.giveUp', this.traceInfo);
+      }
+      return false;
+    }
+    this.reloads += 1;
+    this.nextReloadAt = now + RELOAD_BACKOFF_MS * 2 ** (this.reloads - 1);
+    this.tracer.trace('mediaPlayback.reload', {
+      ...this.traceInfo,
+      reloads: this.reloads,
+    });
+    this.clearTimers();
+    this.attempt = 0;
+    this.stopped = false;
+    this.element.srcObject = null;
+    this.element.srcObject = srcObject;
+    this.attemptPlay().catch((err) => {
+      this.logger.warn(`Failed to reload ${this.kind} playback`, err);
+    });
+    return true;
   };
 
   private clearTimers = () => {
@@ -277,3 +354,12 @@ export class MediaPlaybackWatchdog {
     }
   };
 }
+
+/**
+ * Whether the page has had a user gesture, so the autoplay policy lets a
+ * reloaded element play. Assumed true where the browser doesn't tell.
+ */
+const hasHadUserGesture = () => {
+  if (typeof navigator === 'undefined') return true;
+  return navigator.userActivation?.hasBeenActive ?? true;
+};

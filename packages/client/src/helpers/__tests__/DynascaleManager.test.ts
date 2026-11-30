@@ -148,6 +148,59 @@ describe('DynascaleManager', () => {
       cleanup?.();
     });
 
+    it('audio: reloads the element of a remote track that is not played out', async () => {
+      vi.useFakeTimers();
+      const audioElement = document.createElement('audio');
+      Object.defineProperty(audioElement, 'srcObject', { writable: true });
+      Object.defineProperty(audioElement, 'paused', { value: false });
+      const play = vi.spyOn(audioElement, 'play').mockResolvedValue();
+
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant('session-id', {
+        userId: 'user-id',
+        sessionId: 'session-id',
+        publishedTracks: [],
+      });
+      const cleanup = dynascaleManager.bindAudioElement(
+        audioElement,
+        'session-id',
+        'audioTrack',
+      );
+      const mediaStream = new MediaStream();
+      vi.mocked(mediaStream.getAudioTracks).mockReturnValue([
+        { id: 'track-1' } as MediaStreamTrack,
+      ]);
+      call.state.updateParticipant('session-id', { audioStream: mediaStream });
+      vi.runAllTimers();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      dynascaleManager.recoverStalledAudio(['other-track']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(1);
+
+      expect(dynascaleManager.hasPlayingAudioElements()).toBe(true);
+
+      Object.defineProperty(document, 'hidden', {
+        value: true,
+        configurable: true,
+      });
+      try {
+        dynascaleManager.recoverStalledAudio(['track-1']);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(play).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+
+      dynascaleManager.recoverStalledAudio(['track-1']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(audioElement.srcObject).toBe(mediaStream);
+
+      cleanup?.();
+      expect(dynascaleManager.hasPlayingAudioElements()).toBe(false);
+    });
+
     it('audio: resets the sinkId to the default output when the speaker is deselected', () => {
       vi.useFakeTimers();
       const audioElement = document.createElement('audio');

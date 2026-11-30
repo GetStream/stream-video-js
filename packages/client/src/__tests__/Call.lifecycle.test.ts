@@ -22,6 +22,7 @@ import {
 import { SfuEvent } from '../gen/video/sfu/event/events';
 import type { DispatchableMessage } from '../rtc/Dispatcher';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
+import { createInboundAudioStallDetector } from '../helpers/inboundAudioStallDetector';
 import { CallingState, ClientState } from '../store';
 import { promiseWithResolvers } from '../helpers/promise';
 import { withoutConcurrency } from '../helpers/concurrency';
@@ -37,6 +38,19 @@ vi.mock('../coordinator/connection/utils', async (importOriginal) => {
     ...actual,
     sleep: (ms: number) =>
       sleepControl.onSleep ? sleepControl.onSleep(ms) : actual.sleep(ms),
+  };
+});
+
+vi.mock('../helpers/inboundAudioStallDetector', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('../helpers/inboundAudioStallDetector')
+    >();
+  return {
+    ...actual,
+    createInboundAudioStallDetector: vi.fn(
+      actual.createInboundAudioStallDetector,
+    ),
   };
 });
 
@@ -918,6 +932,40 @@ describe('Call lifecycle wiring', () => {
       await call.leave();
     }
     expect(oldSubscriber['pc'].close).toHaveBeenCalledOnce();
+  });
+
+  it('recovers stalled audio playout even when tracing is disabled', async () => {
+    vi.spyOn(rtc, 'Publisher').mockImplementation(function () {
+      return fromPartial<rtc.Publisher>(makePeer());
+    });
+    vi.spyOn(rtc, 'Subscriber').mockImplementation(function () {
+      return fromPartial<rtc.Subscriber>(makePeer());
+    });
+    call['statsReportingIntervalInMs'] = 0;
+    vi.mocked(createInboundAudioStallDetector).mockClear();
+
+    await call['initPublisherAndSubscriber']({
+      sfuClient: fromPartial({ tag: 'sfu' }),
+      connectionConfig: {},
+      statsOptions: fromPartial({
+        enable_rtc_stats: false,
+        reporting_interval_ms: 0,
+      }),
+      clientDetails: fromPartial({}),
+      publishOptions: [],
+      closePreviousInstances: false,
+      unifiedSessionId: 'test-session',
+    });
+
+    expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
+    const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+    expect(opts.onPlayoutStalled).toBe(
+      call.dynascaleManager!.recoverStalledAudio,
+    );
+    expect(opts.shouldCheck).toBe(
+      call.dynascaleManager!.hasPlayingAudioElements,
+    );
+    await call.leave();
   });
 
   // Controls: without a leave, the retry loop must behave exactly as before.

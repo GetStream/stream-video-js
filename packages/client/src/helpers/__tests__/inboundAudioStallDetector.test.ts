@@ -144,4 +144,132 @@ describe('inboundAudioStallDetector', () => {
     await poll(3);
     expect(getStats).toHaveBeenCalledTimes(calls);
   });
+
+  describe('playout stalls', () => {
+    let samples: number;
+    let onPlayoutStalled: ReturnType<typeof vi.fn>;
+    let receiver: Record<string, unknown>;
+
+    const startWithPlayout = () => {
+      stop = createInboundAudioStallDetector({
+        state,
+        subscriber: { getStats } as unknown as Subscriber,
+        tracer: { trace } as unknown as Tracer,
+        stallThresholdMs: STALL_MS,
+        playoutStallThresholdMs: 4000,
+        pollingIntervalMs: POLL_MS,
+        onPlayoutStalled,
+      });
+    };
+
+    /** advances one poll with packets arriving and samples moving or not */
+    const tick = async (playing: boolean) => {
+      packets += 100;
+      if (playing) samples += 96000;
+      await poll();
+    };
+
+    beforeEach(() => {
+      samples = 0;
+      onPlayoutStalled = vi.fn();
+      receiver = { type: 'inbound-rtp', kind: 'audio', trackIdentifier: 't1' };
+      getStats = vi.fn(async () => ({
+        forEach: (cb: (s: unknown) => void) =>
+          cb({
+            ...receiver,
+            packetsReceived: packets,
+            totalSamplesReceived: samples,
+          }),
+      }));
+    });
+
+    it('reports a track that receives packets but is not played out', async () => {
+      startWithPlayout();
+      await tick(true); // baseline
+      await tick(false); // stall starts
+      await tick(false); // 2 s
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+      await tick(false); // 4 s
+      expect(onPlayoutStalled).toHaveBeenCalledTimes(1);
+      expect(onPlayoutStalled).toHaveBeenCalledWith(['t1']);
+    });
+
+    it('does not report a track that is played out', async () => {
+      startWithPlayout();
+      for (let i = 0; i < 6; i++) await tick(true);
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+    });
+
+    it('does not report a track whose packets stopped', async () => {
+      startWithPlayout();
+      packets = 100;
+      await poll(6);
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+    });
+
+    it('reports a track again while it stays stalled, until it plays', async () => {
+      startWithPlayout();
+      await tick(true);
+      for (let i = 0; i < 3; i++) await tick(false);
+      expect(onPlayoutStalled).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 2; i++) await tick(false);
+      expect(onPlayoutStalled).toHaveBeenCalledTimes(2);
+
+      await tick(true);
+      await tick(false);
+      await tick(false);
+      expect(onPlayoutStalled).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not read the stats while shouldCheck says no', async () => {
+      stop = createInboundAudioStallDetector({
+        state,
+        subscriber: { getStats } as unknown as Subscriber,
+        tracer: { trace } as unknown as Tracer,
+        pollingIntervalMs: POLL_MS,
+        onPlayoutStalled,
+        shouldCheck: () => false,
+      });
+      for (let i = 0; i < 6; i++) await tick(false);
+      expect(getStats).not.toHaveBeenCalled();
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+    });
+
+    it('keeps reporting after the callback throws', async () => {
+      onPlayoutStalled.mockImplementation(() => {
+        throw new Error('boom');
+      });
+      startWithPlayout();
+      await tick(true);
+      for (let i = 0; i < 5; i++) await tick(false);
+      expect(onPlayoutStalled).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses the busiest stream when a track lists a stale one too', async () => {
+      getStats = vi.fn(async () => ({
+        forEach: (cb: (s: unknown) => void) => {
+          cb({
+            ...receiver,
+            packetsReceived: packets,
+            totalSamplesReceived: samples,
+          });
+          cb({ ...receiver, packetsReceived: 1, totalSamplesReceived: 1 });
+        },
+      }));
+      startWithPlayout();
+      await tick(true);
+      for (let i = 0; i < 3; i++) await tick(false);
+      expect(onPlayoutStalled).toHaveBeenCalledWith(['t1']);
+    });
+
+    it('ignores receivers that do not report decoded samples', async () => {
+      getStats = vi.fn(async () => ({
+        forEach: (cb: (s: unknown) => void) =>
+          cb({ ...receiver, packetsReceived: packets }),
+      }));
+      startWithPlayout();
+      for (let i = 0; i < 6; i++) await tick(false);
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+    });
+  });
 });
