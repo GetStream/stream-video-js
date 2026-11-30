@@ -10,7 +10,6 @@ import kotlin.math.absoluteValue
 object NotificationIntentFactory {
   // Base request codes for PendingIntents — combined with callId hash for uniqueness
   private const val REQUEST_CODE_LAUNCH_ACTIVITY = 1001
-  private const val REQUEST_CODE_RECEIVER_ACTIVITY = 2001
   private const val REQUEST_CODE_SERVICE = 3001
 
   /** Generates a unique request code per callId + base offset to avoid PendingIntent collisions. */
@@ -18,17 +17,13 @@ object NotificationIntentFactory {
     return (base + callId.hashCode()).absoluteValue
   }
 
-  fun getPendingNotificationIntent(
-    context: Context,
-    action: String,
-    callId: String,
-    source: String,
-    includeLaunchActivity: Boolean
-  ): PendingIntent {
+  /** Accept on the incoming call notification. */
+  fun getPendingAcceptIntent(context: Context, callId: String, source: String): PendingIntent {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      getReceiverActivityIntent(context, action, callId, source, includeLaunchActivity)
+      // Opens the launcher activity directly; CallAcceptIntentHandler accepts the call from it.
+      getLaunchActivityIntent(context, CallingxModuleImpl.CALL_ACCEPT_ACTION, callId, source)
     } else {
-      getPendingServiceIntent(context, action, callId, source)
+      getPendingServiceIntent(context, CallingxModuleImpl.CALL_ANSWERED_ACTION, callId, source)
     }
   }
 
@@ -48,39 +43,8 @@ object NotificationIntentFactory {
     )
   }
 
-  fun getReceiverActivityIntent(context: Context, action: String, callId: String, source: String, includeLaunchActivity: Boolean): PendingIntent {
-    val receiverIntent =
-      Intent(context, NotificationReceiverActivity::class.java).apply {
-        this.action = action
-        putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
-        putExtra(CallingxModuleImpl.EXTRA_SOURCE, source)
-      }
-
-    val launchActivity = context.packageManager.getLaunchIntentForPackage(context.packageName)
-    val launchActivityIntent =
-      launchActivity?.let { base ->
-        Intent(base).apply {
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-      }
-
-    // intents are started in order and build a synthetic back stack
-    // the last intent is the one on top, so the launch activity should come first
-    val intents =
-      if (includeLaunchActivity && launchActivityIntent != null) {
-        arrayOf(launchActivityIntent, receiverIntent)
-      } else {
-        arrayOf(receiverIntent)
-      }
-
-    return PendingIntent.getActivities(
-      context,
-      requestCodeFor(callId, REQUEST_CODE_RECEIVER_ACTIVITY),
-      intents,
-      PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    )
-  }
-
+  // The request code is shared by every launch intent of a call. They stay separate
+  // PendingIntents because their actions differ (extras alone would not tell them apart).
   fun getLaunchActivityIntent(context: Context, action: String, callId: String, source: String? = null): PendingIntent {
     val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
     val callIntent =

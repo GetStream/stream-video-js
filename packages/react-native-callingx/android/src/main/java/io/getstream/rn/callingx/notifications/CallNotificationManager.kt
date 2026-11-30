@@ -439,12 +439,10 @@ class CallNotificationManager(
                                 CallRepository.EventSource.SYS.name.lowercase()
                         )
                     },
-                    NotificationIntentFactory.getPendingNotificationIntent(
+                    NotificationIntentFactory.getPendingAcceptIntent(
                             context,
-                            CallingxModuleImpl.CALL_ANSWERED_ACTION,
                             call.id,
-                            CallRepository.EventSource.SYS.name.lowercase(),
-                            true
+                            CallRepository.EventSource.SYS.name.lowercase()
                     )
             )
         }

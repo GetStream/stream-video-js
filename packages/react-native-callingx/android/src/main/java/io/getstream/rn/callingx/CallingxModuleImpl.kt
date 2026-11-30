@@ -8,6 +8,7 @@ import android.telecom.DisconnectCause
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
@@ -17,6 +18,7 @@ import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.google.firebase.messaging.FirebaseMessaging
 import io.getstream.rn.callingx.model.CallAction
+import io.getstream.rn.callingx.notifications.CallAcceptIntentHandler
 import io.getstream.rn.callingx.notifications.NotificationChannelsManager
 import io.getstream.rn.callingx.notifications.NotificationsConfig
 import io.getstream.rn.callingx.utils.LifecycleListener
@@ -52,6 +54,9 @@ class CallingxModuleImpl(
         const val CALL_END_ACTION = "io.getstream.CALL_END"
         const val CALL_REGISTRATION_FAILED_ACTION = "io.getstream.CALL_REGISTRATION_FAILED"
         const val CALL_OPTIMISTIC_ACCEPT_ACTION = "io.getstream.ACCEPT_CALL_OPTIMISTIC"
+        // Launches the app from Accept on the incoming call notification (an activity intent, not
+        // a broadcast, so no manifest intent-filter entry). See CallAcceptIntentHandler.
+        const val CALL_ACCEPT_ACTION = "io.getstream.CALL_ACCEPT"
         // Published directly to CallEventBus (not a broadcast), so no manifest intent-filter entry.
         const val CALL_RING_PUSH_ACTION = "io.getstream.CALL_RING_PUSH"
         const val CALL_FCM_TOKEN_REFRESH_ACTION = "io.getstream.FCM_TOKEN_REFRESH"
@@ -78,6 +83,14 @@ class CallingxModuleImpl(
         }
     }
 
+    // Accept on the notification reaches an already running activity through onNewIntent.
+    private val acceptIntentListener =
+            object : BaseActivityEventListener() {
+                override fun onNewIntent(intent: Intent) {
+                    CallAcceptIntentHandler.handleIntent(reactApplicationContext, intent)
+                }
+            }
+
     init {
         CallEventBus.subscribe(this)
     }
@@ -85,12 +98,14 @@ class CallingxModuleImpl(
     fun initialize() {
         debugLog(TAG, "[module] initialize: Initializing module")
         LifecycleListener.register(reactApplicationContext)
+        reactApplicationContext.addActivityEventListener(acceptIntentListener)
     }
 
     fun invalidate() {
         debugLog(TAG, "[module] invalidate: Invalidating module")
 
         LifecycleListener.unregister()
+        reactApplicationContext.removeActivityEventListener(acceptIntentListener)
         CallRegistrationStore.clearPendingPromises()
         AudioEndpointStore.clearAll()
         CallEventBus.unsubscribe(this)

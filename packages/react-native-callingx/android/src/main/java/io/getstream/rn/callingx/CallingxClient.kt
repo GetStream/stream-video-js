@@ -5,6 +5,7 @@ import android.content.Intent
 import android.telecom.DisconnectCause
 import androidx.core.app.NotificationManagerCompat
 import io.getstream.rn.callingx.model.Call
+import io.getstream.rn.callingx.notifications.CallAcceptIntentHandler
 import io.getstream.rn.callingx.notifications.CallNotificationManager
 import io.getstream.rn.callingx.repo.CallRepositoryFactory
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +45,12 @@ internal class CallingxClient private constructor(val context: Context) {
     }
 
     private val applicationContext = context.applicationContext
+
+    init {
+        // The client exists before any call notification is posted, so Accept is always observed.
+        CallAcceptIntentHandler.install(applicationContext)
+    }
+
     val notificationManager = CallNotificationManager(context)
     val callRepository = CallRepositoryFactory.getOrCreate(context)
     val serviceState = CallServiceState()

@@ -8,14 +8,6 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
   <application>
-    <activity
-      android:name="io.getstream.rn.callingx.notifications.NotificationReceiverActivity"
-      android:excludeFromRecents="true"
-      android:exported="false"
-      android:noHistory="true"
-      android:taskAffinity=""
-      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
     <service
       android:name="io.getstream.rn.callingx.notifications.NotificationReceiverService"
       android:exported="false" />
