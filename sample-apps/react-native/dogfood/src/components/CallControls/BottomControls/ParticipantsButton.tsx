@@ -6,6 +6,7 @@ import {
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
+import { ComponentTestIds } from '../../../constants/TestIds';
 import { BadgeCountIndicator } from './BadgeCountIndicator';
 import Participants from '../../../assets/Participants';
 
@@ -37,7 +38,9 @@ export const ParticipantsButton = ({
     theme: { colors, chatButton, defaults },
   } = useTheme();
 
-  const { useCallMembers, useCallCallingState } = useCallStateHooks();
+  const { useCallMembers, useCallCallingState, useParticipantCount } =
+    useCallStateHooks();
+  const callParticipantCount = useParticipantCount();
   const members = useCallMembers();
   const callingState = useCallCallingState();
 
@@ -50,13 +53,16 @@ export const ParticipantsButton = ({
   if (callingState === CallingState.RINGING) {
     count = members.length - 1;
   } else {
-    count = participantCount ?? 0;
+    count = participantCount ?? callParticipantCount;
   }
 
   // TODO: PBE-5873 [Demo App] On click implement showing the Participant List
   return (
     <CallControlsButton onPress={onParticipantInfoPress} style={chatButton}>
-      <BadgeCountIndicator count={count} />
+      <BadgeCountIndicator
+        count={count}
+        countTestID={ComponentTestIds.PARTICIPANTS_COUNT_BADGE}
+      />
       <IconWrapper>
         <Participants color={colors.iconPrimary} size={defaults.iconSize} />
       </IconWrapper>

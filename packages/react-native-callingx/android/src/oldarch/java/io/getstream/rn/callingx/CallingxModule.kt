@@ -204,4 +204,9 @@ class CallingxModule(private val reactContext: ReactApplicationContext) :
     fun stopService(promise: Promise) {
         impl.stopService(promise)
     }
+
+    @ReactMethod
+    fun terminateClient(promise: Promise) {
+        impl.terminateClient(promise)
+    }
 }

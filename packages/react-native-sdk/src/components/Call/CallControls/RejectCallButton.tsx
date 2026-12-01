@@ -1,6 +1,7 @@
 import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
 import React, { useState } from 'react';
 import { CallControlsButton } from './CallControlsButton';
+import { ButtonTestIds } from '../../../constants/TestIds';
 import { IconWrapper, PhoneDown } from '../../../icons';
 import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import { useTheme } from '../../../contexts/ThemeContext';
@@ -83,6 +84,7 @@ export const RejectCallButton = ({
   return (
     <CallControlsButton
       onPress={rejectCallHandler}
+      testID={ButtonTestIds.REJECT_CALL}
       color={colors.buttonWarning}
       size={size ?? buttonSizes.md}
       // TODO: check what to do about this random style prop

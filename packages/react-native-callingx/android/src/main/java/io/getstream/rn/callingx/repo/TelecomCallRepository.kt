@@ -14,11 +14,13 @@ import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
 import io.getstream.rn.callingx.AudioEndpointStore
 import io.getstream.rn.callingx.debugLog
+import io.getstream.rn.callingx.CallRegistrationStore
 import io.getstream.rn.callingx.model.Call
 import io.getstream.rn.callingx.model.CallAction
 import io.getstream.rn.callingx.utils.AudioEndpointUtils
 import io.getstream.rn.callingx.utils.SettingsStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -29,19 +31,39 @@ import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
 
 /**
- * Per-call flags tracking whether an action was initiated by the app (self) or by the system.
+ * State shared by the app-action collector and Telecom callbacks for one registration attempt.
+ *
+ * Each registration gets its own instance, even when a call ID is reused. The action-origin flags
+ * are atomic because requests and callbacks can run on different threads.
+ *
+ * @property actionSource Identifies this registration across call-state copies, so delayed
+ *   disconnect callbacks and cleanup cannot remove a newer registration with the same call ID.
  */
-private data class CallActionFlags(
-    val isSelfAnswered: AtomicBoolean = AtomicBoolean(false),
-    val isSelfDisconnected: AtomicBoolean = AtomicBoolean(false),
-)
+private class CallActionFlags(val actionSource: Channel<CallAction>) {
+    /** Marks an app-initiated answer so its callback reports the event source as `APP`. */
+    val isSelfAnswered = AtomicBoolean(false)
+
+    /** Marks an app-initiated disconnect so its callback reports the event source as `APP`. */
+    val isSelfDisconnected = AtomicBoolean(false)
+
+    /**
+     * Owns this registration's SDK collectors; assigned when the Telecom call-control block starts.
+     * Volatile publishes the reference across callback threads. Releasing it after disconnect stops
+     * those collectors without cancelling the repository or another registration's scope.
+     */
+    @Volatile var callScope: CallScope? = null
+}
 
 /**
  * The central repository that keeps track of calls and allows to register new ones.
@@ -60,9 +82,6 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
         /** Max time to wait for the pre-call endpoints to populate before registering the call. */
         private const val PRE_CALL_ENDPOINTS_TIMEOUT_MS = 1500L
     }
-
-    @Volatile
-    private var isReleased: Boolean = false
 
     private var observeCallsJob: Job? = null
 
@@ -91,26 +110,42 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
         observeCallsJob = observeCalls()
     }
 
-    override fun release() {
-        if (isReleased) {
-            debugLog(TAG, "[repository] release: Already released, ignoring")
-            return
+    /**
+     * Starts final repository shutdown without immediately cancelling in-flight Telecom work.
+     *
+     * Release can run while `CallService` is still alive. Clearing the call map first would discard
+     * call tracking before disconnect requests are handled, and cancelling [scope] immediately could
+     * abort those requests. Cancelling observation or detaching the listener early would suppress
+     * the final call-removal callbacks that let the service stop when idle.
+     *
+     * New registrations are rejected, disconnects are requested, then action channels are closed
+     * so queued actions can drain. [finishRelease] bounds the grace period before requesting
+     * cancellation. The listener, calls and action flags are cleared when the repository job completes.
+     *
+     * [onReleased] was added because this method returns before shutdown completes. It lets
+     * `CallingxClient` defer notification and shared-state cleanup, plus service detachment, until
+     * repository work has finished. The repository cannot be reused after release; repeated
+     * requests are ignored, including their callbacks.
+     *
+     * @param onReleased Invoked after the repository job completes and final state is cleared.
+     *   The callback is not guaranteed to run on the main thread.
+     */
+    override fun release(onReleased: () -> Unit) {
+        // This job and the existing call consumers survive service/client teardown.
+        scope.launch(CoroutineName("release-repository")) {
+            // Let any registration already inserting a call finish before signalling release.
+            val started = registrationMutex.withLock { isReleased.compareAndSet(false, true) }
+            if (!started) return@launch
+            endAllCalls()
+            _calls.value.values.forEach { it.actionSource.close() }
+            finishRelease {
+                observeCallsJob = null
+                _listener = null
+                clearCalls()
+                actionFlags.clear()
+                onReleased()
+            }
         }
-        isReleased = true
-
-        // Disconnect all active calls
-        val currentCalls = _calls.value
-        for ((callId, call) in currentCalls) {
-            call.processAction(CallAction.Disconnect(DisconnectCause(DisconnectCause.LOCAL)))
-        }
-        _calls.value = emptyMap()
-        actionFlags.clear()
-
-        observeCallsJob?.cancel()
-        observeCallsJob = null
-        _listener = null
-
-        scope.cancel()
     }
 
     /**
@@ -125,7 +160,7 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
             isVideo: Boolean,
             displayOptions: Bundle?,
     ) {
-        if (isReleased) {
+        if (isReleased.value) {
             Log.w(
                     TAG,
                     "[repository] registerCall: Repository already released, ignoring registration for $callId"
@@ -138,7 +173,7 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
         // registered its endpoints, otherwise the resolved endpoint's (session-scoped) identifier
         // is dropped by CallEndpointUuidTracker and no longer matches inside the call scope.
         var preCallEndpointsJob: Job? = null
-        val preferredStartingEndpoint = resolvePreferredStartingEndpoint { job ->
+        val preferredStartingEndpoint = resolvePreferredStartingEndpoint(callId) { job ->
             preCallEndpointsJob = job
         }
 
@@ -148,6 +183,10 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
         val flags: CallActionFlags
 
         registrationMutex.withLock {
+            if (isReleased.value) {
+                preCallEndpointsJob?.cancel()
+                return
+            }
             debugLog(
                     TAG,
                     "[repository] registerCall: Starting registration - CallId: $callId, Name: $displayName, Address: $address, Incoming: $isIncoming"
@@ -175,15 +214,13 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
                     isVideo,
                     preferredStartingEndpoint,
             )
-            actionSource = Channel<CallAction>()
-            flags = CallActionFlags()
+            actionSource = Channel<CallAction>(Channel.BUFFERED)
+            flags = CallActionFlags(actionSource)
             actionFlags[callId] = flags
 
-            // Add call to the map early so that duplicate registrations are rejected
-            // and listeners are notified immediately. Actions sent via trySend() may arrive
-            // before the call scope starts collecting; in that case, they are dropped
-            // rather than buffered, which is acceptable because we explicitly handle
-            // pending actions in CallService/CallRegistrationStore.
+            // Publish the pending call before entering Telecom to reject duplicate registrations.
+            // Buffer early actions until the call scope starts consuming them. The observer
+            // notifies listeners once registration finishes and isPending becomes false.
             val registeredCall = Call.Registered(
                     id = callId,
                     isPending = true,
@@ -215,29 +252,39 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
                         "[repository] registerCall: Inside call scope for $callId, setting up call handlers"
                 )
 
+                val callScope = CallScope(coroutineContext, callId)
+                flags.callScope = callScope
+                // A system disconnect may have arrived before this block started.
+                if (getCall(callId)?.actionSource !== actionSource) {
+                    callScope.release()
+                    return@addCall
+                }
+
                 // Call is now registered in Telecom — mark as no longer pending
                 updateCallById(callId) { copy(isPending = false) }
 
                 // Consume the actions to interact with the call inside the scope
-                launch { processCallActions(callId, flags, actionSource.consumeAsFlow()) }
+                callScope.launch(CoroutineName("call-actions:$callId")) {
+                    processCallActions(callId, flags, actionSource.consumeAsFlow())
+                }
 
-                launch {
+                callScope.launch(CoroutineName("current-call-endpoint:$callId")) {
                     currentCallEndpoint.collect {
                         updateCallById(callId) { copy(currentCallEndpoint = it) }
                     }
                 }
-                launch {
+                callScope.launch(CoroutineName("available-call-endpoints:$callId")) {
                     availableEndpoints.collect {
                         updateCallById(callId) { copy(availableCallEndpoints = it) }
                     }
                 }
                 // Once this in-call session has registered its endpoints, the preferred endpoint's
                 // identifier has been reused by it, so the pre-call subscription can be released.
-                launch {
+                callScope.launch(CoroutineName("initial-call-endpoints:$callId")) {
                     availableEndpoints.first { it.isNotEmpty() }
                     preCallEndpointsJob?.cancel()
                 }
-                launch {
+                callScope.launch(CoroutineName("call-mute:$callId")) {
                     isMuted.collect {
                         updateCallById(callId) { copy(isMuted = it) }
                     }
@@ -258,15 +305,15 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
             throw e
         } finally {
             // Call lifecycle cleanup:
-            // - processCallActions(...) is launched in the CallControlScope, so its collector is
-            //   cancelled automatically when the Telecom call scope finishes.
+            // - Cancel this registration's SDK collectors without cancelling the repository.
             // - We then remove the call from the repository map and clear per-call flags.
-            // - The Call.actionSource channel is no longer referenced and can be garbage-collected;
-            //   we do not explicitly close it because callers use trySend(), which never suspends.
+            // - Close the completed call's action channel so late actions cannot be queued.
             debugLog(TAG, "[repository] registerCall: Cleaning up call $callId")
+            flags.callScope?.release()
             preCallEndpointsJob?.cancel()
-            removeCall(callId)
-            actionFlags.remove(callId)
+            actionSource.close()
+            removeCall(callId, actionSource)
+            actionFlags.remove(callId, flags)
         }
     }
 
@@ -284,6 +331,7 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
      * endpoint, or a wired/bluetooth device is present (which must not be overridden).
      */
     private suspend fun resolvePreferredStartingEndpoint(
+            callId: String,
             onJobStarted: (Job) -> Unit,
     ): CallEndpointCompat? {
         // In-memory pref is set by JS setup; fall back to the persisted value for the native
@@ -300,7 +348,7 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
 
         val latestPreCallEndpoints = MutableStateFlow<List<CallEndpointCompat>>(emptyList())
         // Collected on Main: the underlying audio-device/bluetooth listeners expect a Looper.
-        val job = scope.launch(Dispatchers.Main) {
+        val job = scope.launch(Dispatchers.Main + CoroutineName("pre-call-endpoints:$callId")) {
             callsManager.getAvailableStartingCallEndpoints().collect {
                 latestPreCallEndpoints.value = it
             }
@@ -343,8 +391,8 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
         // Track previous state per call for diffing (only non-pending calls)
         var previousCalls: Map<String, Call.Registered> = emptyMap()
 
-        return calls
-                .onEach { allCalls ->
+        return calls.combine(isReleased) { allCalls, released -> allCalls to released }
+                .onEach { (allCalls, _) ->
                     // Filter out pending calls — they are not yet registered in Telecom
                     val currentCalls = allCalls.filter { (_, call) -> !call.isPending }
 
@@ -377,7 +425,9 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
 
                     previousCalls = currentCalls
                 }
-                .launchIn(scope)
+                // Deliver the final removal callbacks before completing observation.
+                .takeWhile { (allCalls, released) -> !released || allCalls.isNotEmpty() }
+                .launchIn(scope + CoroutineName("observe-calls"))
     }
 
     /** Collect the action source to handle client actions inside the call scope */
@@ -541,10 +591,15 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
         )
         val source = if (flags.isSelfDisconnected.get()) EventSource.APP else EventSource.SYS
 
-        removeCall(callId)
-        _listener?.onIsCallDisconnected(callId, cause, source)
-        flags.isSelfDisconnected.set(false)
-        debugLog(TAG, "[repository] onIsCallDisconnected[$callId]: Call removed from map")
+        try {
+            if (removeCall(callId, flags.actionSource)) {
+                _listener?.onIsCallDisconnected(callId, cause, source)
+                debugLog(TAG, "[repository] onIsCallDisconnected[$callId]: Call removed from map")
+            }
+        } finally {
+            flags.isSelfDisconnected.set(false)
+            flags.callScope?.release()
+        }
     }
 
     private fun onIsCallActive(callId: String): suspend () -> Unit = {

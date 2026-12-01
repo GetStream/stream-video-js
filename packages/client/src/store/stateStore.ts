@@ -19,24 +19,28 @@ export class StreamVideoWriteableStateStore {
    */
   callsSubject = new BehaviorSubject<Call[]>([]);
 
-  constructor() {
-    this.connectedUserSubject.subscribe(async (user) => {
-      // leave all calls when the user disconnects.
-      if (!user) {
-        const logger = videoLoggerSystem.getLogger('client-state');
-        for (const call of this.calls) {
-          if (call.state.callingState === CallingState.LEFT) continue;
-
-          logger.info(`User disconnected, leaving call: ${call.cid}`);
-          await call
-            .leave({ message: 'client.disconnectUser() called' })
-            .catch((err) => {
-              logger.error(`Error leaving call: ${call.cid}`, err);
-            });
-        }
-      }
-    });
+  constructor({ leaveCallsOnDisconnect = true } = {}) {
+    if (leaveCallsOnDisconnect) {
+      this.connectedUserSubject.subscribe((user) => {
+        if (!user) void this.leaveAllCalls();
+      });
+    }
   }
+
+  /** @internal Leaves tracked calls while their coordinator connection is available. */
+  leaveAllCalls = async (): Promise<void> => {
+    const logger = videoLoggerSystem.getLogger('client-state');
+    for (const call of this.calls) {
+      if (call.state.callingState === CallingState.LEFT) continue;
+
+      logger.info(`User disconnected, leaving call: ${call.cid}`);
+      await call
+        .leave({ message: 'client.disconnectUser() called' })
+        .catch((err) => {
+          logger.error(`Error leaving call: ${call.cid}`, err);
+        });
+    }
+  };
 
   /**
    * The currently connected user.

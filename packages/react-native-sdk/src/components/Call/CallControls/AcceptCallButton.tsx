@@ -1,6 +1,7 @@
 import { useCall } from '@stream-io/video-react-bindings';
 import React, { useState } from 'react';
 import { CallControlsButton } from './CallControlsButton';
+import { ButtonTestIds } from '../../../constants/TestIds';
 import { IconWrapper, Phone } from '../../../icons';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { videoLoggerSystem } from '@stream-io/video-client';
@@ -62,6 +63,7 @@ export const AcceptCallButton = ({
   return (
     <CallControlsButton
       onPress={acceptCallHandler}
+      testID={ButtonTestIds.ACCEPT_CALL}
       color={colors.buttonSuccess}
       size={buttonSizes.md}
       style={acceptCallButton}

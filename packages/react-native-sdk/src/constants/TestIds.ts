@@ -23,6 +23,11 @@ export enum ButtonTestIds {
   PARTICIPANTS_COUNT_VIEW = 'participants-count-view',
   PARTICIPANTS_COUNT_TEXT = 'participants-count-text',
   HANG_UP_CALL = 'hang-up-call',
+  JOIN_CALL = 'stream-join-call-button',
+  CAMERA_ENABLED = 'stream-camera-toggle-enabled',
+  CAMERA_DISABLED = 'stream-camera-toggle-disabled',
+  ACCEPT_CALL = 'stream-accept-call',
+  REJECT_CALL = 'stream-reject-call',
   REACTION = 'call-controls-reaction',
 }
 

@@ -1,0 +1,68 @@
+name: React Native ringing tests
+
+on:
+  pull_request:
+    branches: [release-v1]
+    paths:
+      - 'packages/client/**'
+      - 'packages/react-bindings/**'
+      - 'packages/react-native-sdk/**'
+      - 'packages/react-native-callingx/**'
+      - 'packages/*-react-native/**'
+      - 'sample-apps/react-native/dogfood/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - '.github/workflows/react-native-ringing-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: { group: github-public-amd64 }
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: yarn install --immutable
+      - run: yarn build:react-native:deps
+      - name: Build release and instrumentation APKs
+        working-directory: sample-apps/react-native/dogfood
+        env:
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
+        run: |
+          yarn e2e:build -c android.att.release
+          (cd android && ./gradlew --stop)
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run ringing and React Native reload scenarios
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          profile: pixel
+          emulator-options: -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
+          disable-animations: true
+          working-directory: sample-apps/react-native/dogfood
+          script: yarn e2e:test -c android.att.release --record-logs failing --take-screenshots failing
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-ringing-test-artifacts
+          path: sample-apps/react-native/dogfood/artifacts

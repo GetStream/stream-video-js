@@ -85,8 +85,10 @@ android {
     }
 
     namespace "io.getstream.rnvideosample"
+    testBuildType System.getProperty("testBuildType", "debug")
     defaultConfig {
         applicationId "io.getstream.rnvideosample"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 3
@@ -119,6 +121,7 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    androidTestImplementation("com.wix:detox:+")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

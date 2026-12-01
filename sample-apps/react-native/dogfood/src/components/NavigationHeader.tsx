@@ -1,5 +1,6 @@
 import {
   StreamVideoRN,
+  useConnectedUser,
   useI18n,
   useStreamVideoClient,
   useTheme,
@@ -15,10 +16,11 @@ import { NativeStackHeaderProps } from '@react-navigation/native-stack';
 import { appTheme } from '../theme';
 import { AVATAR_SIZE } from '../constants';
 import { Button } from './Button';
-import { ButtonTestIds } from '../constants/TestIds';
+import { ButtonTestIds, ComponentTestIds } from '../constants/TestIds';
 
 export const NavigationHeader = ({ route }: NativeStackHeaderProps) => {
   const videoClient = useStreamVideoClient();
+  const connectedUser = useConnectedUser();
   const { t } = useI18n();
   const styles = useStyles();
   const userName = useAppGlobalStoreValue((store) => store.userName);
@@ -39,6 +41,12 @@ export const NavigationHeader = ({ route }: NativeStackHeaderProps) => {
           text: 'OK',
           onPress: async () => {
             try {
+              await StreamVideoRN.onPushLogout();
+            } catch (error) {
+              console.error('Failed to unregister push on logout', error);
+            }
+            try {
+              await videoClient?.disconnectUser();
               appStoreSetState({
                 apiKey: '',
                 userId: '',
@@ -46,8 +54,6 @@ export const NavigationHeader = ({ route }: NativeStackHeaderProps) => {
                 userImageUrl: '',
                 appMode: 'None',
               });
-              await StreamVideoRN.onPushLogout();
-              await videoClient?.disconnectUser();
             } catch (error) {
               console.error('Failed to disconnect', error);
             }
@@ -67,7 +73,13 @@ export const NavigationHeader = ({ route }: NativeStackHeaderProps) => {
 
   return (
     <SafeAreaView style={styles.header} edges={['top', 'left', 'right']}>
-      <Text style={styles.headerText} numberOfLines={1}>
+      <Text
+        style={styles.headerText}
+        numberOfLines={1}
+        testID={
+          connectedUser ? ComponentTestIds.CONNECTED_USER_NAME : undefined
+        }
+      >
         {userName}
       </Text>
       {!showChooseModeButton ? (

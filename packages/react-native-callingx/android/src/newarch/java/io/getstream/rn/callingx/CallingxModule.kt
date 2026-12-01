@@ -169,4 +169,8 @@ class CallingxModule(reactContext: ReactApplicationContext) :
     override fun stopService(promise: Promise) {
         impl.stopService(promise)
     }
+
+    override fun terminateClient(promise: Promise) {
+        impl.terminateClient(promise)
+    }
 }
