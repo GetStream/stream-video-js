@@ -172,25 +172,33 @@ app-wide or server-wide, not to one machine.
   `element.paused` is false. This was seen on Android 17 + Chrome after
   audio-focus loss. (`scan.ts` `audioNotPulled`, `pausesStuck`)
 - **Android 17: remote audio goes silent while the app is in the
-  background.** Android 17 mutes the output of any app with no visible
-  activity (PiP counts as visible) and no running foreground service, for
-  every targetSdk ([bg-audio](https://developer.android.com/about/versions/17/changes/bg-audio)).
-  WebView audio is muted with its host app. The mute is silent: no error,
-  and audio focus requests fail. In the trace: `page.visibility` hidden,
-  the user hears nothing while hidden, and inbound `totalSamplesReceived`
-  keeps rising (expected, not yet verified on a device). That is the OS,
-  not an SDK playout stall. Fix it in the native host (a WebView shell, the
-  RN SDK): run a call foreground service started while the call UI is
-  visible, preferably through Telecom/Core-Telecom. Check this first on any
-  Android 17 audio report: a playout stall instead has
+  background.** Android 17 can mute the output of an app with no visible
+  activity (PiP counts as visible) and no qualifying foreground service
+  ([bg-audio](https://developer.android.com/about/versions/17/changes/bg-audio)).
+  WebView audio is muted with its host app. On the API 37 emulator,
+  enforcement follows targetSdk: Chrome 157 (targetSdk 36) is only logged
+  as "would be muted", so backgrounded web calls still play today. Chrome's
+  media capture notification service doesn't count, so web calls go silent
+  once Chrome targets 37 unless that changes. The mute is invisible to JS:
+  `totalSamplesReceived` and `media-playout.totalSamplesDuration` keep
+  rising, nothing is synthesized, and the `<audio>` element keeps playing.
+  The only hint in the trace is `page.visibility` hidden on Android 17.
+  Audio comes back on its own when the app returns to the foreground. That
+  is the OS, not an SDK playout stall. Fix it in the native host (a WebView
+  shell, the RN SDK): run a call foreground service started while the call
+  UI is visible, preferably through Telecom/Core-Telecom. Check this first
+  on any Android 17 audio report: a playout stall instead has
   `totalSamplesReceived` flat while packets arrive _and_ the page visible
   (`pageLifecycle.ts` traces every visibility change). Example: user A's
   stall onsets all happened on a visible page in Chrome, so this was ruled
-  out. To confirm on a device, toggle it with
-  `adb shell cmd audio set-enable-hardening enable|throw|disable`, read the
-  state with `adb shell dumpsys audio | grep -i AudioHardening`, and watch
-  logcat `AudioHardening` (`level: partial` means no foreground
-  service, `level: full` means one without while-in-use capability).
+  out. To reproduce on a device, force it with
+  `adb shell cmd audio set-hardening 1` (or `0`, `throw`; it applies to
+  tracks created afterwards, so rejoin) and undo it with
+  `adb shell cmd audio clear-hardening`. While muted,
+  `adb shell dumpsys audio` shows the app's players with
+  `mutedState:opControlAudio`, and logcat `AudioHardening` says "muted" or
+  "would be muted" (`level: partial` means no foreground service,
+  `level: full` means one without while-in-use capability).
 - **WebView or Chrome?** Read the browser name in `clientDetails` (for
   example "Android WebView" or "Google Chrome"). WebView hosts default to
   requiring a user gesture for media playback, so audio can be blocked on
