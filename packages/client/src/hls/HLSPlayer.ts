@@ -78,6 +78,9 @@ const HLS_CONFIG = {
  * A playback failure. `code` goes to the stats reports (`error_code`): the
  * hls.js error details (with the HTTP status of a playlist 4xx), the
  * `play()` error name, or the native `MediaError` code.
+ *
+ * `code` comes from the player, so it isn't a fixed list: log or report it,
+ * but don't branch on specific values.
  */
 export class HlsPlaybackError extends Error {
   readonly code: string;
@@ -131,7 +134,7 @@ export type HLSPlayerOptions = {
  * supports it, otherwise with the browser's native HLS playback (Safari
  * without Media Source Extensions). One player per `<video>`.
  *
- * Internal: apps play HLS through `call.registerHlsPlayer()`.
+ * Internal: apps play HLS through `call.bindHlsVideoElement()`.
  */
 export class HLSPlayer {
   private readonly Hls: HlsJsConstructor;

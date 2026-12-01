@@ -1,6 +1,6 @@
 import { distinctUntilChanged, filter, map, skip } from 'rxjs';
 import { HLSPlayer } from './HLSPlayer';
-import type { HlsJsConstructor, HlsPlayback } from './types';
+import type { HlsJsConstructor } from './types';
 import { HlsStatsReporter } from '../stats/hls';
 import type { CallState, PlaybackType } from '../store';
 import type {
@@ -69,13 +69,12 @@ export class HlsPlaybackManager {
 
   /**
    * Plays the call's HLS stream in `videoElement`, and follows it to its new
-   * URL when the broadcast restarts. A new registration replaces the previous
-   * one. See `Call.registerHlsPlayer()`.
+   * URL when the broadcast restarts. A new binding replaces the previous
+   * one. See `Call.bindHlsVideoElement()`.
+   *
+   * @returns a function that stops playback in `videoElement`.
    */
-  register = (
-    Hls: HlsJsConstructor,
-    videoElement: HTMLVideoElement,
-  ): HlsPlayback => {
+  bind = (videoElement: HTMLVideoElement, Hls: HlsJsConstructor) => {
     const { playbackType } = this.state;
     if (playbackType.type !== 'hls') {
       throw new Error('The call is not on HLS playback');
@@ -106,7 +105,7 @@ export class HlsPlaybackManager {
     };
     this.unregisterPlayer = unregister;
 
-    return { unregister };
+    return unregister;
   };
 
   /** Stops the player, if one plays. */
