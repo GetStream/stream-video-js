@@ -42,11 +42,26 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 
 /**
- * Per-call flags tracking whether an action was initiated by the app (self) or by the system.
+ * State shared by the app-action collector and Telecom callbacks for one registration attempt.
+ *
+ * Each registration gets its own instance, even when a call ID is reused. The action-origin flags
+ * are atomic because requests and callbacks can run on different threads.
+ *
+ * @property actionSource Identifies this registration across call-state copies, so delayed
+ *   disconnect callbacks and cleanup cannot remove a newer registration with the same call ID.
  */
 private class CallActionFlags(val actionSource: Channel<CallAction>) {
+    /** Marks an app-initiated answer so its callback reports the event source as `APP`. */
     val isSelfAnswered = AtomicBoolean(false)
+
+    /** Marks an app-initiated disconnect so its callback reports the event source as `APP`. */
     val isSelfDisconnected = AtomicBoolean(false)
+
+    /**
+     * Owns this registration's SDK collectors; assigned when the Telecom call-control block starts.
+     * Volatile publishes the reference across callback threads. Releasing it after disconnect stops
+     * those collectors without cancelling the repository or another registration's scope.
+     */
     @Volatile var callScope: CallScope? = null
 }
 
