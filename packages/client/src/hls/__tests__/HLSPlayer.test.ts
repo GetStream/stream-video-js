@@ -89,6 +89,12 @@ describe('HLSPlayer', () => {
     expect(config.backBufferLength).toBe(10);
   });
 
+  it('caps the quality to the size of its <video>', () => {
+    const { Hls, instances } = createFakeHls();
+    new HLSPlayer(Hls, createVideo(), PLAYLIST_URL).start();
+    expect(instances[0].config.capLevelToPlayerSize).toBe(true);
+  });
+
   it('fails once when a playlist answers with a 4xx', () => {
     const { Hls, instances } = createFakeHls();
     const onError = vi.fn();
