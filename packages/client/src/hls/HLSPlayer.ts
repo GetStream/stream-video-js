@@ -168,7 +168,6 @@ export class HLSPlayer {
   start = () => {
     if (this.isDestroyed || this.hasStarted) return;
     this.hasStarted = true;
-    // the initial state: only changes are reported after this
     this.onStateChange(this.state);
     this.firstFrameTimer = setTimeout(() => {
       this.hls?.stopLoad();
@@ -184,7 +183,6 @@ export class HLSPlayer {
       this.hls = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, this.play);
       hls.on(Hls.Events.FRAG_BUFFERED, (_event, { id, frag, part, stats }) => {
-        // the main stream: its video, and the audio muxed with it
         if (id !== 'main') return;
         this.stats.onSegment(stats.loaded, (part ?? frag).duration);
       });
@@ -205,17 +203,14 @@ export class HLSPlayer {
           this.fail(`${data.details} ${data.response.code}`);
           return;
         }
-        // a load hls.js retries, or the media error it recovers from: a
-        // stream that never plays ends with it
         const traceRecoverable = (code: string) => {
           if (!this.hasPlayed) this.stats.traceError(code);
         };
         if (!data.fatal) {
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            const status = data.response?.code;
             traceRecoverable(
-              data.response?.code
-                ? `${data.details} ${data.response.code}`
-                : data.details,
+              status >= 400 ? `${data.details} ${status}` : data.details,
             );
           }
           return;
@@ -289,7 +284,6 @@ export class HLSPlayer {
       const name = (err as Error | undefined)?.name;
       if (name === 'AbortError' || name === 'NotSupportedError') return;
       if (name === 'NotAllowedError') {
-        // the stream waits for the viewer, not the other way round
         clearTimeout(this.firstFrameTimer);
         this.setState('paused');
         this.onAutoplayBlocked();
@@ -339,7 +333,7 @@ export class HLSPlayer {
     if (this.isStopped) return;
     this.hasFailed = true;
     clearTimeout(this.firstFrameTimer);
-    this.stats.traceError(code);
+    this.stats.fail(code);
     this.stats.stop();
     this.onError(new HlsPlaybackError(code));
   };

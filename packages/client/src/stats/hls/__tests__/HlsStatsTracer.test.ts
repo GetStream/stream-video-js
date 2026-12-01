@@ -152,6 +152,18 @@ describe('HlsStatsTracer', () => {
     ]);
   });
 
+  it('ends with a failure without a timeline event, over the retried error', () => {
+    const { tracer, events } = setup();
+    tracer.traceError('manifestLoadError 503');
+    tracer.fail('load_timeout');
+    tracer.stop();
+
+    expect(tracer.getErrorCode()).toBe('load_timeout');
+    expect(events()).toEqual([
+      { type: 'error', data: { code: 'manifestLoadError 503' } },
+    ]);
+  });
+
   it('measures the bitrate of the media buffered, across qualities', () => {
     const tracer = new HlsStatsTracer();
     expect(tracer.sample().bitrate_kbps).toBe(0);

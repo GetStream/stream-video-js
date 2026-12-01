@@ -141,10 +141,11 @@ describe('HLSPlayer', () => {
     ).toEqual([
       { type: 'first_frame', data: null },
       { type: 'stall_start', data: null },
-      { type: 'error', data: { code: 'manifestLoadError' } },
-      // the failure ends the stall: nothing more is counted
+      // the failure ends the stall: nothing more is counted. It's no
+      // timeline event: the `ended` report carries it
       expect.objectContaining({ type: 'stall_end' }),
     ]);
+    expect(player.stats.getErrorCode()).toBe('manifestLoadError');
   });
 
   it('feeds its tracer the buffered segments of the main stream', () => {
@@ -182,6 +183,27 @@ describe('HLSPlayer', () => {
       response: { code: 500 },
     });
     expect(player.stats.getErrorCode()).toBe('levelLoadError 500');
+  });
+
+  it('codes a playlist that loaded but failed to parse without its 200', () => {
+    const { Hls, instances } = createFakeHls();
+    const player = new HLSPlayer(Hls, createVideo(), PLAYLIST_URL);
+    player.start();
+    const parsingError = (fatal: boolean) => ({
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: 'levelParsingError',
+      fatal,
+      response: { code: 200 },
+    });
+
+    instances[0].emit(Hls.Events.ERROR, parsingError(false));
+    instances[0].emit(Hls.Events.ERROR, parsingError(true));
+
+    expect(player.stats.getErrorCode()).toBe('levelParsingError');
+    // the retried parse is on the timeline; the failure is the end reason
+    expect(
+      player.stats.take().snapshot.map(([type, , data]) => ({ type, data })),
+    ).toEqual([{ type: 'error', data: { code: 'levelParsingError' } }]);
   });
 
   describe('a stream that never plays', () => {
