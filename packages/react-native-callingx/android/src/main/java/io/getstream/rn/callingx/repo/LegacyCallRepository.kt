@@ -68,8 +68,8 @@ class LegacyCallRepository(context: Context) : CallRepository(context) {
      * the final call-removal callbacks that let the service stop when idle.
      *
      * New registrations are rejected, disconnects are requested, then action channels are closed
-     * so queued actions can drain. Existing jobs get a five-second grace period before cancellation
-     * is requested. The listener and remaining calls are cleared when the repository job completes.
+     * so queued actions can drain. [finishRelease] bounds the grace period before requesting
+     * cancellation. The listener and remaining calls are cleared when the repository job completes.
      *
      * [onReleased] was added because this method returns before shutdown completes. It lets
      * `CallingxClient` defer notification and shared-state cleanup, plus service detachment, until

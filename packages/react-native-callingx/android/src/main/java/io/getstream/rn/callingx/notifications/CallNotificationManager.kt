@@ -421,10 +421,8 @@ class CallNotificationManager(
         if (call.isIncoming() && !call.isActive && optimisticState == OptimisticState.NONE) {
             return NotificationCompat.CallStyle.forIncomingCall(
                     caller,
-                    // Decline is a broadcast, not an activity: declining opens nothing, so it
-                    // doesn't need Android 12's activity-from-notification rule. An activity
-                    // would run in a task of its own, and when it finished, Android would remove
-                    // that task and stop CallService (stopWithTask) before the call was hung up.
+                    // Decline does not open the app. Deliver it directly to the receiver without
+                    // creating an activity task or coupling disconnection to activity teardown.
                     NotificationIntentFactory.getPendingBroadcastIntent(
                             context,
                             CallingxModuleImpl.CALL_END_ACTION,

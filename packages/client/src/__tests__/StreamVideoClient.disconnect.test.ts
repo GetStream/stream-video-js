@@ -42,8 +42,11 @@ describe('disconnectUser leaves calls', () => {
     const pending = client.disconnectUser().then(completed);
     const queued = client.disconnectUser();
 
-    await vi.advanceTimersByTimeAsync(1999);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(terminateClient).toHaveBeenCalledOnce();
+    expect(completed).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(299);
     expect(completed).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);

@@ -49,6 +49,9 @@ import { reconcileRingState } from './ringing';
  */
 const DEVICES_PATH = '/api/v2/devices';
 
+// Android's internal cleanup has a 2s grace period; allow an extra 300ms here.
+const NATIVE_CLIENT_TERMINATION_TIMEOUT_MS = 2_300;
+
 export class StreamVideoClient {
   /**
    * The reactive state of this client.
@@ -439,7 +442,7 @@ export class StreamVideoClient {
               globalThis.streamRNVideoSDK?.callingX?.terminateClient?.(),
             ),
           ],
-          2000,
+          NATIVE_CLIENT_TERMINATION_TIMEOUT_MS,
         );
       } catch (error) {
         this.logger.error(

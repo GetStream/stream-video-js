@@ -241,10 +241,8 @@ class CallService : Service() {
                                     CallNotificationManager.OptimisticState.REJECTING
                             )
                             notificationManager.updateCallNotification(callId, call)
-                            // Hang up in Telecom here, right away. JavaScript still rejects the
-                            // call on the server from the same broadcast, but it may take a while
-                            // or not reach the native hang-up at all, and until Telecom ends the
-                            // call it refuses every new incoming call from the app.
+                            // Request Telecom disconnection here while JavaScript handles the
+                            // server rejection asynchronously from the same broadcast.
                             processAction(
                                     callId,
                                     CallAction.Disconnect(DisconnectCause(DisconnectCause.REJECTED))
@@ -256,11 +254,10 @@ class CallService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        debugLog(TAG, "[service] onCreate: TelecomCallService created")
+        debugLog(TAG, "[service] onCreate: CallService created")
 
         client = CallingxClient.getOrCreate(applicationContext)
-        // Constructed after callRepository: onTaskFinished reads it, and a task can only finish
-        // after onStartCommand has started one.
+        // The task-completion callback reads the client's repository during the idle check.
         headlessJSManager =
                 HeadlessTaskManager(applicationContext) { stopServiceIfIdle(lastStartId) }
         client.attachService(this)
@@ -284,7 +281,7 @@ class CallService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        debugLog(TAG, "[service] onDestroy: TelecomCallService destroyed")
+        debugLog(TAG, "[service] onDestroy: CallService destroyed")
 
         isRunning = false
 

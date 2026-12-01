@@ -37,13 +37,13 @@ internal class CallRepositoryListener(
     override fun onCallStateChanged(callId: String, call: Call) {
         debugLog(
                 TAG,
-                "[service] onCallStateChanged[$callId]: Call state changed: ${call::class.simpleName}"
+                "[listener] onCallStateChanged[$callId]: Call state changed: ${call::class.simpleName}"
         )
         when (call) {
             is Call.Registered -> {
                 debugLog(
                         TAG,
-                        "[service] onCallStateChanged[$callId]: Call registered - Active: ${call.isActive}, OnHold: ${call.isOnHold}, Muted: ${call.isMuted}"
+                        "[listener] onCallStateChanged[$callId]: Call registered - Active: ${call.isActive}, OnHold: ${call.isOnHold}, Muted: ${call.isMuted}"
                 )
 
                 val shouldStopExecution = processPendingActions(call)
@@ -149,7 +149,7 @@ internal class CallRepositoryListener(
                 // if queue contains Disconnect, execute it and ignore rest of the queue
                 debugLog(
                         TAG,
-                        "[service] processPendingActions: Executing pending disconnect for ${call.id}"
+                        "[listener] processPendingActions: Executing pending disconnect for ${call.id}"
                 )
                 call.processAction(disconnectAction)
                 return true
@@ -160,7 +160,7 @@ internal class CallRepositoryListener(
                 call.processAction(action)
                 debugLog(
                         TAG,
-                        "[service] processPendingActions: Executing pending action: $action for ${call.id}"
+                        "[listener] processPendingActions: Executing pending action: $action for ${call.id}"
                 )
             }
 

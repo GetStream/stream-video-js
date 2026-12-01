@@ -231,7 +231,7 @@ abstract class CallRepository(protected val context: Context) {
   }
 
   /** Allow existing work to finish, then request cancellation if it exceeds the grace period. */
-  protected suspend fun finishRelease(timeoutMs: Long = 1_000L, cleanup: () -> Unit) {
+  protected suspend fun finishRelease(timeoutMs: Long = 2_000L, cleanup: () -> Unit) {
     val releaseJob = currentCoroutineContext()[Job]
     debugLog(getTag(), "[repository] finishRelease: Grace period=${timeoutMs}ms, releaseJob=$releaseJob")
     scopeJob.invokeOnCompletion { cleanup() }

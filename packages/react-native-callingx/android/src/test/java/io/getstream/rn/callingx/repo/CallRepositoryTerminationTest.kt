@@ -117,7 +117,8 @@ class CallRepositoryTerminationTest {
         }
         try {
             repository.release()
-            withTimeout(2_000) {
+            // Leave room for the default grace period and the cancellation callbacks.
+            withTimeout(3_000) {
                 cancelled.await()
                 repository.released.await()
             }

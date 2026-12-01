@@ -188,7 +188,7 @@ internal class CallingxClient private constructor(val context: Context) {
             serviceState.registeringCallIds.clear()
         }
         synchronized(this) {
-            // Also covers an idle release or the five-second cancellation fallback.
+            // Also covers an idle release or the repository's cancellation fallback.
             attachedService?.stopServiceIfIdle()
             attachedService = null
         }

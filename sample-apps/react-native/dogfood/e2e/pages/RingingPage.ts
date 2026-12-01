@@ -1,7 +1,6 @@
 /**
- * The SDK's incoming call screen (`IncomingCall` in `RingingCallContent`), which the dogfood app
- * shows in its Call mode (`src/navigators/Call.tsx`). The title uses its English text; the call
- * controls use the SDK's testIDs.
+ * Ringing-call setup, incoming and outgoing screens in the dogfood app's Call mode.
+ * Titles use their English text; controls use the app's and SDK's testIDs.
  */
 export const RingingPage = {
   get callForm() {

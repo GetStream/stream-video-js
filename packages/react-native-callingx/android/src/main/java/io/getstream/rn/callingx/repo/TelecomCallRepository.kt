@@ -120,8 +120,8 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
      * the final call-removal callbacks that let the service stop when idle.
      *
      * New registrations are rejected, disconnects are requested, then action channels are closed
-     * so queued actions can drain. Existing jobs get a five-second grace period before cancellation
-     * is requested. The listener, calls and action flags are cleared when the repository job completes.
+     * so queued actions can drain. [finishRelease] bounds the grace period before requesting
+     * cancellation. The listener, calls and action flags are cleared when the repository job completes.
      *
      * [onReleased] was added because this method returns before shutdown completes. It lets
      * `CallingxClient` defer notification and shared-state cleanup, plus service detachment, until
@@ -219,9 +219,9 @@ class TelecomCallRepository(context: Context) : CallRepository(context) {
             flags = CallActionFlags(actionSource)
             actionFlags[callId] = flags
 
-            // Add call to the map early so that duplicate registrations are rejected
-            // and listeners are notified immediately. Buffer actions until the call scope
-            // can consume them, including actions drained from CallRegistrationStore.
+            // Publish the pending call before entering Telecom to reject duplicate registrations.
+            // Buffer early actions until the call scope starts consuming them. The observer
+            // notifies listeners once registration finishes and isPending becomes false.
             val registeredCall = Call.Registered(
                     id = callId,
                     isPending = true,

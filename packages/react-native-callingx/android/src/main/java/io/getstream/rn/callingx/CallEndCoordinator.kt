@@ -62,7 +62,7 @@ internal class CallEndCoordinator(val context: Context) {
    * first observation, the caller must prevent reuse of [callId] and cancel this coroutine if
    * registration fails. The repository map alone cannot identify a failed, never-inserted attempt.
    *
-   * Returns true when the disconnect is delivered, not when Telecom cleanup completes. Returns
+   * Returns true when the disconnect is queued, not when Telecom cleanup completes. Returns
    * false if the repository is absent, the observed attempt disappears, its channel closes, or
    * [timeoutMs] expires. Timeout does not cancel registration; the caller must handle that outcome.
    * Caller cancellation propagates. Run in a client-owned scope rather than a service-owned scope.
@@ -94,10 +94,10 @@ internal class CallEndCoordinator(val context: Context) {
       )
       try {
 
-        // Registration publishes isPending=false before its action collector starts. Suspending
-        // send waits for that collector instead of silently dropping an early trySend.
+        // Registration can finish before its action collector starts. Queue the disconnect in
+        // the buffered channel; send suspends only if that buffer is full.
         call.actionSource.send(CallAction.Disconnect(disconnectCause))
-        debugLog(TAG, "[leaveWhenRegisterationInProgress] sent disconnect call to ${callId}")
+        debugLog(TAG, "[leaveWhenRegisterationInProgress] Disconnect queued for $callId")
         true
       } catch (_: ClosedSendChannelException) {
         false

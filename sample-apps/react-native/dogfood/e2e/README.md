@@ -74,8 +74,7 @@ JDK 17 or 21 (`JAVA_HOME`). The app logs at `debug` level; read it with `adb log
 
 ### Lock-screen incoming calls and decline
 
-The [PR #2652 test plan](PR2652_TEST_PLAN.md) lists the Callingx lifecycle regression scenarios,
-their assertions, and the device-only coverage that remains. `RingingTests.e2e.ts` also covers
+`RingingTests.e2e.ts` covers
 foreground repeated decline, decline followed by accept, repeated accept/hangup, and calls after
 logout/login. Accepted-call cases check native `CallService` start/stop as well as the UI and backend.
 

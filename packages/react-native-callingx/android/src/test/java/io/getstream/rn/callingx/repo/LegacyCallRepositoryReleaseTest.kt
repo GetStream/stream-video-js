@@ -1,6 +1,7 @@
 package io.getstream.rn.callingx.repo
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import io.getstream.rn.callingx.model.Call
 import kotlinx.coroutines.CompletableDeferred
@@ -12,19 +13,29 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.anyInt
+import org.mockito.Mockito.anyString
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.timeout
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import java.util.Collections
 
 class LegacyCallRepositoryReleaseTest {
+    private fun createRepository(): LegacyCallRepository {
+        val context = mock(Context::class.java)
+        val preferences = mock(SharedPreferences::class.java)
+        `when`(context.getSharedPreferences(anyString(), anyInt())).thenReturn(preferences)
+        return LegacyCallRepository(context)
+    }
+
     private suspend fun register(repository: LegacyCallRepository, id: String): Call.Registered {
         repository.registerCall(id, "Caller", mock(Uri::class.java), true, false, null)
         return repository.getCall(id)!!
     }
 
     @Test fun releaseDeliversLastRemovalBeforeClearingListenerAndCallingCompletion() = runBlocking {
-        val repository = LegacyCallRepository(mock(Context::class.java))
+        val repository = createRepository()
         val listener = mock(CallRepository.Listener::class.java)
         val events = Collections.synchronizedList(mutableListOf<String>())
         val released = CompletableDeferred<Unit>()
@@ -48,7 +59,7 @@ class LegacyCallRepositoryReleaseTest {
     }
 
     @Test fun releaseWhileIdleFinishesObserverWithoutWaitingForGraceTimeout() = runBlocking {
-        val repository = LegacyCallRepository(mock(Context::class.java))
+        val repository = createRepository()
         val released = CompletableDeferred<Unit>()
         try {
             repository.setListener(mock(CallRepository.Listener::class.java))
@@ -59,7 +70,7 @@ class LegacyCallRepositoryReleaseTest {
     }
 
     @Test fun observerSurvivesNormalCallEndAndObservesSubsequentCalls() = runBlocking {
-        val repository = LegacyCallRepository(mock(Context::class.java))
+        val repository = createRepository()
         val listener = mock(CallRepository.Listener::class.java)
         val released = CompletableDeferred<Unit>()
         try {
