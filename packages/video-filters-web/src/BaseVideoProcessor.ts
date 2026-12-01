@@ -16,7 +16,7 @@ import { MediaStreamTrackProcessor, TrackProcessor } from './FallbackProcessor';
  */
 export abstract class BaseVideoProcessor {
   protected readonly processor: MediaStreamTrackProcessor<VideoFrame>;
-  protected readonly generator: MediaStreamTrackGenerator<VideoFrame>;
+  protected generator?: MediaStreamTrackGenerator<VideoFrame>;
 
   protected readonly hooks: VideoTrackProcessorHooks;
 
@@ -35,16 +35,25 @@ export abstract class BaseVideoProcessor {
     hooks: VideoTrackProcessorHooks = {},
   ) {
     this.processor = new TrackProcessor({ track });
-    this.generator = new TrackGenerator({
-      kind: 'video',
-      signalTarget: track,
-    });
     this.hooks = hooks;
   }
 
   public async start(): Promise<MediaStreamTrack> {
+    const generator = new TrackGenerator({
+      kind: 'video',
+      signalTarget: this.track,
+    });
+    this.generator = generator;
+    await this.startInto(generator.writable);
+    return generator;
+  }
+
+  /**
+   * Like {@link start}, but writes the processed frames to `writable`
+   * instead of a new track. The frames written are closed by `writable`.
+   */
+  public async startInto(writable: WritableStream<VideoFrame>): Promise<void> {
     const { readable } = this.processor;
-    const { writable } = this.generator;
 
     const { width = 1280, height = 720 } = this.track.getSettings();
     this.canvas = new OffscreenCanvas(width, height);
@@ -85,13 +94,11 @@ export abstract class BaseVideoProcessor {
           this.hooks.onError?.(e);
         }
       });
-
-    return this.generator;
   }
 
   public stop(): void {
     this.abortController.abort();
-    this.generator.stop();
+    this.generator?.stop();
     this.onStop();
     this.releaseContext();
   }

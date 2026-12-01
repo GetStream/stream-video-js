@@ -15,10 +15,11 @@ export type ToWorkerMessage =
 
 /**
  * Messages from the worker to the main thread.
- * The processed track is transferred with `started`.
+ * Each processed frame is transferred with `frame`.
  */
 export type FromWorkerMessage =
-  | { type: 'started'; track: MediaStreamTrack }
+  | { type: 'started' }
+  | { type: 'frame'; frame: VideoFrame }
   | { type: 'stats'; stats: PerformanceStats }
   | { type: 'error'; message: string }
   | { type: 'updated'; id: number }

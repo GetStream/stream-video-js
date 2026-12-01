@@ -4,6 +4,10 @@ import type {
   BackgroundProcessor,
   VideoTrackProcessorHooks,
 } from '../types';
+import {
+  type MediaStreamTrackGenerator,
+  TrackGenerator,
+} from '../FallbackGenerator';
 import type { FromWorkerMessage, ToWorkerMessage } from './protocol';
 import { canTransferTracks } from './support';
 
@@ -27,9 +31,14 @@ const withAbsoluteUrls = <T extends BackgroundOptions>(options: T): T => {
 
 /**
  * Runs {@link VirtualBackground} in a dedicated worker, for browsers that
- * expose MediaStreamTrackProcessor and VideoTrackGenerator only in workers
- * (Safari 18+). A clone of the input track is transferred in and the
- * processed track is transferred back.
+ * expose MediaStreamTrackProcessor only in workers (Safari 18+). A clone of
+ * the input track is transferred in, and each processed frame is transferred
+ * back and drawn on a canvas, whose track is the output.
+ *
+ * The output is not the worker's VideoTrackGenerator track: Safari plays
+ * such a track in a <video> element, but drawing that element on a canvas,
+ * or uploading it to WebGL, returns its first frame forever. Apps that copy
+ * the video, to render it themselves or record it, would freeze.
  *
  * The worker is inlined into the bundle and started from a `blob:` URL,
  * so the Content-Security-Policy has to allow `worker-src blob:`.
@@ -43,10 +52,11 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
 
   private worker?: Worker;
   private output?: MediaStreamTrack;
+  private writer?: WritableStreamDefaultWriter<VideoFrame>;
   private starting?: Promise<MediaStreamTrack>;
   private stopped = false;
 
-  private pendingStart?: Deferred<MediaStreamTrack>;
+  private pendingStart?: Deferred<void>;
   private readonly pendingUpdates = new Map<number, Deferred<void>>();
   private nextUpdateId = 1;
 
@@ -107,6 +117,7 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
     if (this.stopped) return;
     this.stopped = true;
     this.track.removeEventListener('ended', this.stop);
+    this.writer = undefined;
     this.output?.stop();
     this.settleStart(new Error('Stopped'));
     if (!this.worker) return;
@@ -132,8 +143,20 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
         ),
       );
 
+    const generator: MediaStreamTrackGenerator<VideoFrame> = new TrackGenerator(
+      { kind: 'video', signalTarget: this.track },
+    );
+    this.writer = generator.writable.getWriter();
+
     const started = new Promise<MediaStreamTrack>((resolve, reject) => {
-      this.pendingStart = { resolve, reject };
+      this.pendingStart = {
+        resolve: () => resolve(generator),
+        reject: (error) => {
+          this.writer = undefined;
+          generator.stop();
+          reject(error);
+        },
+      };
     });
 
     const clone = this.track.clone();
@@ -147,9 +170,18 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
   private dispatch = (message: FromWorkerMessage) => {
     switch (message.type) {
       case 'started':
-        this.pendingStart?.resolve(message.track);
+        this.pendingStart?.resolve();
         this.pendingStart = undefined;
         break;
+      case 'frame': {
+        const { frame } = message;
+        if (!this.writer) {
+          frame.close();
+          break;
+        }
+        this.writer.write(frame).catch(() => frame.close());
+        break;
+      }
       case 'stats':
         this.hooks.onStats?.(message.stats);
         break;

@@ -2,8 +2,11 @@
 /**
  * Worker entry for the background effect. It runs as a classic worker
  * because tasks-vision loads its WASM with importScripts(). Safari exposes
- * MediaStreamTrackProcessor and VideoTrackGenerator inside workers,
- * so the regular VirtualBackground pipeline runs here unchanged.
+ * MediaStreamTrackProcessor inside workers, so the regular VirtualBackground
+ * pipeline runs here. The processed frames go back to the main thread one by
+ * one rather than as a VideoTrackGenerator track: Safari keeps showing the
+ * frames of such a track in a <video> element, but drawing that element on a
+ * canvas returns its first frame forever.
  */
 import { VirtualBackground } from '../VirtualBackground';
 import type { FromWorkerMessage, ToWorkerMessage } from './protocol';
@@ -15,10 +18,14 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 const post = (message: FromWorkerMessage, transfer: Transferable[] = []) =>
   scope.postMessage(message, transfer);
 
-const hasTrackApis = () =>
-  typeof MediaStreamTrackProcessor !== 'undefined' &&
-  typeof (self as { VideoTrackGenerator?: unknown }).VideoTrackGenerator !==
-    'undefined';
+const hasTrackApis = () => typeof MediaStreamTrackProcessor !== 'undefined';
+
+/** Sends each frame written to it to the main thread. */
+const framesToMainThread = () =>
+  new WritableStream<VideoFrame>({
+    write: (frame) =>
+      post({ type: 'frame', frame }, [frame as unknown as Transferable]),
+  });
 
 let processor: VirtualBackground | undefined;
 let input: MediaStreamTrack | undefined;
@@ -32,8 +39,7 @@ scope.onmessage = async (e: MessageEvent<ToWorkerMessage>) => {
         input.stop();
         post({
           type: 'error',
-          message:
-            'MediaStreamTrackProcessor/VideoTrackGenerator unavailable in workers',
+          message: 'MediaStreamTrackProcessor unavailable in workers',
         });
         break;
       }
@@ -47,10 +53,8 @@ scope.onmessage = async (e: MessageEvent<ToWorkerMessage>) => {
               post({ type: 'error', message: messageOf(error) }),
           },
         );
-        const output = await processor.start();
-        post({ type: 'started', track: output }, [
-          output as unknown as Transferable,
-        ]);
+        await processor.startInto(framesToMainThread());
+        post({ type: 'started' });
       } catch (error) {
         post({ type: 'error', message: messageOf(error) });
       }
