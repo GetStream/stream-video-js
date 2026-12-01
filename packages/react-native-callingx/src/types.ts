@@ -232,6 +232,11 @@ export interface ICallingxModule {
    * notifications.
    */
   stopService(): void;
+  /**
+   * @internal Used by the SDK during logout. Applications should call
+   * `StreamVideoClient.disconnectUser()` to log out.
+   */
+  terminateClient(): Promise<void>;
 
   /**
    * Single entry point for adding event listeners.

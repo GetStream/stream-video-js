@@ -90,6 +90,8 @@ await CallingxModule.displayIncomingCall(
 - `acquireBackgroundTask(owner)` / `releaseBackgroundTask(owner)` (Android, sync) — ref-counted keep-alive task that keeps the JS runtime/timers alive in the background; the underlying HeadlessJS task starts on the first acquire and stops once all owners release.
 - `stopService()` (Android, sync) — asks the call service to stop. A request, not a command: the service hosts every call, so it stays alive while any call is registered or is being registered. Use `endCallWithReason(callId, reason)` to tear down an individual call.
 
+When used with the Stream Video SDK, `StreamVideoClient.disconnectUser()` automatically requests native client cleanup on Android after leaving calls. React Native invalidation also requests native cleanup. Applications do not need to invoke a separate Callingx termination method.
+
 `phoneNumber` is the call handle. On iOS with CallKit the handle value is `phoneNumber` and the caller name is `localizedCallerName`. With LiveCommunicationKit the `Handle` value is the caller name when one is given (the system UI shows the value and ignores `displayName`, Apple FB24933340), otherwise `phoneNumber`. Android always wraps it as the opaque Telecom address `<packageName>:<phoneNumber>` (a scheme-less address reboots ColorOS devices); it is never displayed or dialed. The Stream Video SDK passes the call cid on both platforms (used for call-back, see below).
 
 ## Migrating from Promise-based call controls
