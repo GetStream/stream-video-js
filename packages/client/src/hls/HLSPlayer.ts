@@ -71,7 +71,6 @@ const HLS_CONFIG = {
   liveSyncDurationCount: 3,
   liveMaxLatencyDurationCount: 6,
   backBufferLength: 10,
-  liveDurationInfinity: true,
 };
 
 /**
