@@ -14,10 +14,15 @@ const nativeModule = {
   setOnHoldCall: jest.fn(() => true),
   requestAudioEndpointChange: jest.fn(() => true),
   stopService: jest.fn(() => true),
+  terminateClient: jest.fn<Promise<void>, []>(() => Promise.resolve()),
   startBackgroundTask: jest.fn(() => true),
   getAvailableAudioEndpoints: jest.fn(() => JSON.stringify(snapshot)),
-  onNewEvent: jest.fn(() => subscription),
+  onNewEvent: jest.fn<typeof subscription, [(event: unknown) => void]>(
+    () => subscription,
+  ),
   onNewVoipEvent: jest.fn(() => subscription),
+  setShouldRejectCallWhenBusy: jest.fn(() => true),
+  setupAndroid: jest.fn(() => true),
 };
 const getEnforcing = jest.fn(() => nativeModule);
 const platform = { OS: 'android' };
@@ -43,6 +48,55 @@ afterEach(() => {
 test('looks the native module up by its registered name on import', () => {
   load();
   expect(getEnforcing).toHaveBeenCalledWith('Callingx');
+});
+
+describe('terminateClient', () => {
+  test('shares shutdown, blocks registrations, and permits calls after cleanup', async () => {
+    let finish!: () => void;
+    nativeModule.terminateClient.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const module = load();
+    const first = module.terminateClient();
+    expect(module.terminateClient()).toBe(first);
+    await expect(
+      module.startCall('call-1', '+1', 'Alice', true),
+    ).rejects.toThrow('terminating');
+    await expect(
+      module.displayIncomingCall('call-2', '+2', 'Bob', true),
+    ).rejects.toThrow('terminating');
+    module.acquireBackgroundTask('new-owner');
+    expect(nativeModule.startBackgroundTask).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(nativeModule.terminateClient).toHaveBeenCalledTimes(1);
+    finish();
+    await first;
+    module.acquireBackgroundTask('next-session');
+    expect(nativeModule.startBackgroundTask).toHaveBeenCalledTimes(1);
+  });
+
+  test('cancels a pending keep-alive stop and permits retry after native failure', async () => {
+    jest.useFakeTimers();
+    const module = load();
+    module.acquireBackgroundTask('owner');
+    module.releaseBackgroundTask('owner');
+    expect(jest.getTimerCount()).toBe(1);
+    nativeModule.terminateClient.mockRejectedValueOnce(
+      new Error('shutdown failed'),
+    );
+    await expect(module.terminateClient()).rejects.toThrow('shutdown failed');
+    expect(jest.getTimerCount()).toBe(0);
+    await expect(module.terminateClient()).resolves.toBeUndefined();
+  });
+
+  test('does not terminate the iOS backend', async () => {
+    platform.OS = 'ios';
+    await load().terminateClient();
+    expect(nativeModule.terminateClient).not.toHaveBeenCalled();
+  });
 });
 
 test.each([
@@ -129,6 +183,81 @@ test('addEventListener subscribes once and removes after the last listener', () 
   expect(nativeModule.onNewVoipEvent).toHaveBeenCalledTimes(1);
   voip.remove();
   expect(subscription.remove).toHaveBeenCalledTimes(2);
+});
+
+describe('setup (Android) callsHistory', () => {
+  test('defaults to false', () => {
+    load().setup({});
+    expect(nativeModule.setupAndroid).toHaveBeenCalledWith(
+      expect.objectContaining({ callsHistory: false }),
+    );
+  });
+
+  test('forwards the configured value', () => {
+    load().setup({ android: { callsHistory: true } });
+    expect(nativeModule.setupAndroid).toHaveBeenCalledWith(
+      expect.objectContaining({ callsHistory: true }),
+    );
+  });
+});
+
+describe('callBackRequested (sticky)', () => {
+  const callBack = { callId: 'default:abc', isVideo: true };
+  let emit: (event: unknown) => void;
+
+  beforeEach(() => {
+    nativeModule.onNewEvent.mockImplementation((handler) => {
+      emit = handler;
+      return subscription;
+    });
+  });
+
+  test('holds a call back from the initial events for the first listener', () => {
+    const getInitialEvents = jest.fn(() => [
+      { eventName: 'answerCall', params: { callId: 'c', source: 'sys' } },
+      { eventName: 'callBackRequested', params: callBack },
+    ]);
+    Object.assign(nativeModule, { getInitialEvents });
+    const module = load();
+
+    expect(module.getInitialEvents()).toEqual([
+      { eventName: 'answerCall', params: { callId: 'c', source: 'sys' } },
+    ]);
+
+    const first = jest.fn();
+    const second = jest.fn();
+    module.addEventListener('callBackRequested', first);
+    module.addEventListener('callBackRequested', second);
+    expect(first).toHaveBeenCalledWith(callBack);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  test('holds a live call back until a listener subscribes', () => {
+    const module = load();
+    module.setup({});
+    emit({ eventName: 'callBackRequested', params: callBack });
+
+    const listener = jest.fn();
+    module.addEventListener('callBackRequested', listener);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(callBack);
+  });
+
+  test('delivers live call backs to current listeners without holding them', () => {
+    const module = load();
+    const listener = jest.fn();
+    const subscriptionHandle = module.addEventListener(
+      'callBackRequested',
+      listener,
+    );
+    emit({ eventName: 'callBackRequested', params: callBack });
+    expect(listener).toHaveBeenCalledWith(callBack);
+
+    subscriptionHandle.remove();
+    const late = jest.fn();
+    module.addEventListener('callBackRequested', late);
+    expect(late).not.toHaveBeenCalled();
+  });
 });
 
 describe('setup (iOS)', () => {
