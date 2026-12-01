@@ -11,7 +11,58 @@ const fakeCall = (cid: string, callingState: CallingState) => ({
 });
 
 describe('disconnectUser leaves calls', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('bounds native termination and releases the connection queue on timeout', async () => {
+    vi.useFakeTimers();
+    const client = new StreamVideoClient('abc');
+    // @ts-expect-error faking the minimum the guard needs
+    client.streamClient.user = { id: 'jane' };
+    client.state.setConnectedUser({ id: 'jane' } as never);
+    let rejectTermination!: (error: Error) => void;
+    const terminateClient = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectTermination = reject;
+        }),
+    );
+    vi.stubGlobal('streamRNVideoSDK', { callingX: { terminateClient } });
+    const disconnect = vi
+      .spyOn(client.streamClient, 'disconnectUser')
+      .mockImplementation(async () => {
+        delete client.streamClient.user;
+      });
+    const logError = vi
+      .spyOn(client.logger, 'error')
+      .mockImplementation(() => {});
+    const completed = vi.fn();
+    const pending = client.disconnectUser().then(completed);
+    const queued = client.disconnectUser();
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(terminateClient).toHaveBeenCalledOnce();
+    expect(completed).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toBeUndefined();
+    await expect(queued).resolves.toBeUndefined();
+    expect(completed).toHaveBeenCalledOnce();
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(client.state.connectedUser).toBeUndefined();
+    expect(logError).toHaveBeenCalledWith(
+      'Failed to terminate the native calling client',
+      expect.any(Error),
+    );
+    expect(vi.getTimerCount()).toBe(0);
+
+    // A late native rejection must remain handled after the timeout wins.
+    rejectTermination(new Error('late native failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logError).toHaveBeenCalledTimes(1);
+  });
 
   it('closes the connection before native termination and awaits its completion', async () => {
     const client = new StreamVideoClient('abc');

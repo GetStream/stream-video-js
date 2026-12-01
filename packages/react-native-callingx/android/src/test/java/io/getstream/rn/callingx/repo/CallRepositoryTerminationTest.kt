@@ -20,7 +20,7 @@ import org.junit.Test
 import org.mockito.Mockito.mock
 
 class CallRepositoryTerminationTest {
-    private class Repository(private val releaseTimeoutMs: Long = 5_000L) :
+    private class Repository :
         CallRepository(mock(Context::class.java)) {
         override fun getTag() = "test"
         override fun setListener(listener: Listener?) { _listener = listener }
@@ -29,7 +29,7 @@ class CallRepositoryTerminationTest {
             scope.launch {
                 endAllCalls()
                 _calls.value.values.forEach { it.actionSource.close() }
-                finishRelease(releaseTimeoutMs) {
+                finishRelease {
                     clearCalls()
                     released.complete(Unit)
                     onReleased()
@@ -105,8 +105,8 @@ class CallRepositoryTerminationTest {
         }
     }
 
-    @Test fun releaseCancelsUnfinishedWorkAfterTimeout() = runBlocking {
-        val repository = Repository(releaseTimeoutMs = 25)
+    @Test fun releaseCancelsUnfinishedWorkAfterDefaultTimeout() = runBlocking {
+        val repository = Repository()
         val cancelled = CompletableDeferred<Unit>()
         val consumer = repository.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {

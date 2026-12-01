@@ -27,7 +27,11 @@ import {
   UserWithId,
 } from './coordinator/connection/types';
 import type { StreamVideoClientOptions } from './types';
-import { retryInterval, sleep } from './coordinator/connection/utils';
+import {
+  retryInterval,
+  sleep,
+  timeboxed,
+} from './coordinator/connection/utils';
 import {
   createCoordinatorClient,
   createTokenOrProvider,
@@ -428,7 +432,15 @@ export class StreamVideoClient {
       this.state.setConnectedUser(undefined);
 
       try {
-        await globalThis.streamRNVideoSDK?.callingX?.terminateClient?.();
+        // Native termination must not indefinitely block the connection queue.
+        await timeboxed(
+          [
+            Promise.resolve(
+              globalThis.streamRNVideoSDK?.callingX?.terminateClient?.(),
+            ),
+          ],
+          2000,
+        );
       } catch (error) {
         this.logger.error(
           'Failed to terminate the native calling client',
