@@ -94,23 +94,18 @@ class CallingxModuleImpl(
         CallRegistrationStore.clearPendingPromises()
         AudioEndpointStore.clearAll()
         CallEventBus.unsubscribe(this)
-
         isModuleInitialized = false
 
-        // The JS runtime is going away, so any keep-alive owner it held is gone with it. A React
-        // context teardown does not finish in-flight headless tasks, so the service would never
-        // otherwise be told to re-check whether it still has a reason to run. Native calls survive
-        // this — both registered ones and those still resolving Telecom endpoints — and veto the
-        // stop inside CallService, which is why the tracked ids above are left intact.
-        if (CallService.isRunning) {
-            try {
-                Intent(reactApplicationContext, CallService::class.java)
-                        .apply { action = CallService.ACTION_STOP_SERVICE }
-                        .also { reactApplicationContext.startService(it) }
-            } catch (e: Exception) {
-                Log.e(TAG, "[module] invalidate: Failed to sweep the call service: ${e.message}", e)
+        // Local test switch: false keeps the native client/repository available after reload.
+        val terminateClientOnInvalidate = true
+        if (terminateClientOnInvalidate) {
+            terminationScope.launch {
+                CallingxClient.terminateExisting()
             }
+        } else {
+            CallingxClient.getOrNull()?.endCalls()
         }
+        stopService()
     }
 
     fun setShouldRejectCallWhenBusy(shouldReject: Boolean) {
@@ -306,23 +301,15 @@ class CallingxModuleImpl(
     fun endCallWithReason(callId: String, reason: Double) {
         debugLog(TAG, "[module] endCallWithReason: Ending call: $callId, $reason")
         val disconnectCause = DisconnectCause(reason.toInt())
-        CallingxClient.getOrNull()?.let {
-          it.callEndCoordinator.leave(callId, disconnectCause)
-        }
+      CallingxClient.getOrNull()?.callEndCoordinator?.leave(callId, disconnectCause)
         CallRegistrationStore.removeTrackedCall(callId)
-//        val action = CallAction.Disconnect(disconnectCause)
-//        executeServiceAction(callId, action)
     }
 
     fun endCall(callId: String) {
         debugLog(TAG, "[module] endCall: Ending call: $callId")
         val disconnectCause = DisconnectCause(DisconnectCause.LOCAL)
-        CallingxClient.getOrNull()?.let {
-          it.callEndCoordinator.leave(callId, disconnectCause)
-        }
+      CallingxClient.getOrNull()?.callEndCoordinator?.leave(callId, disconnectCause)
         CallRegistrationStore.removeTrackedCall(callId)
-//        val action = CallAction.Disconnect(disconnectCause)
-//        executeServiceAction(callId, action)
     }
 
     fun isCallTracked(callId: String): Boolean {

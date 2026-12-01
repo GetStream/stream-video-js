@@ -2,6 +2,7 @@ package io.getstream.rn.callingx
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.telecom.DisconnectCause
 import androidx.core.app.NotificationManagerCompat
 import io.getstream.rn.callingx.model.Call
@@ -9,6 +10,10 @@ import io.getstream.rn.callingx.notifications.CallNotificationManager
 import io.getstream.rn.callingx.repo.CallRepositoryFactory
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.launch
 
 /** Owns shared native call resources until explicitly destroyed. */
 internal class CallingxClient private constructor(val context: Context) {
@@ -24,21 +29,19 @@ internal class CallingxClient private constructor(val context: Context) {
 
         // Called on Main. Capture the instance before waiting so a duplicate termination
         // cannot release a different client created after the first termination completes.
-        suspend fun terminateExisting() {
-            val client = synchronized(this) { instance } ?: return
-            terminationMutex.withLock {
-                if (instance !== client) return@withLock
+        suspend fun terminateExisting(): Boolean {
+            val client = synchronized(this) { instance } ?: return true
+            return terminationMutex.withLock {
+                if (instance !== client) return@withLock true
                 client.isTerminating = true
-                val callIds = (CallRegistrationStore.getTrackedCallIds() +
-                    client.callRepository.calls.value.keys +
-                    client.serviceState.registeringCallIds).toSet()
-                callIds.forEach { callId ->
-                    CallRegistrationStore.reportRegistrationFail(
-                        callId, "CLIENT_TERMINATED", "Callingx client is terminating", null,
-                    )
-                }
-                client.attachedService?.terminateClient()
+                client.callEndCoordinator.release()
+              val callIds = buildList {
+                addAll(CallRegistrationStore.getTrackedCallIds())
+                addAll(client.callRepository.calls.value.keys)
+                addAll(client.serviceState.registeringCallIds)
+              }.toSet()
                 client.destroy(callIds)
+                true
             }
         }
     }
@@ -62,6 +65,63 @@ internal class CallingxClient private constructor(val context: Context) {
             onCallRemoved = ::onRepositoryCallRemoved,
             sendBroadcastEvent = ::sendBroadcastEvent,
     ).also { callRepository.setListener(it) }
+
+    /** End this client's calls while retaining shared native resources for reuse. */
+    fun endCalls() {
+        val callIds = buildSet {
+            addAll(callRepository.calls.value.keys)
+            addAll(serviceState.registeringCallIds)
+            addAll(CallRegistrationStore.getTrackedCallIds())
+        }
+      val disconnectCause = DisconnectCause(DisconnectCause.LOCAL)
+        callIds.forEach { callId ->
+            callEndCoordinator.leave(callId, disconnectCause)
+        }
+    }
+
+    fun registerCall(callInfo: CallService.CallInfo, incoming: Boolean): Job =
+        callRepository.scope.launch(CoroutineName("register-call:${callInfo.callId}")) {
+            try {
+                callRepository.registerCall(
+                    callInfo.callId,
+                    callInfo.name,
+                    callInfo.uri,
+                    incoming,
+                    callInfo.isVideo,
+                    callInfo.displayOptions,
+                )
+            } catch (e: CancellationException) {
+                debugLog(
+                    "[Callingx] CallingxClient",
+                    "Registration cancelled for ${callInfo.callId}",
+                )
+                CallRegistrationStore.removeTrackedCall(callInfo.callId)
+            } catch (e: Exception) {
+                Log.e(
+                    "[Callingx] CallingxClient",
+                    "Registration failed for ${callInfo.callId}",
+                    e,
+                )
+                sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTRATION_FAILED_ACTION) {
+                    putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
+                }
+                CallRegistrationStore.removeTrackedCall(callInfo.callId)
+                // Remove before the idle check, otherwise it prevents stopping.
+                serviceState.registeringCallIds.remove(callInfo.callId)
+                onRegistrationFailed(callInfo.callId)
+            } finally {
+                // Backstop for registrations that never reached onCallRegistered.
+                serviceState.registeringCallIds.remove(callInfo.callId)
+            }
+        }
+
+    @Synchronized
+    private fun onRegistrationFailed(callId: String) {
+        attachedService?.let { service ->
+            service.repromoteForegroundIfNeeded(callId)
+            service.stopServiceIfIdle()
+        }
+    }
 
     @Synchronized
     fun attachService(service: CallService) {
@@ -102,21 +162,35 @@ internal class CallingxClient private constructor(val context: Context) {
         })
     }
 
-    /** Call after service work has stopped; a later getOrCreate creates fresh resources. */
+    /** Retire the client now; detach service/listener references after native release completes. */
     private fun destroy(callIds: Set<String>) = synchronized(Companion) {
         if (instance !== this) return@synchronized
 
+        val idsToClear = buildSet {
+            addAll(callIds)
+            addAll(callRepository.calls.value.keys)
+            addAll(serviceState.registeringCallIds)
+        }
+        CallRepositoryFactory.release(callRepository) {
+            onRepositoryReleased(idsToClear)
+        }
+        instance = null
+    }
+
+    private fun onRepositoryReleased(callIds: Set<String>) {
         synchronized(serviceState.actionProcessingLock) {
-            (callIds + callRepository.calls.value.keys + serviceState.registeringCallIds).forEach { callId ->
+            callIds.forEach { callId ->
                 CallRegistrationStore.discardCallState(callId)
                 AudioEndpointStore.clear(callId)
             }
-            CallRepositoryFactory.release(callRepository)
             notificationManager.cancelAllNotifications()
             notificationManager.stopRingtone()
             serviceState.registeringCallIds.clear()
-            synchronized(this) { attachedService = null }
-            instance = null
+        }
+        synchronized(this) {
+            // Also covers an idle release or the five-second cancellation fallback.
+            attachedService?.stopServiceIfIdle()
+            attachedService = null
         }
     }
 }

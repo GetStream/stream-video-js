@@ -28,7 +28,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class CallEndCoordinator(val context: Context) {
 
   private val TAG = "CallEndCoordinator"
-  val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private val scopeJob = SupervisorJob()
+  private val scope = CoroutineScope(scopeJob + Dispatchers.Default)
+
+  /** Finish existing leave requests without cancelling registration waits. */
+  fun release() {
+    scopeJob.complete()
+  }
+
   fun leaveFromIntent(intent: Intent) {
     if (intent.action != CallingxModuleImpl.CALL_END_ACTION) return
     val callId = intent.getStringExtra(CallingxModuleImpl.EXTRA_CALL_ID) ?: return
@@ -36,10 +43,12 @@ internal class CallEndCoordinator(val context: Context) {
   }
 
   fun leave(callId: String, cause: DisconnectCause? = null) {
-    leaveFromTelecom(callId, cause)
+    val repository = CallRepositoryFactory.getExisting()
+    leaveFromTelecom(callId, cause, repository)
     removeIncomingCallNotification(callId)
     scope.launch {
-      leaveWhenRegisterationInProgress(callId)
+      // Keep this request tied to its original repository across client recreation.
+      leaveWhenRegisterationInProgress(callId, repository = repository)
     }
 
   }
@@ -96,9 +105,12 @@ internal class CallEndCoordinator(val context: Context) {
     } ?: false
   }
 
-  private fun leaveFromTelecom(callId: String, cause: DisconnectCause? = null) {
-    val repository = CallRepositoryFactory.getExisting() ?: return
-    val call = repository.getCall(callId) ?: return
+  private fun leaveFromTelecom(
+    callId: String,
+    cause: DisconnectCause?,
+    repository: CallRepository?,
+  ) {
+    val call = repository?.getCall(callId) ?: return
     val disconnectCause = cause?.code
       ?: if (call.isIncoming()) DisconnectCause.REJECTED else DisconnectCause.LOCAL
 

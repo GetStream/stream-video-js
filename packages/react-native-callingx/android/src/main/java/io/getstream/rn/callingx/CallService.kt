@@ -23,17 +23,12 @@ import io.getstream.rn.callingx.repo.CallRepository
 import io.getstream.rn.callingx.utils.ForegroundServiceTypes
 import io.getstream.rn.callingx.utils.LifecycleListener
 import io.getstream.rn.callingx.utils.SettingsStore
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
 
 /**
- * Hosts native call registration coroutines, foreground execution, and HeadlessJS background work.
+ * Hosts foreground execution and HeadlessJS background work, and requests native call registration.
  * Call requests from the app or incoming push notifications can start this service. Shared call
  * resources belong to [CallingxClient], which attaches this service while it is running.
  *
@@ -50,8 +45,7 @@ import kotlinx.coroutines.launch
  *    the foreground notification, releases HeadlessJS resources, and cancels service coroutines.
  *
  * Stopping this service does not destroy [CallingxClient] or release its shared repository and
- * notification manager. SDK disconnect/logout explicitly terminates the client: it stops native
- * work and waits for service teardown before destroying those shared resources.
+ * notification manager. SDK disconnect/logout explicitly releases the client-owned resources.
  */
 class CallService : Service() {
 
@@ -169,7 +163,6 @@ class CallService : Service() {
     private val callRepository get() = client.callRepository
 
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob())
-    private val destroyed = CompletableDeferred<Unit>()
     private val actionProcessingLock get() = client.serviceState.actionProcessingLock
     private val registeringCallIds get() = client.serviceState.registeringCallIds
 
@@ -306,22 +299,11 @@ class CallService : Service() {
         notificationManager.stopRingtone()
 
         scope.cancel()
-        destroyed.complete(Unit)
-    }
-
-    /** Stop registrations (including their Telecom scopes) before releasing shared resources. */
-    internal suspend fun terminateClient() {
-        callRepository.calls.value.keys.forEach { callId ->
-            callRepository.endCall(callId, DisconnectCause.LOCAL)
-        }
-        scope.coroutineContext[Job]?.cancelAndJoin()
-        headlessJSManager.release()
-        stopSelf()
-        destroyed.await()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        stopSelf()
         debugLog(TAG, "[service] onTaskRemoved: Task removed")
     }
 
@@ -329,18 +311,6 @@ class CallService : Service() {
         debugLog(TAG, "[service] onStartCommand: Received intent with action: ${intent?.action}")
 
         lastStartId = startId
-
-        if (client.isTerminating) {
-            val callId = intent?.getStringExtra(EXTRA_CALL_ID)
-            if (callId != null) {
-                CallRegistrationStore.reportRegistrationFail(
-                    callId, "CLIENT_TERMINATED", "Callingx client is terminating", null,
-                )
-                AudioEndpointStore.clear(callId)
-            }
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
 
         if (intent == null || intent.action == null) {
             Log.w(TAG, "[service] onStartCommand: Intent is null, returning START_NOT_STICKY")
@@ -453,53 +423,11 @@ class CallService : Service() {
             return
         }
 
-        scope.launch {
-            try {
-                callRepository.registerCall(
-                        callInfo.callId,
-                        callInfo.name,
-                        callInfo.uri,
-                        incoming,
-                        callInfo.isVideo,
-                        callInfo.displayOptions,
-                )
-            } catch (e: CancellationException) {
-                // Swallow cancellation: nothing runs after this catch, and nobody awaits this launch.
-                debugLog(
-                        TAG,
-                        "[service] registerCall: Registration canceled for ${callInfo.callId} during teardown"
-                )
-                // The call never made it into the repository, so nothing else will drop its tracked
-                // id — and a stale one wrongly marks the user as busy for later pushes.
-                CallRegistrationStore.removeTrackedCall(callInfo.callId)
-                registeringCallIds.remove(callInfo.callId)
-            } catch (e: Exception) {
-                Log.e(TAG, "[service] registerCall: Error registering call: ${e.message}")
-
-                client.sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTRATION_FAILED_ACTION) {
-                    putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
-                }
-
-                // CallingxModuleImpl also drops the tracked id when it receives the broadcast
-                // above, but only if a JS module instance is alive — which it need not be in a
-                // headless push flow. Removing it here too is idempotent.
-                CallRegistrationStore.removeTrackedCall(callInfo.callId)
-                registeringCallIds.remove(callInfo.callId)
-
-                repromoteForegroundIfNeeded(callInfo.callId)
-
-                stopServiceIfIdle(lastStartId)
-            } finally {
-                // Backstop for a registration that neither threw nor reached onCallRegistered.
-                // A no-op otherwise: the handover happens there, long before registerCall returns.
-                registeringCallIds.remove(callInfo.callId)
-            }
-        }
+        client.registerCall(callInfo, incoming)
     }
 
     /**
-     * Requests normal shutdown once nothing needs the service. Explicit client termination uses
-     * [terminateClient] to cancel native work before stopping, rather than waiting for idle state.
+     * Requests normal shutdown once nothing needs the service.
      *
      * Each check catches a new call at a different stage, so none is enough alone:
      * - `hasAnyCalls` — registered in the repository.
