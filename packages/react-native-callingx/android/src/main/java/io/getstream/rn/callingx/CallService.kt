@@ -411,12 +411,12 @@ class CallService : Service() {
                     "[service] registerCall: Call ${callInfo.callId} already registered, notifying"
             )
             if (incoming) {
-                client.sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTERED_INCOMING_ACTION) {
-                    putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
+                client.publishCallEventToJS(CallingxModuleImpl.CALL_REGISTERED_INCOMING_ACTION) {
+                    putString(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
                 }
             } else {
-                client.sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTERED_ACTION) {
-                    putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
+                client.publishCallEventToJS(CallingxModuleImpl.CALL_REGISTERED_ACTION) {
+                    putString(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
                 }
             }
             // hasAnyCalls() already covers an existing call, so hand the veto straight over.

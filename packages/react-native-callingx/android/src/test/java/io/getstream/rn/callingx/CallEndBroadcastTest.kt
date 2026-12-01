@@ -58,7 +58,7 @@ class CallEndBroadcastTest {
         val cause = mock(DisconnectCause::class.java)
         `when`(cause.code).thenReturn(DisconnectCause.REJECTED)
         for (source in CallRepository.EventSource.entries) {
-            val intent = mock(Intent::class.java)
+            val extras = mock(Bundle::class.java)
             val listener = CallRepositoryListener(
                 callRepository = mock(CallRepository::class.java),
                 notificationManager = mock(CallNotificationManager::class.java),
@@ -66,26 +66,40 @@ class CallEndBroadcastTest {
                 actionProcessingLock = Any(),
                 updateCallNotification = { _, _ -> },
                 onCallRemoved = {},
-                sendBroadcastEvent = { action, applyParams ->
+                publishCallEventToJS = { action, buildExtras ->
                     assertEquals(CallingxModuleImpl.CALL_END_ACTION, action)
-                    applyParams(intent)
+                    buildExtras(extras)
                 },
             )
 
             listener.onIsCallDisconnected("reused", cause, source)
 
-            verify(intent).putExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, true)
-            verify(intent).putExtra(CallingxModuleImpl.EXTRA_CALL_ID, "reused")
-            verify(intent).putExtra(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
+            verify(extras).putBoolean(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, true)
+            verify(extras).putString(CallingxModuleImpl.EXTRA_CALL_ID, "reused")
+            verify(extras).putString(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
         }
     }
 
     @Test fun repositoryCompletionReachesJsWithoutStartingAnotherDisconnectWaiter() {
-        val intent = endIntent(alreadyDisconnected = true)
+        val extras = mock(Bundle::class.java)
+        val cause = mock(DisconnectCause::class.java)
+        `when`(cause.code).thenReturn(DisconnectCause.REJECTED)
+        val listener = CallRepositoryListener(
+            callRepository = mock(CallRepository::class.java),
+            notificationManager = mock(CallNotificationManager::class.java),
+            registeringCallIds = mutableSetOf(),
+            actionProcessingLock = Any(),
+            updateCallNotification = { _, _ -> },
+            onCallRemoved = {},
+            publishCallEventToJS = { action, buildExtras ->
+                buildExtras(extras)
+                CallEventBus.publish(CallEvent(action, extras))
+            },
+        )
 
-        CallEventBroadcastReceiver().onReceive(context, intent)
+        listener.onIsCallDisconnected("reused", cause, CallRepository.EventSource.APP)
 
-        verify(jsListener).onCallEvent(CallEvent(CallingxModuleImpl.CALL_END_ACTION, intent.extras!!))
+        verify(jsListener).onCallEvent(CallEvent(CallingxModuleImpl.CALL_END_ACTION, extras))
         verifyNoInteractions(coordinator)
     }
 

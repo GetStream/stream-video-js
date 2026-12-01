@@ -1,6 +1,6 @@
 package io.getstream.rn.callingx
 
-import android.content.Intent
+import android.os.Bundle
 import android.telecom.DisconnectCause
 import io.getstream.rn.callingx.model.Call
 import io.getstream.rn.callingx.model.CallAction
@@ -19,7 +19,7 @@ internal class CallRepositoryListener(
         actionProcessingLock: Any,
         updateCallNotification: (String, Call.Registered) -> Unit,
         onCallRemoved: (String) -> Unit,
-        sendBroadcastEvent: (String, Intent.() -> Unit) -> Unit,
+        publishCallEventToJS: (String, Bundle.() -> Unit) -> Unit,
 ) : CallRepository.Listener {
 
     companion object {
@@ -32,7 +32,7 @@ internal class CallRepositoryListener(
     private val actionProcessingLock = actionProcessingLock
     private val updateCallNotification = updateCallNotification
     private val onCallRemoved = onCallRemoved
-    private val sendBroadcastEvent = sendBroadcastEvent
+    private val publishCallEventToJS = publishCallEventToJS
 
     override fun onCallStateChanged(callId: String, call: Call) {
         debugLog(
@@ -70,9 +70,9 @@ internal class CallRepositoryListener(
     }
 
     override fun onIsCallAnswered(callId: String, source: CallRepository.EventSource) {
-        sendBroadcastEvent(CallingxModuleImpl.CALL_ANSWERED_ACTION) {
-            putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
-            putExtra(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
+        publishCallEventToJS(CallingxModuleImpl.CALL_ANSWERED_ACTION) {
+            putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+            putString(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
         }
     }
 
@@ -81,25 +81,25 @@ internal class CallRepositoryListener(
             cause: DisconnectCause,
             source: CallRepository.EventSource
     ) {
-        sendBroadcastEvent(CallingxModuleImpl.CALL_END_ACTION) {
-            putExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, true)
+        publishCallEventToJS(CallingxModuleImpl.CALL_END_ACTION) {
+            putBoolean(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, true)
             if (callId != null) {
-                putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+                putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
             }
-            putExtra(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE, getDisconnectCauseString(cause))
-            putExtra(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
+            putString(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE, getDisconnectCauseString(cause))
+            putString(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
         }
     }
 
     override fun onIsCallInactive(callId: String) {
-        sendBroadcastEvent(CallingxModuleImpl.CALL_INACTIVE_ACTION) {
-            putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+        publishCallEventToJS(CallingxModuleImpl.CALL_INACTIVE_ACTION) {
+            putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
         }
     }
 
     override fun onIsCallActive(callId: String) {
-        sendBroadcastEvent(CallingxModuleImpl.CALL_ACTIVE_ACTION) {
-            putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+        publishCallEventToJS(CallingxModuleImpl.CALL_ACTIVE_ACTION) {
+            putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
         }
     }
 
@@ -110,20 +110,20 @@ internal class CallRepositoryListener(
         registeringCallIds.remove(callId)
 
         if (incoming) {
-            sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTERED_INCOMING_ACTION) {
-                putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+            publishCallEventToJS(CallingxModuleImpl.CALL_REGISTERED_INCOMING_ACTION) {
+                putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
             }
         } else {
-            sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTERED_ACTION) {
-                putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+            publishCallEventToJS(CallingxModuleImpl.CALL_REGISTERED_ACTION) {
+                putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
             }
         }
     }
 
     override fun onMuteCallChanged(callId: String, isMuted: Boolean) {
-        sendBroadcastEvent(CallingxModuleImpl.CALL_MUTED_ACTION) {
-            putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
-            putExtra(CallingxModuleImpl.EXTRA_MUTED, isMuted)
+        publishCallEventToJS(CallingxModuleImpl.CALL_MUTED_ACTION) {
+            putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+            putBoolean(CallingxModuleImpl.EXTRA_MUTED, isMuted)
         }
     }
 
@@ -136,8 +136,8 @@ internal class CallRepositoryListener(
                 )
         AudioEndpointStore.setSnapshot(callId, snapshotJson)
 
-        sendBroadcastEvent(CallingxModuleImpl.CALL_AUDIO_ENDPOINTS_CHANGED_ACTION) {
-            putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+        publishCallEventToJS(CallingxModuleImpl.CALL_AUDIO_ENDPOINTS_CHANGED_ACTION) {
+            putString(CallingxModuleImpl.EXTRA_CALL_ID, callId)
         }
     }
 

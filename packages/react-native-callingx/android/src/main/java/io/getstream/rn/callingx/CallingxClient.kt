@@ -1,7 +1,7 @@
 package io.getstream.rn.callingx
 
 import android.content.Context
-import android.content.Intent
+import android.os.Bundle
 import android.util.Log
 import android.telecom.DisconnectCause
 import androidx.core.app.NotificationManagerCompat
@@ -63,7 +63,7 @@ internal class CallingxClient private constructor(val context: Context) {
             actionProcessingLock = serviceState.actionProcessingLock,
             updateCallNotification = ::updateRegisteredCallNotification,
             onCallRemoved = ::onRepositoryCallRemoved,
-            sendBroadcastEvent = ::sendBroadcastEvent,
+            publishCallEventToJS = ::publishCallEventToJS,
     ).also { callRepository.setListener(it) }
 
     /** End this client's calls while retaining shared native resources for reuse. */
@@ -102,8 +102,8 @@ internal class CallingxClient private constructor(val context: Context) {
                     "Registration failed for ${callInfo.callId}",
                     e,
                 )
-                sendBroadcastEvent(CallingxModuleImpl.CALL_REGISTRATION_FAILED_ACTION) {
-                    putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
+                publishCallEventToJS(CallingxModuleImpl.CALL_REGISTRATION_FAILED_ACTION) {
+                    putString(CallingxModuleImpl.EXTRA_CALL_ID, callInfo.callId)
                 }
                 CallRegistrationStore.removeTrackedCall(callInfo.callId)
                 // Remove before the idle check, otherwise it prevents stopping.
@@ -155,11 +155,8 @@ internal class CallingxClient private constructor(val context: Context) {
         service?.stopServiceIfIdle()
     }
 
-    internal fun sendBroadcastEvent(action: String, applyParams: Intent.() -> Unit = {}) {
-        applicationContext.sendBroadcast(Intent(action).apply {
-            setPackage(applicationContext.packageName)
-            applyParams(this)
-        })
+    internal fun publishCallEventToJS(action: String, buildExtras: Bundle.() -> Unit = {}) {
+        CallEventBus.publish(CallEvent(action, Bundle().apply(buildExtras)))
     }
 
     /** Retire the client now; detach service/listener references after native release completes. */
