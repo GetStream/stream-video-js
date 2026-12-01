@@ -167,14 +167,12 @@ export class HlsPlaybackManager {
       void reporter?.stop();
       player.destroy();
       unmarkBlocked();
-      this.state.setHlsInstance(undefined);
       this.state.setHlsPlaybackState(undefined);
       this.state.setHlsPlaybackError(undefined);
     };
 
     try {
       player.start();
-      this.state.setHlsInstance(player.getHls());
     } catch (err) {
       stop();
       throw err;

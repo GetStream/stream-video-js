@@ -242,9 +242,6 @@ export class HLSPlayer {
     }
   };
 
-  /** The hls.js instance; undefined before `start()` and with native HLS. */
-  getHls = (): unknown => this.hls;
-
   /** What the player reads from the stream and the `<video>` right now. */
   getMetrics = (): HlsPlayerMetrics => {
     const { video, hls } = this;
