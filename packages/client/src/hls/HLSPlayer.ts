@@ -67,7 +67,7 @@ const HLS_CONFIG = {
   manifestLoadPolicy: loadPolicy(20_000),
   playlistLoadPolicy: loadPolicy(20_000),
   fragLoadPolicy: loadPolicy(120_000),
-  initialLiveManifestSize: 3,
+  initialLiveManifestSize: 1,
   liveSyncDurationCount: 3,
   liveMaxLatencyDurationCount: 6,
   backBufferLength: 10,
