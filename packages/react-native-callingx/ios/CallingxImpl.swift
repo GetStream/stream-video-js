@@ -36,6 +36,10 @@ import stream_video_react_native
     /// The system call backend, created once per process by `currentBackend()`. Guarded by `backendLock`.
     private static var backend: CallingxBackend?
     private static let backendLock = NSLock()
+    /// The default audio device of system calls: the `setupiOS` value, then the latest JS
+    /// call-settings default (kept for the next call). Guarded by `audioDeviceLock`.
+    private static var defaultAudioDevice: DefaultAudioDevice = .speaker
+    private static let audioDeviceLock = NSLock()
 
     // MARK: - Instance Properties
     @objc public weak var eventEmitter: CallingxEventEmitter?
@@ -57,13 +61,10 @@ import stream_video_react_native
         isSetup = false
         canSendEvents = false
 
-        // The audio session (configuration, activation hand-off, engine gate and hooks) is owned by
-        // the SDK's `StreamAudioSession`; the backends forward the system callbacks to it. Here we
-        // only track the startup voice-processing mute: `willEnable` fires for a system-owned
-        // session once its configuration applied (before libwebrtc's mute toggle, which the backend
-        // then ignores instead of reporting it); `willStart` / `didDisable` clear the flag (the
-        // latter guards against an enable that never starts). Delivered on the WebRTC worker
-        // thread: no ADM calls, no blocking.
+        // Tracks the startup voice-processing mute: `willEnable` (system call, configured) comes
+        // before libwebrtc's mute toggle, which the backend then ignores instead of reporting it;
+        // `willStart` / `didDisable` clear the flag (the latter for an enable that never starts).
+        // Delivered on the WebRTC worker thread: no ADM calls, no blocking.
         StreamAudioSession.shared.setEngineEventHandler { event in
             switch event {
             case .willEnable:
@@ -394,6 +395,18 @@ import stream_video_react_native
     // MARK: - Audio Configuration
 
     @objc public func setDefaultAudioDeviceEndpointType(_ endpointType: String) {
-        StreamAudioSession.shared.setDefaultAudioDevice(endpointType, owner: .system)
+        let device = DefaultAudioDevice(endpointType: endpointType)
+        CallingxImpl.audioDeviceLock.lock()
+        CallingxImpl.defaultAudioDevice = device
+        CallingxImpl.audioDeviceLock.unlock()
+        // The call in progress (if any) picks it up at its next configuration write.
+        StreamAudioSession.shared.setDefaultAudioDevice(device, for: .system)
+    }
+
+    /// The configuration inputs of a system call starting now, for `StreamAudioSession.callWillStart`.
+    static func systemCallAudioInputs() -> StreamAudioSessionInputs {
+        audioDeviceLock.lock()
+        defer { audioDeviceLock.unlock() }
+        return .systemCall(defaultDevice: defaultAudioDevice)
     }
 }

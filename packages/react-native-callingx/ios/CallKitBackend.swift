@@ -489,9 +489,8 @@ extension CallKitBackend: CXProviderDelegate {
             return
         }
 
-        // Claim the session for this call, gate the audio engine off until the system activates
-        // the AVAudioSession (provider(_:didActivate:)), and apply the call configuration before fulfilling.
-        StreamAudioSession.shared.callWillStart(.system)
+        // Before fulfilling: the session is claimed and configured, the engine gated until didActivate.
+        StreamAudioSession.shared.callWillStart(.system, inputs: CallingxImpl.systemCallAudioInputs())
 
         sendEvent(CallingxEvents.didReceiveStartCallAction, body: [
             "callId": call.cid,
@@ -513,9 +512,8 @@ extension CallKitBackend: CXProviderDelegate {
         }
 
         CallingxLog.core.debugPublic("[CXProviderDelegate][provider:performAnswerCallAction] isSelfAnswered: \(call.isSelfAnswered)")
-        // Claim the session for this call, gate the audio engine off until the system activates
-        // the AVAudioSession (provider(_:didActivate:)), and apply the call configuration before fulfilling.
-        StreamAudioSession.shared.callWillStart(.system)
+        // Before fulfilling: the session is claimed and configured, the engine gated until didActivate.
+        StreamAudioSession.shared.callWillStart(.system, inputs: CallingxImpl.systemCallAudioInputs())
 
         let source = call.isSelfAnswered ? "app" : "sys"
         sendEvent(CallingxEvents.performAnswerCallAction, body: [
@@ -657,9 +655,6 @@ extension CallKitBackend: CXProviderDelegate {
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         CallingxLog.core.debugPublic("[CXProviderDelegate][provider:didActivateAudioSession] category=\(audioSession.category) mode=\(audioSession.mode)")
-        // Re-claims the session (a no-op after a PSTN/Siri interruption, where ownership was kept),
-        // re-applies the call configuration (CallKit may activate with its own category/mode),
-        // informs WebRTC, then opens the engine gate. Also keeps the device awake.
         StreamAudioSession.shared.sessionDidActivate(.system, audioSession)
 
         sendEvent(CallingxEvents.didActivateAudioSession, body: nil)
@@ -676,8 +671,6 @@ extension CallKitBackend: CXProviderDelegate {
         // Do NOT "fix" this to handle multi-call semantics — the product does not support
         // concurrent CallKit calls. See plan: critically-review-the-implementation-zesty-spindle.
         let callEnded = uuidStorage.map { $0.count() == 0 } ?? false
-        // Closes the engine gate until the next didActivate, informs WebRTC and releases the wake
-        // lock (every deactivation, interruptions included); releases the session when the call ended.
         StreamAudioSession.shared.sessionDidDeactivate(.system, audioSession, callEnded: callEnded)
 
         sendEvent(CallingxEvents.didDeactivateAudioSession, body: nil)

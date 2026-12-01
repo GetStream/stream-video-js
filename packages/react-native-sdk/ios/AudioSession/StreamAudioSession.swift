@@ -18,59 +18,64 @@ public enum StreamAudioSessionEngineEvent {
     case didDisable
 }
 
+/// The result of `StreamAudioSession.callWillStart`.
+public enum StreamAudioSessionStartResult {
+    /// Another call holds the session (a regular call started during an active system call).
+    case notClaimed
+    /// The call owns the session and its configuration was applied.
+    case claimed
+    /// The call owns the session, but applying its configuration failed.
+    case configurationFailed(Error)
+}
+
+enum StreamAudioSessionInterruptionPhase {
+    case began
+    case ended
+}
+
 protocol StreamAudioSessionDelegate: AnyObject {
+    /// The live call factory's ADM, or nil when no call is active. Called on the core's gate queue.
     func currentAudioDeviceModule() -> AudioDeviceModule?
 
-    /// `willEnable` hook body, only called while a regular call holds an active session
-    /// (`.sdk(active: true)`).
-    /// - Parameters:
-    ///   - isRecordingEnabled: whether the engine being enabled records.
-    ///   - skipIfUnchanged: skip `setConfiguration` when category/mode/options already match.
-    /// - Returns: `false` if `setConfiguration` threw (fails the enable); a routing failure alone
-    ///   returns `true` (WebRTC does not retry).
-    func handleEngineWillEnable(isRecordingEnabled: Bool, skipIfUnchanged: Bool) -> Bool
+    /// A diagnostic event for the JS call tracer (`engineEnableApplied` / `engineEnableError`,
+    /// regular calls only). Called on the WebRTC worker thread: must not block.
+    func audioSessionDidReport(_ event: String, error: Error?, extra: [String: Any])
 
-    /// Re-applies the user's output pick. Called when a system call's session became active again
-    /// after the system took it away during the call (PSTN/Siri interruption, hold): iOS drops the
-    /// route override with the session. Called on the system path's queue, after the configuration
-    /// is applied; must not block.
-    func reapplyAudioRoute()
-
-    /// A system call is starting (start/answer action): forget the previous call's output pick, so
-    /// `reapplyAudioRoute` never restores it in this call. The system-path counterpart of `start()`
-    /// clearing the pick for a regular call. Called outside `stateLock`; must not block.
-    func resetSelectedOutput()
+    /// An interruption of the call that owns the session, after the core updated its own state.
+    /// Called on the notification's thread: must not block.
+    func audioSessionInterruption(
+        _ phase: StreamAudioSessionInterruptionPhase,
+        owner: StreamAudioSessionOwner,
+        reason: String?,
+        shouldResume: Bool
+    )
 }
 
 public enum StreamAudioSessionOwner {
     /// A regular call
-    case sdk 
-    /// A CK / LCK call (callingx): the system activates the session.
+    case sdk
+    /// A CallKit / LCK call (callingx): the system activates the session.
     case system
 }
 
 /// Process-wide owner of the iOS audio session for both call paths. Both paths report the same
 /// lifecycle, tagged with their owner:
 ///
-/// | Event                  | SDK path (`StreamInCallManagerImpl`) | System path (callingx)          |
+/// | Event                  | SDK path                             | System path                     |
 /// |------------------------|--------------------------------------|---------------------------------|
 /// | `callWillStart`        | start of `start()`                   | start/answer action             |
 /// | `sessionDidActivate`   | after its own activation             | `didActivate`                   |
 /// | `sessionDidDeactivate` | (not used: WebRTC owns interruptions)| `didDeactivate`                 |
 /// | `callDidEnd`           | `stop()`                             | provider reset                  |
 ///
-/// Shared for both: ownership, the engine gate, the wake lock and the default device. The
-/// configuration rules live in `StreamAudioSessionConfiguration` (one rule set, with the per-owner
-/// differences as inputs). Owner-specific:
-/// the configuration inputs and when they are applied (the SDK path applies its own through the
-/// `StreamAudioSessionDelegate`), the explicit output pick (SDK path) and the `RTCAudioSession`
-/// activation hand-off (system path only; the SDK path activates through
-/// `RTCAudioSession` itself).
+/// Shared for both paths: ownership, configuration, output pick, engine gate, wake lock and the
+/// interruption observer. Owner-specific: activation. The SDK path activates through
+/// `RTCAudioSession` itself (and repairs it after interruptions); the system activates the session
+/// for a system call, which the core hands over to `RTCAudioSession`.
 ///
-/// Owns the single set of process-wide ADM engine hooks and the engine gate
-/// (`setEngineAvailability`). The desired gate is stored and replayed onto every new per-call ADM
-/// in the `didCreateModule` hook, so a callback that lands before join built the factory is not
-/// lost.
+/// Owns the single set of process-wide ADM engine hooks and the engine gate. The desired gate is
+/// stored and replayed onto every new per-call ADM in the `didCreateModule` hook, so a callback
+/// that lands before join built the factory is not lost.
 ///
 /// Threading:
 /// - Engine hooks (`willEnable` / `willStart` / `didDisable`) run on the WebRTC worker thread: they
@@ -79,6 +84,9 @@ public enum StreamAudioSessionOwner {
 /// - `setEngineAvailability` blocks while it hops onto the worker thread (where the replayed enable
 ///   runs the `willEnable` hook), so it is only called on `gateQueue`, never with `stateLock` or
 ///   `AudioSessionConfigLock` held.
+/// - Lock order: `AudioSessionConfigLock` → `stateLock`. The inputs and the pick are read inside
+///   `AudioSessionConfigLock`, where the picker commits a new pick, so a configuration or route
+///   re-apply never restores a pick the picker just replaced.
 public final class StreamAudioSession {
 
     public static let shared = StreamAudioSession()
@@ -86,12 +94,13 @@ public final class StreamAudioSession {
     enum Activation: Equatable {
         /// No call owns the session.
         case none
-        /// A regular call, between `StreamInCallManagerImpl.start()` and `stop()`. `active` is set
-        /// once the SDK path activated the session (interruptions are WebRTC's, not tracked here).
-        /// The willEnable hook configures the session only while `active`, as for `.system`.
+        /// A regular call, from a successful `callWillStart(.sdk)` in `start()` until `stop()`'s
+        /// `callDidEnd(.sdk)`, or until a system call takes the session over. `active` once the SDK
+        /// path activated the session; it is not cleared by interruptions, which WebRTC recovers itself.
         case sdk(active: Bool)
-        /// A CKit / LCK call, from its start/answer action until it ends.
-        /// `active` follows the system's `didActivate` / `didDeactivate`.
+        /// A CallKit / LCK call, from its start/answer action until `didDeactivate(callEnded: true)`
+        /// or a provider reset. `active` follows the system's `didActivate` / `didDeactivate`;
+        /// inactive covers both the time before the first `didActivate` and an interruption or hold.
         case system(active: Bool)
 
         var owner: StreamAudioSessionOwner? {
@@ -107,17 +116,15 @@ public final class StreamAudioSession {
 
     private let stateLock = NSLock()
     private var activation: Activation = .none
-    /// Set when a live system call loses its session (`didDeactivate(callEnded: false)`). The next
-    /// `didActivate` is then a recovery and asks the delegate to restore the route.
+    private var inputs: StreamAudioSessionInputs?
+    /// Re-applies the output pick when an interruption ends, off the notification's thread.
+    private let routeQueue = DispatchQueue(label: "io.getstream.audioSession.route")
+    /// The user's output pick for the call that owns the session; `nil` uses the category default.
+    private var outputRoute: AudioOutputRoute?
+    /// Set when a live system call loses its session (interruption began, or
+    /// `didDeactivate(callEnded: false)`). The next `didActivate` is then a recovery and restores
+    /// the output pick.
     private var systemSessionInterrupted = false
-    /// The default endpoint of the current call, read by both paths' configuration and the device
-    /// picker. Regular call: set by JS before `start()`. System call: restored from
-    /// `systemDefaultDevice` at its start/answer action, then the JS call-settings default.
-    private var defaultDevice: DefaultAudioDevice = .speaker
-    /// The last default endpoint callingx sent (its `setupiOS` value, or a previous system call's
-    /// JS default). Kept across calls, so a regular call's device never leaks into the next system
-    /// call's answer-time configuration.
-    private var systemDefaultDevice: DefaultAudioDevice = .speaker
     private var engineEventHandler: ((StreamAudioSessionEngineEvent) -> Void)?
 
     /// Serializes each store+apply of the gate and the `didCreateModule` replay, so a late replay
@@ -129,17 +136,15 @@ public final class StreamAudioSession {
     /// on `gateQueue` (no `stateLock`).
     private var desiredAvailability: RTCAudioEngineAvailability = .none
 
-    /// Applies the regular call's configuration on engine enable and resolves the live call ADM; set
-    /// by `StreamInCallManagerImpl.initialize()`. Before that no call factory (and no ADM) can exist,
-    /// so gate changes are only stored.
+    /// Resolves the live call ADM and receives diagnostics and interruptions; set by
+    /// `StreamInCallManagerImpl.initialize()`.
     private weak var delegate: StreamAudioSessionDelegate?
 
     private var engineHooksToken: NSObject?
+    private var interruptionObserver: NSObjectProtocol?
 
     private init() {
-        // Process-wide (every per-call ADM). Registered once, before the first ADM: a factory is
-        // only built by a JS join, and importing the SDK initializes `StreamInCallManager`, which
-        // touches this singleton (callingx may have created it earlier).
+        // Process-wide, registered once before the first call ADM (a factory is only built by a JS join).
         engineHooksToken = AudioDeviceModule.addEngineHooks(
             willEnable: { [weak self] isPlayoutEnabled, isRecordingEnabled in
                 self?.handleEngineWillEnable(isPlayoutEnabled: isPlayoutEnabled, isRecordingEnabled: isRecordingEnabled) ?? 0
@@ -156,6 +161,13 @@ public final class StreamAudioSession {
                 self?.handleModuleCreated(adm)
             }
         )
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            self?.handleInterruption(notification)
+        }
     }
 
     // MARK: - State queries / inputs
@@ -176,23 +188,16 @@ public final class StreamAudioSession {
         engineEventHandler = handler
     }
 
-    /// Sets the default endpoint (`"speaker"` / `"earpiece"`) of the current call: `.system` from
-    /// callingx (also remembered as the system default for the next system call), `.sdk` from
-    /// `StreamInCallManagerImpl` before `start()`. Applied by the next configuration (start/answer
-    /// action, `start()`, `didActivate`, engine enable).
-    public func setDefaultAudioDevice(_ endpointType: String, owner: StreamAudioSessionOwner) {
-        let next: DefaultAudioDevice = endpointType.lowercased() == "earpiece" ? .earpiece : .speaker
+    /// Updates the default device of `owner`'s call, if it owns the session (e.g. the JS
+    /// call-settings default, which arrives at join, after a system call's answer action). Applied
+    /// by the next configuration write (`didActivate`, engine enable, picker).
+    public func setDefaultAudioDevice(_ device: DefaultAudioDevice, for owner: StreamAudioSessionOwner) {
         stateLock.lock()
         defer { stateLock.unlock() }
-        defaultDevice = next
-        if owner == .system {
-            systemDefaultDevice = next
-        }
+        guard activation.owner == owner else { return }
+        inputs?.defaultDevice = device
     }
 
-    /// Sets the delegate, from `StreamInCallManagerImpl.initialize()` (again after a JS reload). Not
-    /// from `init`: the throwaway module instance that codegen creates would replace the real
-    /// delegate and, being weak, leave it `nil`.
     func setDelegate(_ delegate: StreamAudioSessionDelegate) {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -201,66 +206,44 @@ public final class StreamAudioSession {
 
     // MARK: - Call lifecycle (both paths)
 
-    /// A call is about to use the session: claims it for `owner` and gates the engine until the
-    /// session is active.
+    /// A call is about to use the session: claims it for `owner` with the call's `inputs` (no
+    /// output pick yet), gates the engine until the session is active and applies the
+    /// configuration. Never activates: the SDK path activates itself afterwards, the system
+    /// activates a system call's session.
     /// - `.sdk`: claimed unless a system call holds an active session. A `.system(active: false)`
     ///   left behind by a system call that ended without ever being activated (no `didDeactivate`
     ///   follows) is treated as stale and replaced.
-    /// - `.system`: always claimed (start/answer action, before `fulfill`), and the system call
-    ///   configuration is applied synchronously. Never activates: the system owns activation.
-    /// - Returns: whether `owner` now owns the session. When `false` (SDK path under an active
-    ///   system call) the caller skips its session and gate steps.
+    /// - `.system`: always claimed (start/answer action, before `fulfill`).
     @discardableResult
-    public func callWillStart(_ owner: StreamAudioSessionOwner) -> Bool {
-        let trigger = "callWillStart(\(describe(owner)))"
-        switch owner {
-        case .sdk:
-            // Only an active system call keeps the session. `.system(active: false)` is taken over
-            // as stale, but it can mean one of three things, which the core cannot tell apart (only
-            // callingx knows whether its call still exists):
-            // 1. a system call that ended without ever being activated (no didDeactivate follows):
-            //    the intended case;
-            // 2. the window between a start/answer action and didActivate;
-            // 3. a PSTN/Siri interruption of a live system call (didDeactivate(callEnded: false)).
-            // 2 and 3 need a regular call's start() while a callingx call is still in progress
-            // (being answered, or on hold). Then the next didActivate takes the session back and
-            // leaves this call without its own session (known gap).
-            let next: Activation = .sdk(active: false)
-            let (previous, claimed) = transition(to: next) { $0 != .system(active: true) }
-            if previous == .system(active: false) {
-                log("\(trigger): replacing a stale, never-activated system session")
-            }
-            logTransition(from: previous, to: claimed ? next : previous, trigger: trigger)
-            if claimed {
-                // A no-op for the (born gated) call ADM, else stops and releases a stray engine so
-                // it is rebuilt after activation.
-                setEngineAvailability(.none, source: trigger)
-                // Tied to the claim, not to activation: a video call keeps the screen on even when
-                // activation fails (released by callDidEnd).
-                setWakeLock(true, trigger: trigger)
-            }
-            return claimed
+    public func callWillStart(
+        _ owner: StreamAudioSessionOwner,
+        inputs: StreamAudioSessionInputs
+    ) -> StreamAudioSessionStartResult {
+        let trigger = "callWillStart(\(owner.logName))"
+        let next: Activation = owner == .sdk ? .sdk(active: false) : .system(active: false)
+        let (previous, claimed) = transition(to: next, trigger: trigger, inputs: inputs) { current in
+            // Stale claim (see above). Known gap: the same state is a system call being answered or on hold.
+            owner == .system || current != .system(active: true)
+        }
+        guard claimed else { return .notClaimed }
+        if owner == .system, case .sdk = previous {
+            // Known gap: a ringing call answered during a regular call takes the session over.
+            log("\(trigger): taking over the session from a regular call")
+        }
 
-        case .system:
-            let next: Activation = .system(active: false)
-            let (previous, _) = transition(to: next)
-            logTransition(from: previous, to: next, trigger: trigger)
-            if case .sdk = previous {
-                // Kept as before the refactor: a ringing call answered while a regular call holds
-                // the session takes it over (known gap).
-                log("\(trigger): taking over the session from a regular call")
-            }
-            // A new call: its first didActivate is not a recovery, and it starts with no output pick.
-            setSystemSessionInterrupted(false)
-            currentDelegate()?.resetSelectedOutput()
-            // Configure with callingx's default, not the one a previous regular call left behind;
-            // JS replaces it with the call-settings default at join.
-            stateLock.lock()
-            defaultDevice = systemDefaultDevice
-            stateLock.unlock()
-            setEngineAvailability(.none, source: trigger)
-            _ = applySystemCallConfiguration(isRecordingEnabled: false, skipIfUnchanged: false)
-            return true
+        // A no-op for the (born gated) call ADM, else stops and releases a stray engine so it is
+        // rebuilt after activation.
+        setEngineAvailability(.none, source: trigger)
+        if owner == .sdk {
+            // Tied to the claim, not to activation: a video call keeps the screen on even when
+            // activation fails (released by callDidEnd). A system call takes it on didActivate.
+            setWakeLock(true, trigger: trigger)
+        }
+        do {
+            try applyConfiguration(isRecordingEnabled: false, onlyIfChanged: false, reapplyRoute: false, trigger: trigger)
+            return .claimed
+        } catch {
+            return .configurationFailed(error)
         }
     }
 
@@ -270,40 +253,32 @@ public final class StreamAudioSession {
     /// - `.sdk`: after `StreamInCallManagerImpl` activated the session (`start()`, or the
     ///   diagnostics re-activation). Ignored unless the SDK path still owns the session: a gate a
     ///   system call just closed must stay closed.
-    /// - `.system`: the system's `didActivate`. Re-applies the system configuration (the system may
-    ///   activate with its own category/mode) and tells WebRTC before opening the gate.
+    /// - `.system`: the system's `didActivate`. Re-applies the configuration (the system may
+    ///   activate with its own category/mode) and tells WebRTC before opening the gate. After an
+    ///   interruption it also restores the output pick: iOS drops the route override with the
+    ///   session.
     public func sessionDidActivate(
         _ owner: StreamAudioSessionOwner,
         _ audioSession: AVAudioSession = AVAudioSession.sharedInstance()
     ) {
-        let trigger = "sessionDidActivate(\(describe(owner)))"
+        let trigger = "sessionDidActivate(\(owner.logName))"
         switch owner {
         case .sdk:
-            let next: Activation = .sdk(active: true)
-            let (previous, owns) = transition(to: next, ifOwnedBy: .sdk)
-            guard owns else {
-                log("\(trigger): ignored, session owned by \(describe(previous))")
-                return
-            }
-            logTransition(from: previous, to: next, trigger: trigger)
+            guard transition(to: .sdk(active: true), ifOwnedBy: .sdk, trigger: trigger).moved else { return }
 
         case .system:
             // Before the gate opens: the replayed enable runs the willEnable hook, which acts only
             // while the system session is active.
-            let next: Activation = .system(active: true)
-            let (previous, _) = transition(to: next)
-            logTransition(from: previous, to: next, trigger: trigger)
-            _ = applySystemCallConfiguration(isRecordingEnabled: false, skipIfUnchanged: false)
-            // Notify WebRTC before opening the gate, so RTCAudioSession already reports the session
-            // as active when a held engine start replays (mirrors deactivation: gate first, then
-            // WebRTC).
+            transition(to: .system(active: true), trigger: trigger)
+            let recovering = setSystemSessionInterrupted(false)
+            _ = try? applyConfiguration(isRecordingEnabled: false, onlyIfChanged: false, reapplyRoute: false, trigger: trigger)
+            // Before opening the gate: RTCAudioSession must report the session active when a held
+            // engine start replays.
             RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
-            // Tied to activation (released by didDeactivate), as in callingx.
             setWakeLock(true, trigger: trigger)
-            // After the configuration above, so that write cannot clear the restored route.
-            if setSystemSessionInterrupted(false) {
-                log("\(trigger): recovered after an interruption, restoring the route")
-                currentDelegate()?.reapplyAudioRoute()
+            if recovering {
+                // After the configuration above, so that write cannot clear the restored route.
+                reapplyOutputRoute(trigger: trigger)
             }
         }
         setEngineAvailability(.default, source: trigger)
@@ -319,7 +294,7 @@ public final class StreamAudioSession {
         _ audioSession: AVAudioSession,
         callEnded: Bool
     ) {
-        let trigger = "sessionDidDeactivate(\(describe(owner)), callEnded=\(callEnded))"
+        let trigger = "sessionDidDeactivate(\(owner.logName), callEnded=\(callEnded))"
         switch owner {
         case .sdk:
             log("\(trigger): ignored, only reported by the system path")
@@ -327,14 +302,10 @@ public final class StreamAudioSession {
 
         case .system:
             let next: Activation = callEnded ? .none : .system(active: false)
-            let (previous, owns) = transition(to: next, ifOwnedBy: .system)
-            guard owns else {
-                log("\(trigger): ignored, session owned by \(describe(previous))")
-                return
+            guard transition(to: next, ifOwnedBy: .system, trigger: trigger).moved else { return }
+            if !callEnded {
+                setSystemSessionInterrupted(true)
             }
-            logTransition(from: previous, to: next, trigger: trigger)
-            // The call goes on without its session: the next didActivate restores the route.
-            setSystemSessionInterrupted(!callEnded)
             // Do not let the engine auto-start until the next didActivate. Safe after the state
             // change: the willEnable hook does nothing while the system session is inactive.
             setEngineAvailability(.none, source: trigger)
@@ -343,45 +314,35 @@ public final class StreamAudioSession {
         setWakeLock(false, trigger: trigger)
     }
 
-    /// `owner`'s call is gone: releases its claim, if it still holds one. The next ADM is born
-    /// gated; the gate is only stored (no ADM call) unless an active system session is released.
+    /// `owner`'s call is gone: releases its claim (with its inputs and output pick), if it still
+    /// holds one. The next ADM is born gated; the gate is only stored (no ADM call) unless an active
+    /// system session is released.
     /// - `.sdk`: `stop()`, after the engine reset (which re-armed the live ADM) and the
     ///   deactivation. Ignored when a system call took the session over (it keeps its gate and
-    ///   wake lock). When the session was already released, the wake lock is still released.
+    ///   wake lock).
     /// - `.system`: provider reset (every system call is gone). Whether CallKit's `didDeactivate`
     ///   comes before, after or not at all is undocumented, so an active system session is released
     ///   here as `didDeactivate` would (a later one is then ignored): everything is released once.
     public func callDidEnd(_ owner: StreamAudioSessionOwner) {
-        let trigger = "callDidEnd(\(describe(owner)))"
+        let trigger = "callDidEnd(\(owner.logName))"
         switch owner {
         case .sdk:
-            let (previous, owns) = transition(to: .none, ifOwnedBy: .sdk)
+            let (previous, owns) = transition(to: .none, ifOwnedBy: .sdk, trigger: trigger)
             if owns {
-                logTransition(from: previous, to: .none, trigger: trigger)
                 // Stored only: reset() already re-armed the live ADM. The next call's ADM is born
                 // gated.
                 gateQueue.sync { desiredAvailability = .none }
-            } else if previous == .none {
-                // Still releases the wake lock below: a takeover by a system call that never
-                // activated, released by a provider reset, leaves the regular call's wake lock on
-                // (the system path only releases the lock it took on didActivate).
-                log("\(trigger): nothing to release, no call owns the session")
-            } else {
-                log("\(trigger): ignored, session owned by \(describe(previous))")
+            } else if previous != .none {
                 return
             }
+            // Also with no owner left: a takeover by a system call that never activated, released by
+            // a provider reset, leaves the regular call's wake lock on (the system path only
+            // releases the lock it took on didActivate).
             setWakeLock(false, trigger: trigger)
 
         case .system:
-            let (previous, owns) = transition(to: .none, ifOwnedBy: .system)
-            guard owns else {
-                log(previous == .none
-                    ? "\(trigger): nothing to release, no call owns the session"
-                    : "\(trigger): ignored, session owned by \(describe(previous))")
-                return
-            }
-            logTransition(from: previous, to: .none, trigger: trigger)
-            setSystemSessionInterrupted(false)
+            let (previous, owns) = transition(to: .none, ifOwnedBy: .system, trigger: trigger)
+            guard owns else { return }
             if previous == .system(active: true) {
                 // No didDeactivate yet: release what it would have (its own call is now ignored).
                 setEngineAvailability(.none, source: trigger)
@@ -395,18 +356,79 @@ public final class StreamAudioSession {
         }
     }
 
+    // MARK: - Output route (device picker)
+
+    /// Routes the owning call's output to `route` and keeps it as the call's pick, re-applied on
+    /// engine enables and after a system call's interruption. Reconfigures first, so the category
+    /// matches the pick (an earpiece pick drops `.defaultToSpeaker`). Ignored while no call owns the session and in the
+    /// listener role. The pick is committed only once the route is applied, so a failure leaves the
+    /// previous route and pick intact.
+    /// - Returns: whether the route was applied.
+    @discardableResult
+    func selectOutputRoute(_ route: AudioOutputRoute) -> Bool {
+        do {
+            return try AudioSessionConfigLock.run { session in
+                stateLock.lock()
+                let owner = activation.owner
+                let inputs = self.inputs
+                stateLock.unlock()
+                guard let owner, let inputs else {
+                    log("selectOutputRoute: ignored, no call owns the session")
+                    return false
+                }
+                guard inputs.role == .communicator else {
+                    log("selectOutputRoute: ignored, only supported in communicator role")
+                    return false
+                }
+                try StreamAudioSessionConfiguration.apply(inputs, route: route, to: session)
+                try StreamAudioSessionConfiguration.applyOutputRoute(route, to: session)
+                stateLock.lock()
+                if activation.owner == owner {
+                    outputRoute = route
+                }
+                stateLock.unlock()
+                log("selectOutputRoute: routed to \(route.logName)")
+                return true
+            }
+        } catch {
+            log("selectOutputRoute error: \(String(describing: error))")
+            return false
+        }
+    }
+
+    /// Drops the output pick and returns to the category-driven default route.
+    /// - Parameter owner: skip when another owner's call holds the session (a regular call's
+    ///   `stop()` must not reset a system call's route); `nil` clears for whichever call.
+    func clearOutputRoute(for owner: StreamAudioSessionOwner?) {
+        AudioSessionConfigLock.run { session in
+            stateLock.lock()
+            let current = activation.owner
+            let skip = owner != nil && current != nil && current != owner
+            if !skip {
+                outputRoute = nil
+            }
+            stateLock.unlock()
+            guard !skip else { return }
+            do {
+                try StreamAudioSessionConfiguration.clearOutputRoute(on: session)
+            } catch {
+                log("clearOutputRoute error: \(String(describing: error))")
+            }
+        }
+    }
+
     // MARK: - Engine gate
 
     /// Stores the desired gate and applies it to the live call ADM, if any.
     private func setEngineAvailability(_ availability: RTCAudioEngineAvailability, source: String) {
         gateQueue.sync {
             desiredAvailability = availability
-            guard let adm = currentAudioDeviceModule() else {
-                log("\(source): stored engine availability \(describe(availability)) (no live call ADM)")
+            guard let adm = currentDelegate()?.currentAudioDeviceModule() else {
+                log("\(source): stored engine availability \(availability.logName) (no live call ADM)")
                 return
             }
             let result = adm.setEngineAvailability(availability)
-            log("\(source): engine availability \(describe(availability)) (result=\(result))")
+            log("\(source): engine availability \(availability.logName) (result=\(result))")
         }
     }
 
@@ -426,39 +448,57 @@ public final class StreamAudioSession {
         gateQueue.sync {
             let availability = desiredAvailability
             let result = adm.setEngineAvailability(availability)
-            log("didCreateModule: replayed engine availability \(describe(availability)) (result=\(result))")
+            log("didCreateModule: replayed engine availability \(availability.logName) (result=\(result))")
         }
     }
 
-    /// `willEnable` hook (WebRTC worker thread, enable edge only): makes the session configuration
-    /// match the engine being enabled, for whichever path owns an active session.
+    /// `willEnable` hook (WebRTC worker thread, enable edge only: the replay when the gate opens,
+    /// voice-processing retries, speaker-only fallback): makes the session configuration match the
+    /// engine being enabled (e.g. `.playAndRecord` once recording is on) and re-applies the output
+    /// pick, for whichever call holds an active session. Not run for rebuilds without an enable
+    /// edge (device change, stop recording with playout on, interruption-end restart).
+    /// Returns non-zero (configuration errors only) to fail the enable, so WebRTC rolls it back
+    /// instead of starting a broken engine. A routing failure never fails the enable: WebRTC does
+    /// not retry, so it would kill every voice-processing/speaker fallback.
     private func handleEngineWillEnable(isPlayoutEnabled: Bool, isRecordingEnabled: Bool) -> Int {
-        // One snapshot; the delegate is called after the lock is released (it reads core state).
         stateLock.lock()
         let activation = self.activation
         let delegate = self.delegate
         stateLock.unlock()
 
+        let owner: StreamAudioSessionOwner
         switch activation {
-        case .sdk(active: true):
-            // The regular call's own inputs and explicit output pick live in the delegate.
-            guard delegate?.handleEngineWillEnable(isRecordingEnabled: isRecordingEnabled, skipIfUnchanged: true) ?? true else {
-                // WebRTC rolls the enable back instead of starting a broken engine.
-                return -4100
-            }
-            return 0
-        case .system(active: true):
-            guard applySystemCallConfiguration(isRecordingEnabled: isRecordingEnabled, skipIfUnchanged: true) else {
-                // WebRTC rolls the enable back instead of starting a broken engine.
-                return -4100
-            }
-            // Set before libwebrtc's voice-processing mute toggle (between willEnable and
-            // willStart), so callingx ignores that startup mute instead of reporting it.
-            notifyEngineEvent(.willEnable)
-            return 0
+        case .sdk(active: true): owner = .sdk
+        case .system(active: true): owner = .system
         case .sdk(active: false), .system(active: false), .none:
             // No active session to configure (and the gate is closed anyway).
             return 0
+        }
+
+        do {
+            let routingError = try applyConfiguration(
+                isRecordingEnabled: isRecordingEnabled,
+                onlyIfChanged: true,
+                reapplyRoute: true,
+                trigger: "willEnable"
+            )
+            switch owner {
+            case .sdk:
+                let extra: [String: Any] = routingError.map {
+                    ["routingError": String(String(describing: $0).prefix(200))]
+                } ?? [:]
+                delegate?.audioSessionDidReport("engineEnableApplied", error: nil, extra: extra)
+            case .system:
+                // Set before libwebrtc's voice-processing mute toggle (between willEnable and
+                // willStart), so callingx ignores that startup mute instead of reporting it.
+                notifyEngineEvent(.willEnable)
+            }
+            return 0
+        } catch {
+            if owner == .sdk {
+                delegate?.audioSessionDidReport("engineEnableError", error: error, extra: [:])
+            }
+            return -4100
         }
     }
 
@@ -469,32 +509,146 @@ public final class StreamAudioSession {
         handler?(event)
     }
 
-    // MARK: - Configuration (system path)
+    // MARK: - Interruptions
 
-    /// Applies the system call configuration (start/answer action, `didActivate`, engine enable)
-    /// with the rules in `StreamAudioSessionConfiguration`. For a regular call the delegate's
-    /// `handleEngineWillEnable` does the equivalent on engine enable.
+    /// The single interruption observer for both paths. Restores a system call's output pick (iOS
+    /// drops the route override with the session), then hands the interruption to the delegate,
+    /// which reports it to JS and repairs a regular call's activation.
+    ///
+    /// Engine recovery is WebRTC's: its AudioEngineDevice stops the engine on interruption-begin
+    /// and restarts it in place on interruption-end.
+    private func handleInterruption(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else {
+            return
+        }
+        let phase: StreamAudioSessionInterruptionPhase
+        switch type {
+        case .began: phase = .began
+        case .ended: phase = .ended
+        @unknown default: return
+        }
+        guard let owner = currentOwner else {
+            log("interruption \(phase) ignored: no call owns the session")
+            return
+        }
+        var shouldResume = false
+        if phase == .ended, let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt {
+            shouldResume = AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume)
+        }
+
+        if owner == .system {
+            switch phase {
+            case .began:
+                // didDeactivate is not guaranteed for every interruption: still restore the route
+                // on the next didActivate.
+                setSystemSessionInterrupted(true)
+            case .ended:
+                // For interruptions the system does not route through didDeactivate/didActivate
+                // (e.g. an alarm). When it does, didActivate re-applies again, after its
+                // configuration.
+                routeQueue.async { [weak self] in
+                    self?.reapplyOutputRoute(trigger: "interruptionEnded")
+                }
+            }
+        }
+        currentDelegate()?.audioSessionInterruption(
+            phase,
+            owner: owner,
+            reason: Self.interruptionReason(info),
+            shouldResume: shouldResume
+        )
+    }
+
+    /// Re-applies a system call's output pick, category untouched, no activation. A no-op unless a
+    /// system call in the communicator role owns the session and has a pick.
+    private func reapplyOutputRoute(trigger: String) {
+        AudioSessionConfigLock.run { session in
+            stateLock.lock()
+            let owner = activation.owner
+            let role = inputs?.role
+            let route = outputRoute
+            stateLock.unlock()
+            guard owner == .system, role == .communicator, let route else { return }
+            do {
+                try StreamAudioSessionConfiguration.applyOutputRoute(route, to: session)
+                log("\(trigger): re-applied output route \(route.logName)")
+            } catch {
+                log("\(trigger): re-apply output route error: \(String(describing: error))")
+            }
+        }
+    }
+
+    /// Best-effort name for the iOS 14.5+ `AVAudioSessionInterruptionReasonKey`.
+    /// Names the iOS 17 cases we care about and falls back to the raw value otherwise.
+    private static func interruptionReason(_ info: [AnyHashable: Any]) -> String? {
+        guard let reasonRaw = info[AVAudioSessionInterruptionReasonKey] as? UInt,
+              let reason = AVAudioSession.InterruptionReason(rawValue: reasonRaw) else {
+            return nil
+        }
+        if #available(iOS 17.0, *) {
+            switch reason {
+            case .builtInMicMuted:
+                return "builtInMicMuted"
+            case .routeDisconnected:
+                return "routeDisconnected"
+            default:
+                break
+            }
+        }
+        if reason == .default {
+            return "default"
+        }
+        return "raw(\(reason.rawValue))"
+    }
+
+    // MARK: - Configuration
+
+    /// Applies the owning call's inputs and, with `reapplyRoute`, re-applies its output pick, under
+    /// `AudioSessionConfigLock`. A no-op while no call owns the session.
     /// - Parameters:
     ///   - isRecordingEnabled: whether the engine being enabled records (`false` outside the hook).
-    ///   - skipIfUnchanged: skip `setConfiguration` when category/mode/options already match.
-    /// - Returns: `false` if `setConfiguration` threw.
-    private func applySystemCallConfiguration(isRecordingEnabled: Bool, skipIfUnchanged: Bool) -> Bool {
-        // Read before taking AudioSessionConfigLock (stateLock is never held while calling out).
-        let inputs = StreamAudioSessionConfiguration.systemCallInputs(defaultDevice: currentDefaultDevice())
+    ///   - onlyIfChanged: skip `setConfiguration` when category/mode/options already match.
+    /// - Returns: the routing error, if re-applying the pick failed (never thrown).
+    /// - Throws: the `setConfiguration` error.
+    @discardableResult
+    private func applyConfiguration(
+        isRecordingEnabled: Bool,
+        onlyIfChanged: Bool,
+        reapplyRoute: Bool,
+        trigger: String
+    ) throws -> Error? {
         do {
-            let (rtcConfig, changed) = try AudioSessionConfigLock.run { session in
-                try StreamAudioSessionConfiguration.apply(
+            return try AudioSessionConfigLock.run { session -> Error? in
+                stateLock.lock()
+                let inputs = self.inputs
+                let route = outputRoute
+                stateLock.unlock()
+                guard let inputs else { return nil }
+
+                let (rtcConfig, changed) = try StreamAudioSessionConfiguration.apply(
                     inputs,
+                    route: route,
                     to: session,
                     isRecordingEnabled: isRecordingEnabled,
-                    onlyIfChanged: skipIfUnchanged
+                    onlyIfChanged: onlyIfChanged
                 )
+                var routingError: Error?
+                if reapplyRoute, let route {
+                    do {
+                        try StreamAudioSessionConfiguration.applyOutputRoute(route, to: session)
+                    } catch {
+                        routingError = error
+                        log("\(trigger): routing error: \(String(describing: error))")
+                    }
+                }
+                log("\(trigger): configured category=\(rtcConfig.category) mode=\(rtcConfig.mode) options=\(rtcConfig.categoryOptions.rawValue) changed=\(changed) recording=\(isRecordingEnabled) route=\(route?.logName ?? "default")")
+                return routingError
             }
-            log("applySystemCallConfiguration: category=\(rtcConfig.category) mode=\(rtcConfig.mode) options=\(rtcConfig.categoryOptions.rawValue) changed=\(changed) recording=\(isRecordingEnabled) defaultDevice=\(inputs.defaultDevice)")
-            return true
         } catch {
-            log("applySystemCallConfiguration error: \(String(describing: error))")
-            return false
+            log("\(trigger): configuration error: \(String(describing: error))")
+            throw error
         }
     }
 
@@ -512,10 +666,9 @@ public final class StreamAudioSession {
         return delegate
     }
 
-    /// Sets `systemSessionInterrupted` and returns its previous value. Also set from
-    /// `StreamInCallManagerImpl` on interruption-began, in case the system never reports `didDeactivate`.
+    /// Sets `systemSessionInterrupted` and returns its previous value.
     @discardableResult
-    func setSystemSessionInterrupted(_ interrupted: Bool) -> Bool {
+    private func setSystemSessionInterrupted(_ interrupted: Bool) -> Bool {
         stateLock.lock()
         defer { stateLock.unlock() }
         let previous = systemSessionInterrupted
@@ -525,75 +678,96 @@ public final class StreamAudioSession {
 
     /// Moves `activation` to `next` under `stateLock` when `condition` holds for the current state
     /// (always by default). `condition` runs under the lock: compare values only.
+    /// - A new claim (`inputs` given) stores the call's inputs and starts it with no output pick and
+    ///   no pending recovery.
+    /// - Moving to `.none` drops the released call's inputs, pick and pending recovery.
+    /// - Logs one `activation:` line per decision, after `stateLock` is released.
     /// - Returns: the state before the call and whether it moved.
     @discardableResult
     private func transition(
         to next: Activation,
+        trigger: String,
+        inputs newInputs: StreamAudioSessionInputs? = nil,
         when condition: (Activation) -> Bool = { _ in true }
     ) -> (previous: Activation, moved: Bool) {
         stateLock.lock()
-        defer { stateLock.unlock() }
         let previous = activation
-        guard condition(previous) else { return (previous, false) }
-        activation = next
-        return (previous, true)
+        let moved = condition(previous)
+        if moved {
+            activation = next
+            if let newInputs {
+                inputs = newInputs
+                outputRoute = nil
+                systemSessionInterrupted = false
+            } else if next == .none {
+                inputs = nil
+                outputRoute = nil
+                systemSessionInterrupted = false
+            }
+        }
+        stateLock.unlock()
+
+        let current = moved ? next : previous
+        let change = previous == current
+            ? "\(current.logName) (unchanged)"
+            : "\(previous.logName) -> \(current.logName)"
+        log("activation: \(change) [\(trigger)]")
+        return (previous, moved)
     }
 
     /// Moves `activation` to `next` only while `owner`'s call holds the session.
+    @discardableResult
     private func transition(
         to next: Activation,
-        ifOwnedBy owner: StreamAudioSessionOwner
+        ifOwnedBy owner: StreamAudioSessionOwner,
+        trigger: String
     ) -> (previous: Activation, moved: Bool) {
-        transition(to: next) { $0.owner == owner }
+        transition(to: next, trigger: trigger) { $0.owner == owner }
     }
 
-    /// The default endpoint for both paths; also read by `StreamInCallManagerImpl` for the regular
-    /// call's inputs.
-    func currentDefaultDevice() -> DefaultAudioDevice {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return defaultDevice
-    }
+    private static let logger = Logger(subsystem: "io.getstream.video", category: "AudioSession")
 
-    /// The live call factory's ADM through the delegate, or nil when no call is active (or before
-    /// `initialize()`). The delegate is called after `stateLock` is released.
-    private func currentAudioDeviceModule() -> AudioDeviceModule? {
-        stateLock.lock()
-        let delegate = self.delegate
-        stateLock.unlock()
-        return delegate?.currentAudioDeviceModule()
+    private func log(_ message: String) {
+        Self.logger.notice("StreamAudioSession: \(message, privacy: .public)")
     }
+}
 
-    /// One line per ownership decision, so a test run reads as a sequence of `activation:` lines.
-    /// Logged after `stateLock` is released.
-    private func logTransition(from previous: Activation, to next: Activation, trigger: String) {
-        let change = previous == next ? "\(describe(next)) (unchanged)" : "\(describe(previous)) -> \(describe(next))"
-        log("activation: \(change) [\(trigger)]")
-    }
+// MARK: - Log names
 
-    private func describe(_ activation: Activation) -> String {
-        switch activation {
+fileprivate extension StreamAudioSession.Activation {
+    var logName: String {
+        switch self {
         case .none: return "none"
         case .sdk(let active): return active ? "sdk(active)" : "sdk(inactive)"
         case .system(let active): return active ? "system(active)" : "system(inactive)"
         }
     }
+}
 
-    private func describe(_ owner: StreamAudioSessionOwner) -> String {
-        switch owner {
+fileprivate extension StreamAudioSessionOwner {
+    var logName: String {
+        switch self {
         case .sdk: return "sdk"
         case .system: return "system"
         }
     }
+}
 
-    private func describe(_ availability: RTCAudioEngineAvailability) -> String {
-        "in=\(availability.isInputAvailable) out=\(availability.isOutputAvailable)"
+fileprivate extension RTCAudioEngineAvailability {
+    var logName: String {
+        "in=\(isInputAvailable) out=\(isOutputAvailable)"
     }
+}
 
-    /// Unified log, public message (NSLog payloads are redacted on device).
-    private static let logger = Logger(subsystem: "io.getstream.video", category: "AudioSession")
-
-    private func log(_ message: String) {
-        Self.logger.notice("StreamAudioSession: \(message, privacy: .public)")
+fileprivate extension AudioOutputRoute {
+    /// The port type, never the port uid (a Bluetooth uid carries the device's hardware address).
+    var logName: String {
+        switch self {
+        case .speaker:
+            return "speaker"
+        case .input(let uid):
+            let port = AVAudioSession.sharedInstance().availableInputs?.first { $0.uid == uid }
+            return port.map { $0.portType == .builtInMic ? "earpiece" : $0.portType.rawValue } ?? "unavailable input"
+        }
     }
 }

@@ -2,64 +2,75 @@ import Foundation
 import AVFoundation
 import stream_react_native_webrtc
 
-enum CallAudioRole {
+public enum CallAudioRole {
     case listener
     case communicator
 }
 
-enum DefaultAudioDevice {
+public enum DefaultAudioDevice {
     case speaker
     case earpiece
+
+    public init(endpointType: String) {
+        self = endpointType.lowercased() == "earpiece" ? .earpiece : .speaker
+    }
 }
 
-/// Configuration inputs for `StreamAudioSessionConfiguration.apply`
-struct StreamAudioSessionInputs {
-    var role: CallAudioRole
-    var defaultDevice: DefaultAudioDevice
-    /// The user picked the built-in earpiece: `.defaultToSpeaker` is dropped, otherwise
-    /// `overrideOutputAudioPort(.none)` resolves back to the speaker.
-    var prefersEarpiece: Bool
-    /// Also allow Bluetooth A2DP outputs (system calls, as callingx did; `false` for regular calls).
-    var allowsBluetoothA2DP: Bool
-}
+public struct StreamAudioSessionInputs {
+    public var role: CallAudioRole
+    public var defaultDevice: DefaultAudioDevice
+    /// Also allow Bluetooth A2DP outputs (system calls; `false` for regular calls).
+    public var allowsBluetoothA2DP: Bool
 
-/// The audio session configuration rules shared by both call paths, and the system call's inputs.
-/// Stateless: callers pass every input (the default device is read from `StreamAudioSession` by the
-/// caller), so it can run on any thread, including the WebRTC worker thread inside an engine hook.
-enum StreamAudioSessionConfiguration {
-
-    /// The system call's inputs: communicator, the shared default device, A2DP allowed (kept from
-    /// callingx), no explicit pick.
-    static func systemCallInputs(defaultDevice: DefaultAudioDevice) -> StreamAudioSessionInputs {
-        StreamAudioSessionInputs(
-            role: .communicator,
-            defaultDevice: defaultDevice,
-            prefersEarpiece: false,
-            allowsBluetoothA2DP: true
-        )
+    public init(role: CallAudioRole, defaultDevice: DefaultAudioDevice, allowsBluetoothA2DP: Bool) {
+        self.role = role
+        self.defaultDevice = defaultDevice
+        self.allowsBluetoothA2DP = allowsBluetoothA2DP
     }
 
-    /// Builds the configuration from `inputs`, sets it as WebRTC's default (keeps WebRTC's internal
-    /// state consistent during interruptions/route changes) and applies it to the session. The one
-    /// configuration entry point for both paths: the system path (start/answer action,
-    /// `didActivate`, engine enable, through `StreamAudioSession`) and `StreamInCallManagerImpl`
-    /// (`start()`, its willEnable hook body, the device picker).
-    ///
-    /// The caller holds `AudioSessionConfigLock` (not taken here: it is not reentrant, and callers
-    /// pair the configuration with an activation or a route change under the same lock).
+    /// A system (CallKit / LiveCommunicationKit) call: communicator, A2DP allowed.
+    public static func systemCall(defaultDevice: DefaultAudioDevice) -> StreamAudioSessionInputs {
+        StreamAudioSessionInputs(role: .communicator, defaultDevice: defaultDevice, allowsBluetoothA2DP: true)
+    }
+}
+
+/// An explicit output route chosen via the device picker.
+///
+/// No pick means the call uses the category-driven default (`.defaultToSpeaker` when the default
+/// device is the speaker), which keeps the default route headphone-aware. Once the user picks a
+/// device the route is driven explicitly instead.
+enum AudioOutputRoute: Equatable {
+    case speaker
+    /// Built-in earpiece (the built-in mic uid), wired headset, or Bluetooth — all reached via
+    /// `overrideOutputAudioPort(.none)` + `setPreferredInput(port)`.
+    case input(uid: String)
+}
+
+/// The audio session configuration rules shared by both call paths, and the output routing.
+/// Stateless: callers pass every input, so it can run on any thread, including the WebRTC worker
+/// thread inside an engine hook. Callers hold `AudioSessionConfigLock` (not taken here: it is not
+/// reentrant, and callers pair the configuration with a route change under the same lock).
+enum StreamAudioSessionConfiguration {
+
+    /// Builds the configuration from `inputs` and `route`, sets it as WebRTC's default (keeps
+    /// WebRTC's internal state consistent during interruptions/route changes) and applies it.
     /// - Parameters:
+    ///   - route: the call's output pick; an earpiece pick drops `.defaultToSpeaker`, otherwise
+    ///     `overrideOutputAudioPort(.none)` resolves back to the speaker.
     ///   - isRecordingEnabled: whether the engine being enabled records (`false` outside the hook).
     ///   - onlyIfChanged: skip `setConfiguration` when category/mode/options already match.
     /// - Returns: the configuration and whether category/mode/options differed from the session's.
     @discardableResult
     static func apply(
         _ inputs: StreamAudioSessionInputs,
+        route: AudioOutputRoute?,
         to session: RTCAudioSession,
         isRecordingEnabled: Bool = false,
         onlyIfChanged: Bool = false
     ) throws -> (config: RTCAudioSessionConfiguration, changed: Bool) {
         let rtcConfig = make(
             inputs,
+            prefersEarpiece: prefersEarpiece(route),
             isRecordingEnabled: isRecordingEnabled,
             currentCategory: session.category
         )
@@ -72,11 +83,43 @@ enum StreamAudioSessionConfiguration {
         return (rtcConfig, changed)
     }
 
+    /// Drives the output route. Throws if a session command fails, so callers can commit the pick
+    /// only once the route is applied. A pick whose input is gone is skipped (no error).
+    static func applyOutputRoute(_ route: AudioOutputRoute, to session: RTCAudioSession) throws {
+        let availableInputs = AVAudioSession.sharedInstance().availableInputs
+        switch route {
+        case .speaker:
+            if let builtInMic = availableInputs?.first(where: { $0.portType == .builtInMic }) {
+                try session.setPreferredInput(builtInMic)
+            }
+            try session.overrideOutputAudioPort(.speaker)
+        case .input(let uid):
+            try session.overrideOutputAudioPort(.none)
+            if let port = availableInputs?.first(where: { $0.uid == uid }) {
+                try session.setPreferredInput(port)
+            }
+        }
+    }
+
+    /// Back to the category-driven default route.
+    static func clearOutputRoute(on session: RTCAudioSession) throws {
+        try session.overrideOutputAudioPort(.none)
+        try AVAudioSession.sharedInstance().setPreferredInput(nil)
+    }
+
+    /// Whether `route` is the built-in earpiece (the built-in mic uid, in the picker's id scheme).
+    private static func prefersEarpiece(_ route: AudioOutputRoute?) -> Bool {
+        guard case .input(let uid) = route else { return false }
+        return AVAudioSession.sharedInstance().availableInputs?
+            .contains { $0.uid == uid && $0.portType == .builtInMic } ?? false
+    }
+
     /// The configuration rules shared by both paths; sets the result as WebRTC's default.
     /// - Parameter currentCategory: the live `RTCAudioSession.category`, so an output-only enable
     ///   never downgrades a `.playAndRecord` session.
     private static func make(
         _ inputs: StreamAudioSessionInputs,
+        prefersEarpiece: Bool,
         isRecordingEnabled: Bool,
         currentCategory: String
     ) -> RTCAudioSessionConfiguration {
@@ -125,7 +168,7 @@ enum StreamAudioSessionConfiguration {
             if inputs.allowsBluetoothA2DP {
                 categoryOptions.insert(.allowBluetoothA2DP)
             }
-            if inputs.defaultDevice == .speaker && !inputs.prefersEarpiece {
+            if inputs.defaultDevice == .speaker && !prefersEarpiece {
                 categoryOptions.insert(.defaultToSpeaker)
             }
 

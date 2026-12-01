@@ -681,9 +681,8 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
             return
         }
 
-        // Claim the session for this call, gate the audio engine off until the system activates
-        // the AVAudioSession (conversationManager(_:didActivate:)), and apply the call configuration before fulfilling.
-        StreamAudioSession.shared.callWillStart(.system)
+        // Before fulfilling: the session is claimed and configured, the engine gated until didActivate.
+        StreamAudioSession.shared.callWillStart(.system, inputs: CallingxImpl.systemCallAudioInputs())
 
         let phoneNumber = pendingActionsQueue.sync {
             outgoingCallPhoneNumbers.removeValue(forKey: action.conversationUUID)
@@ -803,9 +802,8 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
         }
 
         CallingxLog.core.debugPublic("[ConversationManagerDelegate][performJoinConversationAction] isSelfAnswered: \(call.isSelfAnswered)")
-        // Claim the session for this call, gate the audio engine off until the system activates
-        // the AVAudioSession (conversationManager(_:didActivate:)), and apply the call configuration before fulfilling.
-        StreamAudioSession.shared.callWillStart(.system)
+        // Before fulfilling: the session is claimed and configured, the engine gated until didActivate.
+        StreamAudioSession.shared.callWillStart(.system, inputs: CallingxImpl.systemCallAudioInputs())
 
         let source = call.isSelfAnswered ? "app" : "sys"
         sendEvent(CallingxEvents.performAnswerCallAction, body: [
@@ -886,9 +884,6 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
 
     func conversationManager(_ manager: ConversationManager, didActivate audioSession: AVAudioSession) {
         CallingxLog.core.debugPublic("[ConversationManagerDelegate][didActivateAudioSession] category=\(audioSession.category) mode=\(audioSession.mode)")
-        // Re-claims the session (a no-op after a PSTN/Siri interruption, where ownership was kept),
-        // re-applies the call configuration (the system may activate with its own category/mode),
-        // informs WebRTC, then opens the engine gate. Also keeps the device awake.
         StreamAudioSession.shared.sessionDidActivate(.system, audioSession)
 
         sendEvent(CallingxEvents.didActivateAudioSession, body: nil)
@@ -905,8 +900,6 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
         // Do NOT "fix" this to handle multi-call semantics — the product does not support
         // concurrent system calls. See plan: critically-review-the-implementation-zesty-spindle.
         let callEnded = uuidStorage.map { $0.count() == 0 } ?? false
-        // Closes the engine gate until the next didActivate, informs WebRTC and releases the wake
-        // lock (every deactivation, interruptions included); releases the session when the call ended.
         StreamAudioSession.shared.sessionDidDeactivate(.system, audioSession, callEnded: callEnded)
         if callEnded {
             applyPendingConversationManagerConfiguration()
