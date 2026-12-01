@@ -60,17 +60,23 @@ class LegacyCallRepository(context: Context) : CallRepository(context) {
     }
 
     /**
-     * Starts asynchronous repository shutdown in [scope], independently of the service or React runtime.
+     * Starts final repository shutdown without immediately cancelling call-action consumers.
      *
-     * Stops accepting registrations, requests disconnection of existing calls, then closes their
-     * action channels so queued actions can drain. Keeps the listener attached while call removals
-     * are observed. Existing jobs get a five-second grace period before cancellation is requested;
-     * the listener and remaining calls are cleared once the repository job completes.
+     * Release can run while `CallService` is still alive. Clearing the call map first would discard
+     * call tracking before disconnect requests are handled, and cancelling [scope] immediately could
+     * abort those requests. Cancelling observation or detaching the listener early would suppress
+     * the final call-removal callbacks that let the service stop when idle.
      *
-     * Returns without waiting for shutdown. The repository cannot be reused after release.
-     * Repeated requests are ignored, including their [onReleased] callbacks.
+     * New registrations are rejected, disconnects are requested, then action channels are closed
+     * so queued actions can drain. Existing jobs get a five-second grace period before cancellation
+     * is requested. The listener and remaining calls are cleared when the repository job completes.
      *
-     * @param onReleased Invoked after repository work completes and final state is cleared.
+     * [onReleased] was added because this method returns before shutdown completes. It lets
+     * `CallingxClient` defer notification and shared-state cleanup, plus service detachment, until
+     * repository work has finished. The repository cannot be reused after release; repeated
+     * requests are ignored, including their callbacks.
+     *
+     * @param onReleased Invoked after the repository job completes and final state is cleared.
      *   The callback is not guaranteed to run on the main thread.
      */
     override fun release(onReleased: () -> Unit) {

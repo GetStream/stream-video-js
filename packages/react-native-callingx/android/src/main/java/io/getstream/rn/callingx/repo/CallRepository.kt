@@ -59,6 +59,13 @@ abstract class CallRepository(protected val context: Context) {
   protected val registrationMutex: Mutex = Mutex()
 
   abstract fun setListener(listener: Listener?)
+
+  /**
+   * Begins final repository shutdown without waiting for existing call jobs to finish.
+   *
+   * [onReleased] lets the client defer its notification and shared-state cleanup until repository
+   * work has completed and the repository's remaining state and listener have been cleared.
+   */
   abstract fun release(onReleased: () -> Unit = {})
 
   protected val isReleased = MutableStateFlow(false)
