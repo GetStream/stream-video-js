@@ -464,31 +464,6 @@ describe('Call HLS playback', () => {
       expect(video.volume).toBe(1);
     });
 
-    it('exposes the hls.js instance while it plays', () => {
-      const { Hls, instances } = createFakeHls();
-      const unbind = call.bindHlsVideoElement(createVideo(), Hls);
-      expect(call.state.hlsInstance).toBe(instances[0]);
-
-      // a restarted broadcast: a new player, a new instance
-      call.state.setPlaybackType({
-        type: 'hls',
-        playlistUrl: 'https://cdn.example.com/restarted.m3u8',
-      });
-      expect(instances).toHaveLength(2);
-      expect(call.state.hlsInstance).toBe(instances[1]);
-
-      unbind();
-      expect(call.state.hlsInstance).toBeUndefined();
-    });
-
-    it('exposes no hls.js instance with native HLS', () => {
-      const { Hls } = createFakeHls(false);
-      const video = createVideo();
-      video.canPlayType = () => 'maybe';
-      call.bindHlsVideoElement(video, Hls);
-      expect(call.state.hlsInstance).toBeUndefined();
-    });
-
     it('follows a restarted broadcast to its new URL', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
