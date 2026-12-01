@@ -25,6 +25,9 @@ interface HlsJsInstance {
  * The hls.js `Hls` class, as `import Hls from 'hls.js'` gives it. The client
  * never imports hls.js itself, so it works in React Native too.
  *
+ * Only hls.js 1.x works (tested with 1.6): the player relies on its config
+ * options, events and error details, not only on the members listed here.
+ *
  * @beta
  */
 export interface HlsJsConstructor {
@@ -54,13 +57,3 @@ export interface HlsJsConstructor {
  */
 export type HlsPlaybackState =
   'loading' | 'playing' | 'buffering' | 'seeking' | 'paused' | 'ended';
-
-/**
- * A registered HLS player, returned by `call.registerHlsPlayer()`.
- *
- * @beta
- */
-export type HlsPlayback = {
-  /** Stops playback and ends the stats session. */
-  unregister: () => void;
-};

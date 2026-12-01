@@ -28,7 +28,7 @@ const reporterOptions = (tracer: HlsStatsTracer, options: object) => ({
 const asPlayer = (tracer: HlsStatsTracer, reporter: HlsStatsReporter) => ({
   play: (state: HlsPlaybackState) => tracer.onState(state),
   fail: (code: string) => {
-    tracer.traceError(code);
+    tracer.fail(code);
     tracer.stop();
     // as the manager does: the player doesn't recover
     return reporter.stop();
@@ -223,9 +223,27 @@ describe('HlsStatsReporter', () => {
       error_code: 'fragLoadError 404',
       stats: { watch_duration_ms: 5_000, stall_count: 0 },
     });
+    // the failure is reported once: as the end reason, not also as an event
     expect(calls[1].body.events.map((e: any) => e.type)).toEqual([
       'first_frame',
-      'error',
+    ]);
+  });
+
+  it('reports the retried cause as an event and the failure as the end reason', async () => {
+    const { calls, reporter, tracer, fail } = setup();
+    tracer.traceError('manifestLoadError 503');
+    await fail('load_timeout');
+    await reporter.stop();
+
+    expect(calls[1].body).toMatchObject({
+      end_reason: 'error',
+      error_code: 'load_timeout',
+    });
+    expect(calls[1].body.events).toEqual([
+      expect.objectContaining({
+        type: 'error',
+        data: { code: 'manifestLoadError 503' },
+      }),
     ]);
   });
 

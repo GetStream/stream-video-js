@@ -30,6 +30,7 @@ export class HlsStatsTracer {
   private mediaBytes = 0;
   private mediaSeconds = 0;
 
+  /** The code the session ends with, unless playback recovers. */
   private errorCode: string | undefined;
   private hasPlayed = false;
   private isStalled = false;
@@ -84,16 +85,28 @@ export class HlsStatsTracer {
   };
 
   /**
-   * An error: the session ends with it unless playback recovers. A repeat of
-   * the same code isn't traced again. Also after `stop()`, so the final
-   * report carries a failure.
+   * An error playback may still recover from, such as a load hls.js retries:
+   * an `error` event on the timeline. The session ends with it unless
+   * playback recovers. A repeat of the same code isn't traced again.
    */
   traceError = (code: string) => {
     if (code !== this.errorCode) this.events.trace('error', { code });
     this.errorCode = code;
   };
 
-  /** The error playback hasn't recovered from, if any. */
+  /**
+   * The failure playback ended with. Not a timeline event: the `ended`
+   * report carries it, as `end_reason: 'error'` and `error_code`. Also after
+   * `stop()`, so the final report carries it.
+   */
+  fail = (code: string) => {
+    this.errorCode = code;
+  };
+
+  /**
+   * The code the session ends with: the failure, or the error playback
+   * hasn't recovered from, if any.
+   */
   getErrorCode = () => this.errorCode;
 
   take = (): TraceSlice => this.events.take();

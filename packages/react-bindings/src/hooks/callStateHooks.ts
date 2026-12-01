@@ -294,11 +294,10 @@ export const useHlsPlaybackState = (): {
  * The SDK owns it: don't destroy it, load another source or attach it to
  * another element.
  *
- * @beta
  */
-export const useHlsInstance = <Hls = unknown>(): Hls | undefined => {
+export const useHlsInstance = <T = unknown>(): T | undefined => {
   const { hlsInstance$ } = useCallState();
-  return useObservableValue(hlsInstance$) as Hls | undefined;
+  return useObservableValue(hlsInstance$) as T | undefined;
 };
 
 /**

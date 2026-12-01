@@ -160,7 +160,7 @@ import {
   Tracer,
 } from './stats';
 import { HlsPlaybackManager } from './hls/HlsPlaybackManager';
-import type { HlsJsConstructor, HlsPlayback } from './hls';
+import type { HlsJsConstructor } from './hls';
 import type { ClientEventReporter, JoinReason, JoinSource } from './reporting';
 import { AudioBindingsWatchdog } from './helpers/AudioBindingsWatchdog';
 import { BlockedAudioTracker } from './helpers/BlockedAudioTracker';
@@ -2213,8 +2213,6 @@ export class Call {
       return joinResponse;
     }
 
-    // Only the playback this join asked for: a grant comes without SFU
-    // credentials, so an app that can't play it would join to nothing.
     // Only a playback this join asked for, and can play: a grant comes
     // without SFU credentials, so the join can't fall back to WebRTC.
     const { playback } = joinResponse;
@@ -4153,51 +4151,22 @@ export class Call {
   };
 
   /**
-   * Plays the call's HLS stream in a `<video>` element, when the backend sent
-   * this viewer to HLS at join time (`state.playbackType.type === 'hls'`), and
-   * reports the playback stats (stalls, watch time, resolution) the call's
-   * stats need for viewers that never join an SFU.
+   * Plays the call's HLS stream in a `<video>` element. Web only.
+   * Binding another element stops the previous one.
    *
-   * Pass hls.js's `Hls` class: the client doesn't depend on hls.js, so the app
-   * (or the React SDK's `<HlsVideo />`) loads it. Where hls.js isn't supported,
-   * the browser's native HLS playback is used (Safari without Media Source
-   * Extensions).
-   *
-   * A call has one HLS player: registering another stops the previous one.
-   * When the broadcast restarts under a new URL, the player follows it in the
-   * same `<video>`, with a new stats session.
-   * The player's state and error are call state (`state.hlsPlaybackState$`,
-   * `state.hlsPlaybackError$`). The call stops its player when it leaves.
-   *
-   * When the browser blocks autoplay, the stream is reported like blocked
-   * WebRTC audio: `blockedAudioTracker.autoplayBlocked$` turns true, and
-   * `call.resumeAudio()` from a user gesture, or any tap on the page, starts
-   * it.
-   *
-   * ```ts
-   * const { default: Hls } = await import('hls.js');
-   * const { unregister } = call.registerHlsPlayer(Hls, videoElement);
-   * call.state.hlsPlaybackState$.subscribe((state) => {}); // 'loading', 'playing', 'buffering'…
-   * call.state.hlsPlaybackError$.subscribe((error) => {});
-   * call.blockedAudioTracker.autoplayBlocked$.subscribe((blocked) => {
-   *   // show a "Tap to play" button that calls call.resumeAudio()
-   * });
-   * ```
-   *
-   * @beta
-   * @param Hls hls.js's `Hls` class.
    * @param videoElement the video element to play the stream in.
+   * @param Hls the `Hls` class of hls.js 1.x.
    * @returns a function that stops playback.
    * @throws when the call is not on HLS playback.
    */
-  registerHlsPlayer = (
-    Hls: HlsJsConstructor,
+  bindHlsVideoElement = (
     videoElement: HTMLVideoElement,
-  ): HlsPlayback => {
+    Hls: HlsJsConstructor,
+  ): (() => void) => {
     if (!this.hlsPlaybackManager) {
       throw new Error('The call is not on HLS playback');
     }
-    return this.hlsPlaybackManager.register(Hls, videoElement);
+    return this.hlsPlaybackManager.bind(videoElement, Hls);
   };
 
   private bindFirstVideoFrameDetector = (

@@ -325,28 +325,28 @@ describe('Call HLS playback', () => {
     });
   });
 
-  describe('registerHlsPlayer', () => {
+  describe('bindHlsVideoElement', () => {
     beforeEach(() => joinOverHls());
 
     it('throws when the call is not on HLS playback', () => {
       const { Hls } = createFakeHls();
 
-      expect(() => createCall().registerHlsPlayer(Hls, createVideo())).toThrow(
-        'The call is not on HLS playback',
-      );
+      expect(() =>
+        createCall().bindHlsVideoElement(createVideo(), Hls),
+      ).toThrow('The call is not on HLS playback');
     });
 
     it('keeps the player state in the call state', () => {
       const { Hls } = createFakeHls();
       const video = createVideo();
-      const { unregister } = call.registerHlsPlayer(Hls, video);
+      const unbind = call.bindHlsVideoElement(video, Hls);
       expect(call.state.hlsPlaybackState).toBe('loading');
 
       dispatchVideoEvent(video, 'playing');
       dispatchVideoEvent(video, 'waiting');
       expect(call.state.hlsPlaybackState).toBe('buffering');
 
-      unregister();
+      unbind();
       dispatchVideoEvent(video, 'playing');
       expect(call.state.hlsPlaybackState).toBeUndefined();
     });
@@ -354,7 +354,7 @@ describe('Call HLS playback', () => {
     it('keeps the player error in the call state', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
-      const { unregister } = call.registerHlsPlayer(Hls, video);
+      const unbind = call.bindHlsVideoElement(video, Hls);
       dispatchVideoEvent(video, 'playing');
 
       instances[0].emit(Hls.Events.ERROR, {
@@ -373,7 +373,7 @@ describe('Call HLS playback', () => {
       // the last state stays next to the error, as on Android
       expect(call.state.hlsPlaybackState).toBe('playing');
 
-      unregister();
+      unbind();
       expect(call.state.hlsPlaybackError).toBeUndefined();
     });
 
@@ -384,7 +384,7 @@ describe('Call HLS playback', () => {
         .fn()
         .mockRejectedValueOnce(autoplayBlocked())
         .mockResolvedValue(undefined);
-      call.registerHlsPlayer(Hls, video);
+      call.bindHlsVideoElement(video, Hls);
       const blocked = () =>
         getCurrentValue(call.blockedAudioTracker.autoplayBlocked$);
 
@@ -401,13 +401,13 @@ describe('Call HLS playback', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
       video.play = vi.fn().mockRejectedValue(autoplayBlocked());
-      const { unregister } = call.registerHlsPlayer(Hls, video);
+      const unbind = call.bindHlsVideoElement(video, Hls);
       instances[0].emit(Hls.Events.MANIFEST_PARSED);
       await vi.waitFor(() =>
         expect(call.blockedAudioTracker.isBlocked(video)).toBe(true),
       );
 
-      unregister();
+      unbind();
 
       expect(call.blockedAudioTracker.isBlocked(video)).toBe(false);
     });
@@ -419,14 +419,14 @@ describe('Call HLS playback', () => {
       const { Hls } = createFakeHls();
       const video = createVideo();
       video.setSinkId = vi.fn().mockResolvedValue(undefined);
-      const { unregister } = call.registerHlsPlayer(Hls, video);
+      const unbind = call.bindHlsVideoElement(video, Hls);
 
       call.speaker.select('headphones');
       call.speaker.setVolume(0.3);
       expect(video.setSinkId).toHaveBeenLastCalledWith('headphones');
       expect(video.volume).toBe(0.3);
 
-      unregister();
+      unbind();
       call.speaker.select('speaker');
       call.speaker.setVolume(0.8);
       expect(video.setSinkId).toHaveBeenLastCalledWith('headphones');
@@ -437,7 +437,7 @@ describe('Call HLS playback', () => {
       const subscribe = vi.spyOn(call.speaker.state.volume$, 'subscribe');
       const { Hls } = createFakeHls();
       const video = createVideo();
-      call.registerHlsPlayer(Hls, video);
+      call.bindHlsVideoElement(video, Hls);
 
       call.state.setPlaybackType({
         type: 'hls',
@@ -458,7 +458,7 @@ describe('Call HLS playback', () => {
       };
       const video = createVideo();
 
-      expect(() => call.registerHlsPlayer(Throwing, video)).toThrow(
+      expect(() => call.bindHlsVideoElement(video, Throwing)).toThrow(
         'attach failed',
       );
       expect(call.state.hlsPlaybackState).toBeUndefined();
@@ -468,7 +468,7 @@ describe('Call HLS playback', () => {
 
     it('exposes the hls.js instance while it plays', () => {
       const { Hls, instances } = createFakeHls();
-      const { unregister } = call.registerHlsPlayer(Hls, createVideo());
+      const unbind = call.bindHlsVideoElement(createVideo(), Hls);
       expect(call.state.hlsInstance).toBe(instances[0]);
 
       // a restarted broadcast: a new player, a new instance
@@ -479,7 +479,7 @@ describe('Call HLS playback', () => {
       expect(instances).toHaveLength(2);
       expect(call.state.hlsInstance).toBe(instances[1]);
 
-      unregister();
+      unbind();
       expect(call.state.hlsInstance).toBeUndefined();
     });
 
@@ -487,14 +487,14 @@ describe('Call HLS playback', () => {
       const { Hls } = createFakeHls(false);
       const video = createVideo();
       video.canPlayType = () => 'maybe';
-      call.registerHlsPlayer(Hls, video);
+      call.bindHlsVideoElement(video, Hls);
       expect(call.state.hlsInstance).toBeUndefined();
     });
 
     it('follows a restarted broadcast to its new URL', () => {
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
-      const playback = call.registerHlsPlayer(Hls, video);
+      const unbind = call.bindHlsVideoElement(video, Hls);
 
       const restartedUrl = 'https://cdn.example.com/restarted.m3u8';
       call.state.setPlaybackType({ type: 'hls', playlistUrl: restartedUrl });
@@ -503,7 +503,7 @@ describe('Call HLS playback', () => {
       expect(instances[1].loadSource).toHaveBeenCalledWith(restartedUrl);
       expect(instances[1].attachMedia).toHaveBeenCalledWith(video);
 
-      playback.unregister();
+      unbind();
       expect(instances[1].destroy).toHaveBeenCalledTimes(1);
       call.state.setPlaybackType({ type: 'hls', playlistUrl: PLAYLIST_URL });
       expect(instances).toHaveLength(2);
@@ -511,14 +511,14 @@ describe('Call HLS playback', () => {
 
     it('replaces the previous player', async () => {
       const { Hls, instances } = createFakeHls();
-      const first = call.registerHlsPlayer(Hls, createVideo());
+      const first = call.bindHlsVideoElement(createVideo(), Hls);
       const second = createVideo();
-      call.registerHlsPlayer(Hls, second);
+      call.bindHlsVideoElement(second, Hls);
       expect(instances[0].destroy).toHaveBeenCalledTimes(1);
 
       // the first player's late cleanup leaves the new one alone
       dispatchVideoEvent(second, 'playing');
-      first.unregister();
+      first();
       expect(call.state.hlsPlaybackState).toBe('playing');
 
       await call.leave();
@@ -552,9 +552,9 @@ describe('Call HLS playback', () => {
       ]) {
         join();
         const video = createVideo();
-        const { unregister } = call.registerHlsPlayer(Hls, video);
+        const unbind = call.bindHlsVideoElement(video, Hls);
         dispatchVideoEvent(video, 'playing');
-        unregister();
+        unbind();
       }
 
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -565,7 +565,7 @@ describe('Call HLS playback', () => {
       const reports = captureReports();
       joinWithStats('token');
       const { Hls } = createFakeHls();
-      call.registerHlsPlayer(Hls, createVideo());
+      call.bindHlsVideoElement(createVideo(), Hls);
 
       // still loading: no frame yet
       await vi.waitFor(() => expect(reports).toHaveLength(1));
@@ -578,7 +578,7 @@ describe('Call HLS playback', () => {
       const { Hls } = createFakeHls();
       const video = createVideo();
       call.state.playbackType$.subscribe(({ type }) => {
-        if (type === 'hls') call.registerHlsPlayer(Hls, video);
+        if (type === 'hls') call.bindHlsVideoElement(video, Hls);
       });
 
       joinWithStats('token');
@@ -593,7 +593,7 @@ describe('Call HLS playback', () => {
       joinWithStats('token');
       const { Hls, instances } = createFakeHls();
       const video = createVideo();
-      const { unregister } = call.registerHlsPlayer(Hls, video);
+      const unbind = call.bindHlsVideoElement(video, Hls);
       // a 4 s segment of 1.5 MB: 3,000 kbps
       instances[0].emit(Hls.Events.FRAG_BUFFERED, {
         id: 'main',
@@ -608,7 +608,7 @@ describe('Call HLS playback', () => {
         type: Hls.ErrorTypes.NETWORK_ERROR,
         details: 'levelParsingError',
       });
-      unregister();
+      unbind();
 
       await vi.waitFor(() => expect(reports).toHaveLength(2));
       expect(reports[0].type).toBe('started');

@@ -1,6 +1,6 @@
 import { ComponentPropsWithoutRef, useLayoutEffect, useState } from 'react';
 import clsx from 'clsx';
-import { type HlsPlayback, videoLoggerSystem } from '@stream-io/video-client';
+import { videoLoggerSystem } from '@stream-io/video-client';
 import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
 
 /**
@@ -12,6 +12,15 @@ export type HlsVideoProps = ComponentPropsWithoutRef<'video'> & {
   };
 };
 
+/**
+ * Renders the call's HLS stream, when the backend sent this viewer to HLS at
+ * join time. The playlist comes from the call, not from props.
+ *
+ * Render one `<HlsVideo />` per call: one element plays the stream at a
+ * time, so rendering another restarts playback in it and stops the previous
+ * one. See `call.bindHlsVideoElement()`.
+ *
+ */
 export const HlsVideo = ({ className, refs, ...rest }: HlsVideoProps) => {
   const call = useCall();
   const { usePlaybackType } = useCallStateHooks();
@@ -24,12 +33,12 @@ export const HlsVideo = ({ className, refs, ...rest }: HlsVideoProps) => {
     if (!call || !videoElement || !isHls) return;
 
     let cancelled = false;
-    let playback: HlsPlayback | undefined;
+    let unbind: (() => void) | undefined;
 
     import('hls.js')
       .then(({ default: Hls }) => {
         if (cancelled) return;
-        playback = call.registerHlsPlayer(Hls, videoElement);
+        unbind = call.bindHlsVideoElement(videoElement, Hls);
       })
       .catch((err) => {
         videoLoggerSystem
@@ -39,7 +48,7 @@ export const HlsVideo = ({ className, refs, ...rest }: HlsVideoProps) => {
 
     return () => {
       cancelled = true;
-      playback?.unregister();
+      unbind?.();
     };
   }, [call, videoElement, isHls]);
 

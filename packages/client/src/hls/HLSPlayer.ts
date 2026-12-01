@@ -71,12 +71,16 @@ const HLS_CONFIG = {
   liveSyncDurationCount: 3,
   liveMaxLatencyDurationCount: 6,
   backBufferLength: 10,
+  capLevelToPlayerSize: true,
 };
 
 /**
  * A playback failure. `code` goes to the stats reports (`error_code`): the
  * hls.js error details (with the HTTP status of a playlist 4xx), the
  * `play()` error name, or the native `MediaError` code.
+ *
+ * `code` comes from the player, so it isn't a fixed list: log or report it,
+ * but don't branch on specific values.
  */
 export class HlsPlaybackError extends Error {
   readonly code: string;
@@ -130,7 +134,7 @@ export type HLSPlayerOptions = {
  * supports it, otherwise with the browser's native HLS playback (Safari
  * without Media Source Extensions). One player per `<video>`.
  *
- * Internal: apps play HLS through `call.registerHlsPlayer()`.
+ * Internal: apps play HLS through `call.bindHlsVideoElement()`.
  */
 export class HLSPlayer {
   private readonly Hls: HlsJsConstructor;
@@ -168,7 +172,6 @@ export class HLSPlayer {
   start = () => {
     if (this.isDestroyed || this.hasStarted) return;
     this.hasStarted = true;
-    // the initial state: only changes are reported after this
     this.onStateChange(this.state);
     this.firstFrameTimer = setTimeout(() => {
       this.hls?.stopLoad();
@@ -184,7 +187,6 @@ export class HLSPlayer {
       this.hls = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, this.play);
       hls.on(Hls.Events.FRAG_BUFFERED, (_event, { id, frag, part, stats }) => {
-        // the main stream: its video, and the audio muxed with it
         if (id !== 'main') return;
         this.stats.onSegment(stats.loaded, (part ?? frag).duration);
       });
@@ -205,17 +207,14 @@ export class HLSPlayer {
           this.fail(`${data.details} ${data.response.code}`);
           return;
         }
-        // a load hls.js retries, or the media error it recovers from: a
-        // stream that never plays ends with it
         const traceRecoverable = (code: string) => {
           if (!this.hasPlayed) this.stats.traceError(code);
         };
         if (!data.fatal) {
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            const status = data.response?.code;
             traceRecoverable(
-              data.response?.code
-                ? `${data.details} ${data.response.code}`
-                : data.details,
+              status >= 400 ? `${data.details} ${status}` : data.details,
             );
           }
           return;
@@ -289,7 +288,6 @@ export class HLSPlayer {
       const name = (err as Error | undefined)?.name;
       if (name === 'AbortError' || name === 'NotSupportedError') return;
       if (name === 'NotAllowedError') {
-        // the stream waits for the viewer, not the other way round
         clearTimeout(this.firstFrameTimer);
         this.setState('paused');
         this.onAutoplayBlocked();
@@ -339,7 +337,7 @@ export class HLSPlayer {
     if (this.isStopped) return;
     this.hasFailed = true;
     clearTimeout(this.firstFrameTimer);
-    this.stats.traceError(code);
+    this.stats.fail(code);
     this.stats.stop();
     this.onError(new HlsPlaybackError(code));
   };
