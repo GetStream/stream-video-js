@@ -30,19 +30,19 @@ internal class CallingxClient private constructor(val context: Context) {
         // Called on Main. Capture the instance before waiting so a duplicate termination
         // cannot release a different client created after the first termination completes.
         suspend fun terminateExisting(): Boolean {
-            val client = synchronized(this) { instance } ?: return true
-            return terminationMutex.withLock {
-                if (instance !== client) return@withLock true
-                client.isTerminating = true
-                client.callEndCoordinator.release()
-              val callIds = buildList {
-                addAll(CallRegistrationStore.getTrackedCallIds())
-                addAll(client.callRepository.calls.value.keys)
-                addAll(client.serviceState.registeringCallIds)
-              }.toSet()
-                client.destroy(callIds)
-                true
-            }
+          val client = synchronized(this) { instance } ?: return true
+          return terminationMutex.withLock {
+            if (instance !== client) return@withLock true
+            client.isTerminating = true
+            client.callEndCoordinator.release()
+            val callIds = buildList {
+              addAll(CallRegistrationStore.getTrackedCallIds())
+              addAll(client.callRepository.calls.value.keys)
+              addAll(client.serviceState.registeringCallIds)
+            }.toSet()
+            client.destroy(callIds)
+            true
+          }
         }
     }
 

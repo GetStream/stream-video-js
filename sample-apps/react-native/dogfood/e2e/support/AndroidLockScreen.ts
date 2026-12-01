@@ -1,22 +1,5 @@
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-
+import { adb } from './AndroidDevice';
 import { waitUntil } from './Element';
-
-const adb = async (...args: string[]) => {
-  const sdkRoot = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
-  const executable = sdkRoot ? `${sdkRoot}/platform-tools/adb` : 'adb';
-  const { stdout } = await promisify(execFile)(
-    executable,
-    ['-s', device.id, ...args],
-    {
-      timeout: 10_000,
-      // OEM notification dumps can exceed Node's default 1 MiB output limit.
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  return stdout;
-};
 
 export const assertAndroidLocked = async () => {
   const policy = await adb('shell', 'dumpsys', 'window', 'policy');
@@ -71,8 +54,34 @@ export const assertAndroidCallNotificationRemoved = async (callId: string) => {
   });
   if (!removed)
     throw new Error(
-      `Declined call ${cid} still has an active native notification`,
+      `Ended call ${cid} still has an active native notification`,
     );
+};
+
+/** Check the native service as well as the UI, so a successful JS join alone cannot pass. */
+export const assertAndroidCallServiceRunning = async (expected: boolean) => {
+  const settled = await waitUntil(async () => {
+    const services = await adb(
+      'shell',
+      'dumpsys',
+      'activity',
+      'services',
+      'io.getstream.rnvideosample',
+    );
+    if (!services.includes('ACTIVITY MANAGER SERVICES')) {
+      throw new Error('Could not read Android activity service state');
+    }
+    const running =
+      /ServiceRecord\{[^\r\n]*io\.getstream\.rnvideosample\/io\.getstream\.rn\.callingx\.CallService\b/.test(
+        services,
+      );
+    return running === expected;
+  });
+  if (!settled) {
+    throw new Error(
+      `Callingx CallService did not ${expected ? 'start' : 'stop'} within the timeout`,
+    );
+  }
 };
 
 /** Retain row boundaries so expansion and decline target the same incoming-call card. */

@@ -22,6 +22,7 @@ export class ParticipantRobot extends Robot {
   private screenSharingDuration?: number;
   private callRecordingDuration?: number;
   private lastRungCallId?: string;
+  private lastRungCallerId?: string;
   private userCount = 1;
   private callDuration = 30;
 
@@ -112,12 +113,19 @@ export class ParticipantRobot extends Robot {
       try {
         const { stdout } = await promisify(execFile)(
           process.execPath,
-          [script, ...args],
+          [script, ...args, '--print-metadata'],
           {
             timeout: 90_000,
           },
         );
-        this.lastRungCallId = stdout.trim();
+        const { callId, callerId } = JSON.parse(stdout.trim()) as {
+          callId: string;
+          callerId: string;
+        };
+        if (!callId || !callerId)
+          throw new Error('The caller did not return call metadata');
+        this.lastRungCallId = callId;
+        this.lastRungCallerId = callerId;
       } catch (error) {
         const { stderr } = error as { stderr?: string };
         throw new Error(
@@ -135,6 +143,26 @@ export class ParticipantRobot extends Robot {
       await promisify(execFile)(
         process.execPath,
         [script, userId, `--assert-rejected=${this.lastRungCallId}`],
+        { timeout: 45_000 },
+      );
+    });
+  };
+
+  /** An existing backend user that the app can ring back through its outgoing-call UI. */
+  getLastRingingCallerId = (): string => {
+    if (!this.lastRungCallerId)
+      throw new Error('Ring a call before reading its caller');
+    return this.lastRungCallerId;
+  };
+
+  assertLastRingingCallAccepted = (userId: string): this => {
+    return this.perform(async () => {
+      if (!this.lastRungCallId)
+        throw new Error('Ring a call before asserting its acceptance');
+      const script = join(__dirname, '../support/ringAndDisappear.mjs');
+      await promisify(execFile)(
+        process.execPath,
+        [script, userId, `--assert-accepted=${this.lastRungCallId}`],
         { timeout: 45_000 },
       );
     });

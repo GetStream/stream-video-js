@@ -7,6 +7,7 @@ import {
 import { seconds } from '../support/Element';
 import {
   assertAndroidLocked,
+  assertAndroidCallServiceRunning,
   declineFromAndroidLockScreen,
   lockAndroidScreen,
   unlockAndroidScreen,
@@ -32,6 +33,118 @@ describe('RingingTests', () => {
     });
     await device.disableSynchronization();
     await testCase.userRobot.logout();
+  });
+
+  it('testSubsequentIncomingCallsCanBeDeclinedFromApp', async () => {
+    const { userRobot, participantRobot } = testCase;
+    const userId = `e2e_foreground_${Math.random().toString(36).slice(2, 10)}`;
+    await userRobot.logout().login(userId);
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await step(
+        `WHEN incoming call ${attempt} arrives in the foreground`,
+        () => participantRobot.ringUserAndDisappear(userId),
+      );
+      await step(`AND user declines call ${attempt} from the app`, () =>
+        userRobot.assertIncomingCall(true).declineIncomingCall(),
+      );
+      await step(
+        `THEN call ${attempt} is rejected and its UI is removed`,
+        async () => {
+          await participantRobot.assertLastRingingCallRejected(userId);
+          await userRobot.assertIncomingCall(false);
+          await participantRobot.assertLastRingingCallNotificationRemoved();
+          await assertAndroidCallServiceRunning(false);
+        },
+      );
+    }
+  });
+
+  it('testIncomingCallCanBeAcceptedAfterPreviousCallWasDeclined', async () => {
+    const { userRobot, participantRobot } = testCase;
+    const userId = `e2e_foreground_${Math.random().toString(36).slice(2, 10)}`;
+    await userRobot.logout().login(userId);
+
+    await step('GIVEN user declines the first incoming call', async () => {
+      await participantRobot.ringUserAndDisappear(userId);
+      await userRobot.assertIncomingCall(true).declineIncomingCall();
+      await participantRobot.assertLastRingingCallRejected(userId);
+      await userRobot.assertIncomingCall(false);
+    });
+    await step('WHEN user accepts the next incoming call', async () => {
+      await participantRobot.ringUserAndDisappear(userId);
+      await userRobot.assertIncomingCall(true).acceptIncomingCall();
+      await participantRobot.assertLastRingingCallAccepted(userId);
+      await assertAndroidCallServiceRunning(true);
+    });
+    await step(
+      'THEN user can hang up and the native service stops',
+      async () => {
+        await userRobot.endCall().assertThatCallIsEnded();
+        await participantRobot.assertLastRingingCallNotificationRemoved();
+        await assertAndroidCallServiceRunning(false);
+      },
+    );
+  });
+
+  it('testSubsequentIncomingCallsCanBeAcceptedAndEndedWithoutRelaunch', async () => {
+    const { userRobot, participantRobot } = testCase;
+    const userId = `e2e_foreground_${Math.random().toString(36).slice(2, 10)}`;
+    await userRobot.logout().login(userId);
+
+    // No logout or app relaunch between calls: the shared client must survive service restarts.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await step(`WHEN user accepts incoming call ${attempt}`, async () => {
+        await participantRobot.ringUserAndDisappear(userId);
+        await userRobot.assertIncomingCall(true).acceptIncomingCall();
+        await participantRobot.assertLastRingingCallAccepted(userId);
+        await assertAndroidCallServiceRunning(true);
+      });
+      await step(
+        `THEN call ${attempt} ends and its native resources stop`,
+        async () => {
+          await userRobot.endCall().assertThatCallIsEnded();
+          await participantRobot.assertLastRingingCallNotificationRemoved();
+          await assertAndroidCallServiceRunning(false);
+        },
+      );
+    }
+  });
+
+  it('testIncomingCallWorksAfterLogoutAndLoginWithAnotherUser', async () => {
+    const { userRobot, participantRobot } = testCase;
+    const firstUser = `e2e_logout_${Math.random().toString(36).slice(2, 10)}`;
+    const nextUser = `e2e_logout_${Math.random().toString(36).slice(2, 10)}`;
+    await userRobot.logout().login(firstUser);
+
+    await step(
+      'GIVEN the first user accepts and ends a Telecom call',
+      async () => {
+        await participantRobot.ringUserAndDisappear(firstUser);
+        await userRobot.assertIncomingCall(true).acceptIncomingCall();
+        await participantRobot.assertLastRingingCallAccepted(firstUser);
+        await assertAndroidCallServiceRunning(true);
+        await userRobot.endCall().assertThatCallIsEnded();
+        await participantRobot.assertLastRingingCallNotificationRemoved();
+        await assertAndroidCallServiceRunning(false);
+      },
+    );
+    await step(
+      'WHEN user logs out and another user logs in without restarting React Native',
+      () => userRobot.logout().login(nextUser),
+    );
+    await step(
+      'THEN the new user can accept and end a fresh Telecom call',
+      async () => {
+        await participantRobot.ringUserAndDisappear(nextUser);
+        await userRobot.assertIncomingCall(true).acceptIncomingCall();
+        await participantRobot.assertLastRingingCallAccepted(nextUser);
+        await assertAndroidCallServiceRunning(true);
+        await userRobot.endCall().assertThatCallIsEnded();
+        await participantRobot.assertLastRingingCallNotificationRemoved();
+        await assertAndroidCallServiceRunning(false);
+      },
+    );
   });
 
   const lockedScreenTest = runLockScreenE2E ? it : it.skip;

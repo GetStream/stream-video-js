@@ -74,6 +74,18 @@ JDK 17 or 21 (`JAVA_HOME`). The app logs at `debug` level; read it with `adb log
 
 ### Lock-screen incoming calls and decline
 
+The [PR #2652 test plan](PR2652_TEST_PLAN.md) lists the Callingx lifecycle regression scenarios,
+their assertions, and the device-only coverage that remains. `RingingTests.e2e.ts` also covers
+foreground repeated decline, decline followed by accept, repeated accept/hangup, and calls after
+logout/login. Accepted-call cases check native `CallService` start/stop as well as the UI and backend.
+
+`ReactNativeInvalidationTests.e2e.ts` reloads React Native while idle, incoming, outgoing, and active.
+Each case verifies that the Android process stays alive, the old native service stops, and the same
+user can accept an incoming call, place an outgoing call, and join a meeting without logging in again.
+Run it with `bundle exec fastlane test_e2e device:att test:e2e/tests/ReactNativeInvalidationTests.e2e.ts`.
+The CI incoming case uses WebSocket ringing; native pre-answer cleanup needs a push-delivered call
+on a device. Outgoing recovery checks placement and cancellation with an offline recipient.
+
 `RingingTests.testSubsequentIncomingCallsCanBeDeclinedWhileLocked` receives three distinct calls,
 declines each through Android's native notification action, and checks that the backend records the
 callee in `session.rejected_by`. It checks that keyguard stays visible, with no unlock or app relaunch

@@ -26,6 +26,11 @@ import { getE2EESettingsOverride, isE2EEEnvironment } from '../../utils/e2ee';
 import { E2EEKeyInput } from '../../components/E2EEKeyInput';
 import { Button } from '@stream-io/video-react-native-sdk/src/components/utility/Button';
 import { useAppI18n } from '../../hooks/useAppI18n';
+import {
+  ButtonTestIds,
+  ComponentTestIds,
+  InputTestIds,
+} from '../../constants/TestIds';
 
 const ENABLE_RING_PINNING = __DEV__;
 
@@ -127,6 +132,7 @@ const JoinCallScreen = () => {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
     >
       <ScrollView
+        testID={ComponentTestIds.RINGING_CALL_FORM}
         contentContainerStyle={[styles.scrollContent, landscapeStyles]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={true}
@@ -166,6 +172,7 @@ const JoinCallScreen = () => {
 
           <View style={styles.inputContainer}>
             <TextInput
+              testID={InputTestIds.RING_USER_IDS}
               autoCapitalize="none"
               autoCorrect={false}
               placeholder={t(
@@ -179,6 +186,7 @@ const JoinCallScreen = () => {
               style={styles.textInputStyle}
             />
             <Button
+              testID={ButtonTestIds.START_RINGING_CALL}
               text={
                 isLoading
                   ? t('joinCall.calling.label', 'Calling...')
