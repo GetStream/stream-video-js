@@ -205,6 +205,7 @@ class CallService : Service() {
                             }
                         }
                         CallingxModuleImpl.CALL_END_ACTION -> {
+                            if (intent.getBooleanExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, false)) return
                             val source = intent.getStringExtra(CallingxModuleImpl.EXTRA_SOURCE)
                             val cause =
                                     intent.getStringExtra(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE)

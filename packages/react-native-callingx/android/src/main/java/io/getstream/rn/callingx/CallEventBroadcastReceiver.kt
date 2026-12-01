@@ -11,6 +11,8 @@ class CallEventBroadcastReceiver : BroadcastReceiver() {
     val extras = intent.extras ?: Bundle.EMPTY
 
     CallEventBus.publish(CallEvent(action, extras))
+    // Repository completion events still reach JS, but must not request another disconnect.
+    if (intent.getBooleanExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, false)) return
     CallingxClient.getOrNull()?.let {
       it.callEndCoordinator.leaveFromIntent(intent)
     }

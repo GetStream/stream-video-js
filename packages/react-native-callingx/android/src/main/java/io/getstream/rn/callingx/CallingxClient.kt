@@ -68,15 +68,15 @@ internal class CallingxClient private constructor(val context: Context) {
 
     /** End this client's calls while retaining shared native resources for reuse. */
     fun endCalls() {
-        val callIds = buildSet {
-            addAll(callRepository.calls.value.keys)
-            addAll(serviceState.registeringCallIds)
-            addAll(CallRegistrationStore.getTrackedCallIds())
-        }
+      val callIds = buildSet {
+        addAll(callRepository.calls.value.keys)
+        addAll(serviceState.registeringCallIds)
+        addAll(CallRegistrationStore.getTrackedCallIds())
+      }
       val disconnectCause = DisconnectCause(DisconnectCause.LOCAL)
-        callIds.forEach { callId ->
-            callEndCoordinator.leave(callId, disconnectCause)
-        }
+      callIds.forEach { callId ->
+        callEndCoordinator.leave(callId, disconnectCause)
+      }
     }
 
     fun registerCall(callInfo: CallService.CallInfo, incoming: Boolean): Job =

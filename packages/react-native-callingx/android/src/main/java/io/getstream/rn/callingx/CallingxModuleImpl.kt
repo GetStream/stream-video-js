@@ -39,6 +39,7 @@ class CallingxModuleImpl(
         const val EXTRA_MUTED = "is_muted"
         const val EXTRA_ON_HOLD = "hold"
         const val EXTRA_DISCONNECT_CAUSE = "disconnect_cause"
+        const val EXTRA_ALREADY_DISCONNECTED = "alreadyDisconnected"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_ACTION = "action_name"
         const val EXTRA_DISPLAY_NAME = "display_name"

@@ -82,6 +82,7 @@ internal class CallRepositoryListener(
             source: CallRepository.EventSource
     ) {
         sendBroadcastEvent(CallingxModuleImpl.CALL_END_ACTION) {
+            putExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, true)
             if (callId != null) {
                 putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
             }
