@@ -259,8 +259,6 @@ export const useCallCallingState = () => {
 /**
  * Utility hook providing how this viewer receives the call's media: over
  * WebRTC, or through the HLS playlist the server granted at join time.
- *
- * @beta
  */
 export const usePlaybackType = (): PlaybackType => {
   const { playbackType$ } = useCallState();
@@ -287,8 +285,6 @@ export const useHlsInstance = <T = unknown>(): T | undefined => {
  * the call is on HLS playback and `<HlsVideo />` plays it; `state` is
  * undefined otherwise. When playback fails, `state` keeps its last value, so
  * check `error` first; `error` is cleared when playback resumes.
- *
- * @beta
  */
 export const useHlsPlaybackState = (): {
   state: HlsPlaybackState | undefined;

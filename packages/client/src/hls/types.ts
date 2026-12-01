@@ -27,8 +27,6 @@ interface HlsJsInstance {
  *
  * Only hls.js 1.x works (tested with 1.6): the player relies on its config
  * options, events and error details, not only on the members listed here.
- *
- * @beta
  */
 export interface HlsJsConstructor {
   new (config?: any): HlsJsInstance;
@@ -52,8 +50,6 @@ export interface HlsJsConstructor {
  * - `paused`: paused, or waiting for the viewer to start it while autoplay
  *   is blocked.
  * - `ended`: the stream ended.
- *
- * @beta
  */
 export type HlsPlaybackState =
   'loading' | 'playing' | 'buffering' | 'seeking' | 'paused' | 'ended';
