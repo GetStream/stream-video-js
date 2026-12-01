@@ -84,6 +84,7 @@ describe('HLSPlayer', () => {
       expect(shouldRetry(undefined, true)).toBe(true);
       expect(shouldRetry(undefined, false)).toBe(false);
     }
+    expect(config.initialLiveManifestSize).toBe(3);
     expect(config.liveMaxLatencyDurationCount).toBe(6);
     expect(config.backBufferLength).toBe(10);
     expect(config.liveDurationInfinity).toBe(true);
