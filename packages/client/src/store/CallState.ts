@@ -87,8 +87,6 @@ const defaultEgress: EgressResponse = {
  * The server decides the type when the call is joined; it doesn't switch
  * between HLS and WebRTC during the call. On HLS, `playlistUrl` changes when
  * the broadcast restarts.
- *
- * @beta
  */
 export type PlaybackType =
   | { type: 'webrtc'; playlistUrl?: undefined }
@@ -269,8 +267,6 @@ export class CallState {
   /**
    * How this viewer receives the call's media: over WebRTC (the default), or
    * through an HLS playlist that the server granted when the call was joined.
-   *
-   * @beta
    */
   playbackType$: Observable<PlaybackType>;
 
@@ -278,16 +274,12 @@ export class CallState {
    * What the HLS player is doing, while the call is on HLS playback and a
    * player plays it; undefined otherwise. When playback fails, it keeps its
    * last value: check `hlsPlaybackError$` first.
-   *
-   * @beta
    */
   hlsPlaybackState$: Observable<HlsPlaybackState | undefined>;
 
   /**
    * The error that stopped HLS playback, with its `code`. Cleared when
    * playback resumes, and undefined while no HLS player plays the call.
-   *
-   * @beta
    */
   hlsPlaybackError$: Observable<HlsPlaybackError | undefined>;
 
@@ -299,8 +291,6 @@ export class CallState {
    *
    * The SDK owns it: don't destroy it, load another source or attach it to
    * another element.
-   *
-   * @beta
    */
   hlsInstance$: Observable<unknown>;
 
@@ -1070,8 +1060,6 @@ export class CallState {
 
   /**
    * How this viewer receives the call's media.
-   *
-   * @beta
    */
   get playbackType(): PlaybackType {
     return this.getCurrentValue(this.playbackType$);
@@ -1089,8 +1077,6 @@ export class CallState {
 
   /**
    * What the HLS player is doing.
-   *
-   * @beta
    */
   get hlsPlaybackState(): HlsPlaybackState | undefined {
     return this.getCurrentValue(this.hlsPlaybackState$);
@@ -1108,8 +1094,6 @@ export class CallState {
 
   /**
    * The error that stopped HLS playback.
-   *
-   * @beta
    */
   get hlsPlaybackError(): HlsPlaybackError | undefined {
     return this.getCurrentValue(this.hlsPlaybackError$);
@@ -1127,8 +1111,6 @@ export class CallState {
 
   /**
    * The hls.js instance that plays the call's HLS stream.
-   *
-   * @beta
    */
   get hlsInstance(): unknown {
     return this.getCurrentValue(this.hlsInstance$);

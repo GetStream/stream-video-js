@@ -3,9 +3,6 @@ import clsx from 'clsx';
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
 
-/**
- * @beta
- */
 export type HlsVideoProps = ComponentPropsWithoutRef<'video'> & {
   refs?: {
     setVideoElement?: (element: HTMLVideoElement | null) => void;
