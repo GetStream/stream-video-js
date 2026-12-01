@@ -232,7 +232,10 @@ export interface ICallingxModule {
    * notifications.
    */
   stopService(): void;
-  /** Android only. Await before connecting another user; preserves app-level setup. */
+  /**
+   * @internal Used by the SDK during logout. Applications should call
+   * `StreamVideoClient.disconnectUser()` to log out.
+   */
   terminateClient(): Promise<void>;
 
   /**

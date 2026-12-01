@@ -389,6 +389,9 @@ class CallingxModule implements ICallingxModule {
     NativeCallingModule.stopService();
   };
 
+  /**
+   * @internal Invoked by the SDK during logout to request native client cleanup.
+   */
   terminateClient = (): Promise<void> => {
     if (Platform.OS !== 'android') return Promise.resolve();
     if (this.terminationPromise) return this.terminationPromise;
