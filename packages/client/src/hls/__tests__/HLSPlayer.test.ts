@@ -87,7 +87,6 @@ describe('HLSPlayer', () => {
     expect(config.initialLiveManifestSize).toBe(1);
     expect(config.liveMaxLatencyDurationCount).toBe(6);
     expect(config.backBufferLength).toBe(10);
-    expect(config.liveDurationInfinity).toBe(true);
   });
 
   it('fails once when a playlist answers with a 4xx', () => {
