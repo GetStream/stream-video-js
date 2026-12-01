@@ -171,6 +171,30 @@ app-wide or server-wide, not to one machine.
   traces `mediaPlayback.recover.success`, but that only means
   `element.paused` is false. This was seen on Android 17 + Chrome after
   audio-focus loss. (`scan.ts` `audioNotPulled`, `pausesStuck`)
+- **Android 17: remote audio goes silent while the app is in the
+  background.** Android 17 mutes the output of any app with no visible
+  activity (PiP counts as visible) and no running foreground service, for
+  every targetSdk ([bg-audio](https://developer.android.com/about/versions/17/changes/bg-audio)).
+  WebView audio is muted with its host app. The mute is silent: no error,
+  and audio focus requests fail. In the trace: `page.visibility` hidden,
+  the user hears nothing while hidden, and inbound `totalSamplesReceived`
+  keeps rising (expected, not yet verified on a device). That is the OS,
+  not an SDK playout stall. Fix it in the native host (a WebView shell, the
+  RN SDK): run a call foreground service started while the call UI is
+  visible, preferably through Telecom/Core-Telecom. Check this first on any
+  Android 17 audio report: a playout stall instead has
+  `totalSamplesReceived` flat while packets arrive _and_ the page visible
+  (`pageLifecycle.ts` traces every visibility change). Example: user A's
+  stall onsets all happened on a visible page in Chrome, so this was ruled
+  out. To confirm on a device, toggle it with
+  `adb shell cmd audio set-enable-hardening enable|throw|disable`, read the
+  state with `adb shell dumpsys audio | grep -i AudioHardening`, and watch
+  logcat `AudioHardening` (`level: partial` means no foreground
+  service, `level: full` means one without while-in-use capability).
+- **WebView or Chrome?** Read the browser name in `clientDetails` (for
+  example "Android WebView" or "Google Chrome"). WebView hosts default to
+  requiring a user gesture for media playback, so audio can be blocked on
+  join: `NotAllowedError` or `mediaPlayback.recover.blocked`.
 - **ICE connected but `connectionState` stuck on `connecting`.** DTLS never
   completes, so nothing flows. The network drops the larger UDP packets. An
   ICE restart can't fix it; only a new PeerConnection or a relay path can.
