@@ -101,14 +101,11 @@ class CallingxModuleImpl(
         CallEventBus.unsubscribe(this)
         isModuleInitialized = false
 
-        // Local test switch: false keeps the native client/repository available after reload.
-        val terminateClientOnInvalidate = true
-        if (terminateClientOnInvalidate) {
-            terminationScope.launch {
-                CallingxClient.terminateExisting()
-            }
-        } else {
-            CallingxClient.getOrNull()?.endCalls()
+        // Ideally, invalidation should only end all calls, with client termination optional.
+        // For now, terminate the client as a safety net to clean up shared native state.
+        // A future refactor may retain the client after ending its calls.
+        terminationScope.launch {
+            CallingxClient.terminateExisting()
         }
         stopService()
     }
