@@ -55,10 +55,12 @@ The public `callManager` (`src/modules/call-manager/CallManager.ts`) is a **conf
 **One native `PeerConnectionFactory` per call**, built at join and disposed at leave. Each call owns its own `AudioDeviceModule`, so audio configs are baked in per call rather than on a process-global factory.
 
 - `src/utils/internal/registerMediaEngine.ts` — registers the RN provider via `setCallMediaEngineProvider()`, wired from `registerSDKGlobals()`.
-- `packages/client/src/Call.ts` — `ensureMediaFactory()` runs at the top of `doJoin()`; `hasMediaEngine` (`@internal`) is the "call is live" gate for RN-only pre-join APIs (e.g. `setAudioBitrateProfile`); `leave()` disposes.
+- `packages/client/src/Call.ts` — `ensureMediaFactory()` runs at the top of `doJoin()`; `hasMediaEngine` (`@internal`) is the "call is live" gate for RN-only pre-join APIs (e.g. `setAudioBitrateProfile` on iOS and for screen-share audio); `leave()` disposes.
 - `@stream-io/react-native-webrtc` — `CallFactory.create({ bypassVoiceProcessing, stereoInputEnabled })` / `factory.dispose()`.
 
-Baked in at creation (immutable per call): `bypassVoiceProcessing` is `true` when `callManager.getStoredConfig().audioRole === 'listener'` (music/livestream: hardware AEC/NS off); `stereoInputEnabled` is Android-only mic stereo capture and not currently supported. Set factory-level audio config via `callManager.start(config)` **before** `call.join()`; mid-call changes only take effect on the next join.
+Baked in at creation (immutable per call): `bypassVoiceProcessing` is `true` when `callManager.getStoredConfig().audioRole === 'listener'` (music/livestream: hardware AEC/NS off); `stereoInputEnabled` is Android-only mic stereo capture and not currently supported. Set factory-level audio config via `callManager.start(config)` **before** `call.join()`.
+
+The microphone audio profile can change mid-call on Android: `call.microphone.setAudioBitrateProfile()` recaptures the microphone, and right before the new capture the engine's `setMicrophoneMusicMode` switches the live ADM's `AudioRecord` source and hardware AEC/NS (GetStream/webrtc#112), without recreating the factory. On iOS and for screen-share audio the profile must still be set before join. See [MICROPHONE_MUSIC_MODE.md](./MICROPHONE_MUSIC_MODE.md).
 
 ## RN Capabilities Bridge (`globalThis.streamRNVideoSDK`)
 

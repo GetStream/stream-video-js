@@ -1112,6 +1112,72 @@ describe('MicrophoneManager', () => {
   });
 
   describe('Hi-Fi Audio', () => {
+    describe('React Native', () => {
+      const music = AudioBitrateProfile.MUSIC_HIGH_QUALITY;
+      const setMicrophoneMusicMode = vi.fn().mockResolvedValue(undefined);
+
+      beforeEach(() => {
+        vi.stubGlobal('navigator', { product: 'ReactNative' });
+        setMicrophoneMusicMode.mockClear();
+        call.state.updateFromCallResponse(
+          fromPartial({
+            egress: {},
+            settings: { audio: { hifi_audio_enabled: true } },
+          }),
+        );
+        vi.mocked(call.ensureMediaFactory).mockResolvedValue({
+          dispose: vi.fn(),
+          setMicrophoneMusicMode,
+        });
+      });
+      afterEach(() => vi.unstubAllGlobals());
+
+      it('switches the native capture before capturing the music track mid-call', async () => {
+        await manager.enable();
+        vi.mocked(getAudioStream).mockClear();
+        const publish = vi.spyOn(call, 'publish');
+
+        await manager.setAudioBitrateProfile(music);
+
+        expect(setMicrophoneMusicMode).toHaveBeenLastCalledWith(true);
+        expect(
+          setMicrophoneMusicMode.mock.invocationCallOrder.at(-1),
+        ).toBeLessThan(vi.mocked(getAudioStream).mock.invocationCallOrder[0]);
+        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).toMatchObject({
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        });
+        expect(publish).toHaveBeenLastCalledWith(
+          manager.state.mediaStream,
+          TrackType.AUDIO,
+          { audioBitrateProfile: music },
+        );
+      });
+
+      it('still rejects mid-call when the engine cannot switch the capture', async () => {
+        vi.mocked(call.ensureMediaFactory).mockResolvedValue({
+          dispose: vi.fn(),
+        });
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'must be called before joining',
+        );
+        expect(manager.state.audioBitrateProfile).toBe(
+          AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+        );
+      });
+
+      it('applies a profile chosen while muted on the next capture', async () => {
+        await manager.setAudioBitrateProfile(music);
+        expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
+
+        await manager.enable();
+
+        expect(setMicrophoneMusicMode).toHaveBeenCalledWith(true);
+      });
+    });
+
     it('enables hi-fi audio', async () => {
       call.state.updateFromCallResponse(
         fromPartial({
