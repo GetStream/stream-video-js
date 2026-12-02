@@ -32,6 +32,10 @@ If Metro has module resolution issues, always start with `yarn start` (which inc
 
 `StaticNavigationService` (`src/utils/staticNavigationUtils.ts`) provides navigation access outside React components — it polls until the navigation ref is ready and auth info is set. Used by push notification handlers and deep links.
 
+### Call state hooks
+
+Import call state hooks (`useParticipants()`, `useMicrophoneState()`, `useCameraState()`, `useCallCallingState()`) directly from the SDK instead of destructuring `useCallStateHooks()`, so React Compiler can optimize the component.
+
 ### Push notifications
 
 Push config is set in `src/utils/setPushConfig.ts` and **must run at app startup** (before any React rendering) because the app can be opened from a dead state via push. Uses:

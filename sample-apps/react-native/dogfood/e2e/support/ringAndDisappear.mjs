@@ -10,6 +10,7 @@
 //
 // `--wait-for-push-device` waits until the callee's app has registered for push, for a ring that
 // must arrive by push. Prints the id of the ringing call.
+// `--print-metadata` prints JSON containing callId and callerId, so a test can ring the caller back.
 
 const args = process.argv.slice(2);
 const waitForPushDevice = args.includes('--wait-for-push-device');
@@ -28,7 +29,14 @@ const apiHost = 'video.stream-io-api.com';
 
 const randomId = () => Math.random().toString(36).slice(2, 10);
 const callerId = `e2e_caller_${randomId()}`;
-const callId = `e2e-${randomId()}`;
+const rejectedCallId = args
+  .find((arg) => arg.startsWith('--assert-rejected='))
+  ?.split('=')[1];
+const acceptedCallId = args
+  .find((arg) => arg.startsWith('--assert-accepted='))
+  ?.split('=')[1];
+const assertionCallId = rejectedCallId ?? acceptedCallId;
+const callId = assertionCallId ?? `e2e-${randomId()}`;
 
 const createToken = async (userId) => {
   const url = new URL(tokenUrl);
@@ -119,6 +127,31 @@ const waitForCalleePushDevice = async () => {
   }
 };
 
+// Query as the callee: UI changes alone do not prove server acceptance or rejection.
+if (assertionCallId) {
+  const sessionField = rejectedCallId ? 'rejected_by' : 'accepted_by';
+  const { apiKey, token } = await createToken(calleeId);
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const response = await fetch(
+      `https://${apiHost}/video/call/${callType}/${callId}?api_key=${apiKey}`,
+      {
+        headers: { Authorization: token, 'stream-auth-type': 'jwt' },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!response.ok)
+      throw new Error(`Could not query ringing call: ${response.status}`);
+    const { call } = await response.json();
+    if (call?.session?.[sessionField]?.[calleeId]) process.exit(0);
+    if (Date.now() > deadline)
+      throw new Error(
+        `The server did not record ${sessionField} for the callee within 20s`,
+      );
+    await sleep(500);
+  }
+}
+
 const credentials = await createToken(callerId);
 await createUser(credentials);
 if (waitForPushDevice) {
@@ -147,4 +180,8 @@ for (;;) {
 }
 
 // No hang-up, cancel or reject from here on: the caller is gone.
-console.log(callId);
+console.log(
+  args.includes('--print-metadata')
+    ? JSON.stringify({ callId, callerId })
+    : callId,
+);
