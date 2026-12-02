@@ -76,8 +76,9 @@ export class VirtualBackground extends BaseVideoProcessor {
         `${basePath}/models/selfie_segmenter_landscape.tflite`;
 
       const fileset = await FilesetResolver.forVisionTasks(`${basePath}/wasm`);
+      if (this.abortController.signal.aborted) return;
 
-      this.segmenter = await ImageSegmenter.createFromOptions(fileset, {
+      const segmenter = await ImageSegmenter.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: model, delegate: 'GPU' },
         runningMode: 'VIDEO',
         outputCategoryMask: true,
@@ -85,9 +86,18 @@ export class VirtualBackground extends BaseVideoProcessor {
         canvas: this.canvas,
       });
 
+      // stop() ran while the segmenter was loading and has already cleaned up.
+      if (this.abortController.signal.aborted) {
+        segmenter.close();
+        return;
+      }
+
+      this.segmenter = segmenter;
       this.isSegmenterReady = true;
     } catch (error) {
       this.isSegmenterReady = false;
+      // Failures after stop() come from the released context, not a real fault.
+      if (this.abortController.signal.aborted) return;
       this.hooks.onError?.(error);
       throw error;
     }

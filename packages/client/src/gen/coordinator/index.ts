@@ -583,6 +583,61 @@ export interface CallCreatedEvent {
   type: string;
 }
 /**
+ * This event is sent when a participant sends a data message on a topic
+ * @export
+ * @interface CallDataEvent
+ */
+export interface CallDataEvent {
+  /**
+   *
+   * @type {string}
+   * @memberof CallDataEvent
+   */
+  call_cid: string;
+  /**
+   *
+   * @type {string}
+   * @memberof CallDataEvent
+   */
+  created_at: string;
+  /**
+   * Counter kept by the sender for this topic, passed through unchanged
+   * @type {number}
+   * @memberof CallDataEvent
+   */
+  seq: number;
+  /**
+   * Name the application gave this stream of messages
+   * @type {string}
+   * @memberof CallDataEvent
+   */
+  topic: string;
+  /**
+   * The user who sent the message, set by the server
+   * @type {string}
+   * @memberof CallDataEvent
+   */
+  user_id: string;
+  /**
+   * The sender's session in the call, set by the server
+   * @type {string}
+   * @memberof CallDataEvent
+   */
+  user_session_id: string;
+  /**
+   * The application payload, passed through unchanged
+   * @type {{ [key: string]: any; }}
+   * @memberof CallDataEvent
+   */
+  data: { [key: string]: any };
+  /**
+   * The type of event: "call.data" in this case
+   * @type {string}
+   * @memberof CallDataEvent
+   */
+  type: string;
+}
+/**
  * This event is sent when a call is deleted. Clients receiving this event should leave the call screen
  * @export
  * @interface CallDeletedEvent
@@ -6679,6 +6734,7 @@ export const OwnCapability = {
   SCREENSHARE: 'screenshare',
   SEND_AUDIO: 'send-audio',
   SEND_CLOSED_CAPTIONS_CALL: 'send-closed-captions-call',
+  SEND_DATA: 'send-data',
   SEND_VIDEO: 'send-video',
   START_BROADCAST_CALL: 'start-broadcast-call',
   START_CLOSED_CAPTIONS_CALL: 'start-closed-captions-call',
@@ -9412,6 +9468,50 @@ export interface ScreensharingSettingsResponse {
   target_resolution?: TargetResolution;
 }
 /**
+ * Send a data message to the participants joined to the call
+ * @export
+ * @interface SendCallDataRequest
+ */
+export interface SendCallDataRequest {
+  /**
+   * Counter kept by the sender for this topic, passed through unchanged. Receivers use it to detect a missing message
+   * @type {number}
+   * @memberof SendCallDataRequest
+   */
+  seq: number;
+  /**
+   * Name the application gives this stream of messages. Letters, digits, dashes and underscores, up to 64 characters
+   * @type {string}
+   * @memberof SendCallDataRequest
+   */
+  topic: string;
+  /**
+   * The sender's session ID in the call, as returned when joining. The sender must be joined with this session
+   * @type {string}
+   * @memberof SendCallDataRequest
+   */
+  user_session_id: string;
+  /**
+   * The application payload, passed through unchanged
+   * @type {{ [key: string]: any; }}
+   * @memberof SendCallDataRequest
+   */
+  data?: { [key: string]: any };
+}
+/**
+ *
+ * @export
+ * @interface SendCallDataResponse
+ */
+export interface SendCallDataResponse {
+  /**
+   * Duration of the request in milliseconds
+   * @type {string}
+   * @memberof SendCallDataResponse
+   */
+  duration: string;
+}
+/**
  * Send a call event to the other user
  * @export
  * @interface SendCallEventRequest
@@ -11177,6 +11277,7 @@ export type VideoEvent =
   | ({ type: 'call.closed_captions_started' } & CallClosedCaptionsStartedEvent)
   | ({ type: 'call.closed_captions_stopped' } & CallClosedCaptionsStoppedEvent)
   | ({ type: 'call.created' } & CallCreatedEvent)
+  | ({ type: 'call.data' } & CallDataEvent)
   | ({ type: 'call.deleted' } & CallDeletedEvent)
   | ({ type: 'call.ended' } & CallEndedEvent)
   | ({ type: 'call.frame_recording_failed' } & CallFrameRecordingFailedEvent)

@@ -536,6 +536,7 @@ export class CallState {
 
     this.eventHandlers = {
       // these events are not updating the call state:
+      'call.data': undefined,
       'call.frame_recording_ready': undefined,
       'call.kicked_user': undefined,
       'call.moderation_blur': undefined,
