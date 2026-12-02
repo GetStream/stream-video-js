@@ -1,4 +1,4 @@
-import { type ColorValue, type TextStyle, type ViewStyle } from 'react-native';
+import { type TextStyle, type ViewStyle } from 'react-native';
 import {
   AvatarGroupStyle,
   AvatarStyle,
@@ -25,17 +25,6 @@ export type Theme = {
   avatar: AvatarStyle;
   avatarGroup: AvatarGroupStyle;
   button: BaseButtonStyle;
-
-  lobby: {
-    container?: ViewStyle;
-    topContainer: ViewStyle;
-    icon: { color: ColorValue };
-    headerText: TextStyle;
-    videoContainer: ViewStyle;
-    bottomContainer: ViewStyle;
-    statusContainer: ViewStyle;
-    avatarContainer?: ViewStyle;
-  };
 
   callAppBar: {
     container: ViewStyle;
@@ -147,9 +136,6 @@ export type Theme = {
     reactionsButtonDimmer: ViewStyle;
     reactionItem: ViewStyle;
     reactionText: TextStyle;
-  };
-  lobbyControls: {
-    container: ViewStyle;
   };
   hostLivestream: {
     container: ViewStyle;
@@ -336,40 +322,6 @@ export const resolveTheme = (
         height: theme.foundations.layout.size64,
         margin: theme.foundations.spacing.space0,
         borderRadius: theme.components.buttonRadiusFull,
-      },
-    },
-
-    //Lobby
-    lobby: {
-      bottomContainer: {
-        paddingTop: theme.foundations.spacing.space32,
-      },
-      topContainer: {
-        gap: theme.foundations.spacing.space12,
-        paddingBottom: theme.foundations.spacing.space32,
-      },
-      icon: {
-        color: theme.semantics.accentPrimary,
-      },
-      headerText: {
-        fontSize: theme.primitives.typographyFontSizeXl,
-        fontWeight: theme.primitives.typographyFontWeightSemiBold,
-        color: theme.semantics.textPrimary,
-      },
-      videoContainer: {
-        borderRadius: theme.primitives.radius2xl,
-        backgroundColor: theme.semantics.backgroundCoreSurfaceSubtle,
-        borderColor: theme.semantics.borderCoreDefault,
-        borderWidth: theme.foundations.stroke.w100,
-      },
-      statusContainer: {
-        padding: theme.primitives.spacingXs,
-        gap: theme.primitives.spacingXxs,
-      },
-    },
-    lobbyControls: {
-      container: {
-        paddingTop: theme.foundations.spacing.space12,
       },
     },
 

@@ -173,7 +173,9 @@ describe('mergeThemes token overrides', () => {
     });
 
     expect(merged.semantics.accentPrimary).toBe(MAGENTA);
-    expect(merged.lobby.icon?.color).toBe(MAGENTA);
+    expect(merged.participantView.highlightedContainer.borderColor).toBe(
+      MAGENTA,
+    );
     expect(merged.liveIndicator.container.backgroundColor).toBe(MAGENTA);
   });
 
@@ -207,11 +209,15 @@ describe('mergeThemes token overrides', () => {
     const merged = mergeThemes({
       style: {
         semantics: { accentPrimary: MAGENTA },
-        lobby: { icon: { color: '#00FFFF' } },
+        participantView: {
+          highlightedContainer: { borderColor: '#00FFFF' },
+        },
       },
     });
 
-    expect(merged.lobby.icon?.color).toBe('#00FFFF');
+    expect(merged.participantView.highlightedContainer.borderColor).toBe(
+      '#00FFFF',
+    );
     expect(merged.liveIndicator.container.backgroundColor).toBe(MAGENTA);
   });
 
@@ -221,7 +227,9 @@ describe('mergeThemes token overrides', () => {
       style: { semantics: { accentPrimary: MAGENTA } },
     });
 
-    expect(merged.lobby.icon?.color).toBe(MAGENTA);
+    expect(merged.participantView.highlightedContainer.borderColor).toBe(
+      MAGENTA,
+    );
     expect(merged.semantics.textPrimary).toBe(
       resolveTheme('dark').semantics.textPrimary,
     );
@@ -236,7 +244,9 @@ describe('mergeThemes token overrides', () => {
     expect(merged.semantics.accentPrimary).toBe(
       defaultTheme.semantics.accentPrimary,
     );
-    expect(merged.lobby.icon?.color).toBe(defaultTheme.lobby.icon?.color);
+    expect(merged.participantView.highlightedContainer.borderColor).toBe(
+      defaultTheme.participantView.highlightedContainer.borderColor,
+    );
   });
 
   it('still applies component style overrides on an inherited base', () => {
@@ -249,10 +259,16 @@ describe('mergeThemes token overrides', () => {
 
     const child = mergeThemes({
       theme: parent,
-      style: { lobby: { icon: { color: '#00FFFF' } } },
+      style: {
+        participantView: {
+          highlightedContainer: { borderColor: '#00FFFF' },
+        },
+      },
     });
 
-    expect(child.lobby.icon?.color).toBe('#00FFFF');
+    expect(child.participantView.highlightedContainer.borderColor).toBe(
+      '#00FFFF',
+    );
     // and the parent's fully-propagated token override survives
     expect(child.button.primary.container.backgroundColor).toBe(MAGENTA);
   });
@@ -265,7 +281,9 @@ describe('token source isolation', () => {
     mergeThemes({ style: { semantics: { accentPrimary: '#FF00FF' } } });
 
     expect(resolveTheme('light').semantics.accentPrimary).toBe(before);
-    expect(resolveTheme('light').lobby.icon?.color).toBe(before);
+    expect(
+      resolveTheme('light').participantView.highlightedContainer.borderColor,
+    ).toBe(before);
   });
 
   it('returns a theme the caller can mutate without affecting later ones', () => {

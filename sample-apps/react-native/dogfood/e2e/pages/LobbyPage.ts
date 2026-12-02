@@ -1,8 +1,8 @@
 /**
- * The SDK's `Lobby` in the dogfood app's `src/components/LobbyViewComponent.tsx`. The toggles and
- * status icons are the SDK's testIDs (`packages/react-native-sdk/src/constants/TestIds.ts`); the
- * participant count belongs to the app (`src/constants/TestIds.ts`). No ancestor scoping: Fabric
- * flattens the SDK's container views, and only one status label is on screen in the lobby anyway.
+ * The dogfood app's `Lobby` (`src/components/Lobby/`). The toggles, camera preview and status icons
+ * are the SDK's testIDs (`packages/react-native-sdk/src/constants/TestIds.ts`); the Join button and
+ * participant count belong to the app (`src/constants/TestIds.ts`). No ancestor scoping: Fabric
+ * flattens the container views, and only one status label is on screen in the lobby anyway.
  */
 export const LobbyPage = {
   get joinCallButton() {
@@ -27,7 +27,7 @@ export const LobbyPage = {
     return by.id('stream-muted-microphone-icon');
   },
   get cameraEnabledView() {
-    return by.id('stream-lobby-camera-preview');
+    return by.id('stream-camera-preview-view');
   },
   get cameraDisabledView() {
     return by.id('stream-participant-avatar');

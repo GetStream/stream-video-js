@@ -14,6 +14,7 @@ import { StyleSheet, View, ViewStyle } from 'react-native';
 import Hearing from '../assets/Hearing';
 import AutoAwesome from '../assets/AutoAwesome';
 import { useCustomVideoFilters } from './hooks/useCustomVideoFilters';
+import { useTheme } from '@stream-io/video-react-native-sdk';
 
 const NoiseCancellationButton = () => {
   const {
@@ -23,6 +24,10 @@ const NoiseCancellationButton = () => {
     deviceSupportsAdvancedAudioProcessing,
   } = useNoiseCancellation();
 
+  const {
+    theme: { components, semantics },
+  } = useTheme();
+
   if (!isSupported || !deviceSupportsAdvancedAudioProcessing) {
     return null;
   }
@@ -30,7 +35,11 @@ const NoiseCancellationButton = () => {
   return (
     <CallControlsButton onPress={() => setEnabled(!isEnabled)}>
       <View style={styles.iconWrapper}>
-        <Hearing color="#fff" enabled={isEnabled} />
+        <Hearing
+          color={semantics.buttonSecondaryText}
+          size={components.iconSizeMd}
+          enabled={isEnabled}
+        />
       </View>
     </CallControlsButton>
   );
@@ -39,6 +48,10 @@ const NoiseCancellationButton = () => {
 const BackgroundFiltersButton = () => {
   const { applyGrayScaleFilter, disableCustomFilter, currentCustomFilter } =
     useCustomVideoFilters();
+
+  const {
+    theme: { components, semantics },
+  } = useTheme();
 
   return (
     <CallControlsButton
@@ -49,7 +62,10 @@ const BackgroundFiltersButton = () => {
       }
     >
       <View style={styles.iconWrapper}>
-        <AutoAwesome color="#fff" />
+        <AutoAwesome
+          color={semantics.buttonSecondaryText}
+          size={components.iconSizeMd}
+        />
       </View>
     </CallControlsButton>
   );
@@ -80,7 +96,7 @@ const styles = StyleSheet.create({
   callControlsWrapper: {
     justifyContent: 'space-evenly',
     zIndex: 1,
-    backgroundColor: '#272A30',
+    backgroundColor: 'transparent',
   },
   iconWrapper: {
     justifyContent: 'center',

@@ -7,6 +7,7 @@ export enum ButtonTestIds {
   JOIN_MEETING = 'join-meeting-button',
   START_NEW_CALL = 'start-new-call-button',
   START_RINGING_CALL = 'start-ringing-call-button',
+  JOIN_CALL = 'stream-join-call-button',
 }
 
 export enum ComponentTestIds {

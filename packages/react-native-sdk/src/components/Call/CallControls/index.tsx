@@ -13,5 +13,4 @@ export * from './Buttons/ScreenShareToggleButton';
 export * from './IncomingCallControls';
 export * from './OutgoingCallControls';
 export * from './CallControls';
-export * from './LobbyControls';
 export * from './CallAppBar';

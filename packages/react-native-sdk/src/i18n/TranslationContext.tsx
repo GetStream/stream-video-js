@@ -50,6 +50,6 @@ export { TranslationContext, TranslationProvider };
  *
  * @example
  * const { t } = useI18n();
- * const label = t('common.join.label', 'Join');
+ * const label = t('common.you.label', 'You');
  */
 export const useI18n = useTranslationContext;

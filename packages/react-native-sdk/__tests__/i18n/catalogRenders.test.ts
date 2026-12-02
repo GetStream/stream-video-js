@@ -194,17 +194,17 @@ describe('translation catalog renders', () => {
    * keys it omitted.
    */
   it('renders English for keys a partial dictionary omits', async () => {
-    const translated = 'common.join.label';
+    const translated = 'incomingCall.accept.label';
     const omitted = 'common.you.label';
 
     const i18n = new Streami18n({ logger: () => {} });
     await i18n.init();
-    i18n.registerTranslation('de', { [translated]: 'Beitreten' });
+    i18n.registerTranslation('de', { [translated]: 'Annehmen' });
     await i18n.setLanguage('de');
 
     const render = i18n.t as unknown as Render;
 
-    expect(render(translated, copyOf(translated))).toBe('Beitreten');
+    expect(render(translated, copyOf(translated))).toBe('Annehmen');
 
     const fallback = render(omitted, copyOf(omitted));
     expect(fallback).toBe(copyOf(omitted));

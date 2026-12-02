@@ -17,7 +17,7 @@ export enum ComponentTestIds {
   PARTICIPANTS_INFO = 'stream-participants-info',
   PARTICIPANT_SCREEN_SHARING = 'stream-participant-screen-sharing',
   REACTIONS_PICKER = 'stream-reactions-picker',
-  LOBBY_CAMERA_PREVIEW = 'stream-lobby-camera-preview',
+  CAMERA_PREVIEW_VIEW = 'stream-camera-preview-view',
   SPEECH_INDICATOR = 'stream-speech-indicator',
 }
 
@@ -29,7 +29,6 @@ export enum ButtonTestIds {
   ACCEPT_CALL = 'stream-accept-call',
   REJECT_CALL = 'stream-reject-call',
   REACTION = 'stream-call-controls-reaction',
-  JOIN_CALL = 'stream-join-call-button',
   MICROPHONE_ENABLED = 'stream-microphone-toggle-enabled',
   MICROPHONE_DISABLED = 'stream-microphone-toggle-disabled',
   CAMERA_ENABLED = 'stream-camera-toggle-enabled',

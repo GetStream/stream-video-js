@@ -40,7 +40,10 @@ export const CallId = () => {
   };
 
   return (
-    <View style={[styles.container, { top: top + 8 }]} pointerEvents="box-none">
+    <View
+      style={[styles.container, { top: top + 88 }]}
+      pointerEvents="box-none"
+    >
       <Pressable
         style={styles.badge}
         onPress={onShare}
@@ -61,15 +64,13 @@ export const CallId = () => {
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: 12,
     alignItems: 'center',
     zIndex: 2,
   },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    maxWidth: '80%',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,

@@ -36,7 +36,7 @@ The suite drives the real dogfood app, push notifications, ringing and chat incl
 integrators build on. A release build talks to the `demo` environment (tokens from `pronto.getstream.io`), the one
 stream-video-buddy joins through `getstream.io/video/demos`, so both end up on the same call. There is no mock server.
 
-The flow is the Meeting mode: login (`LoginPage`) → `JoinMeetingScreen` (`CallDetailsPage`) → the SDK's `Lobby`
+The flow is the Meeting mode: login (`LoginPage`) → `JoinMeetingScreen` (`CallDetailsPage`) → the app's `Lobby`
 (`LobbyPage`) → the call (`CallPage`). The app keeps the signed-in user across launches, so `setUpStreamTestCase()`
 relaunches it before each test and signs in as a random user only when it shows the login screen (a fresh install).
 It also picks a new call id per test, which the `UserRobot` types into the call id field. The suite runs on the host,

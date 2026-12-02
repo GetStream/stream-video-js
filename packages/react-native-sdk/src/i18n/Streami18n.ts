@@ -39,7 +39,7 @@ export type Streami18nOptions = CoreStreami18nOptions<TranslationCatalog>;
  *
  * const i18n = new Streami18n({ language: 'nl' });
  * i18n.registerTranslation('nl', {
- *   'common.join.label': 'Deelnemen',
+ *   'incomingCall.accept.label': 'Accepteren',
  * });
  * ```
  *

@@ -3,20 +3,26 @@ import { StyleSheet, View } from 'react-native';
 import {
   CallContent,
   CallingState,
-  Lobby,
   NoiseCancellationProvider,
   BackgroundFiltersProvider,
   useCall,
   useCallCallingState,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { AuthProgressLoader } from './AuthProgressLoader';
 import { CallControlsComponent } from './CallControlsComponent';
 import { CallId } from './CallId';
+import { Lobby } from './Lobby';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export const MeetingUI = () => {
   const callingState = useCallCallingState();
 
   const call = useCall();
+
+  const {
+    theme: { semantics },
+  } = useTheme();
 
   // Leave the call if the call is not left and the component is unmounted.
   useEffect(() => {
@@ -35,13 +41,18 @@ export const MeetingUI = () => {
   return (
     <NoiseCancellationProvider>
       <BackgroundFiltersProvider>
-        <View style={styles.container}>
+        <SafeAreaView
+          style={[
+            styles.container,
+            { backgroundColor: semantics.backgroundCoreApp },
+          ]}
+        >
           <CallContent
             CallControls={CallControlsComponent}
             iOSPiPIncludeLocalParticipantVideo={true}
           />
           <CallId />
-        </View>
+        </SafeAreaView>
       </BackgroundFiltersProvider>
     </NoiseCancellationProvider>
   );

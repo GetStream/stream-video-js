@@ -19,7 +19,7 @@ import {
   CallAppBar as DefaultCallAppBar,
   type CallAppBarProps,
 } from '../CallControls/CallAppBar';
-import { LobbyCameraPreview } from '../Lobby';
+import { CameraPreviewView } from '../CameraPreviewView';
 import { useI18n } from '../../../i18n';
 
 /**
@@ -95,7 +95,7 @@ const Background = () => {
 
   return (
     <View style={[styles.background, outgoingCall.background]}>
-      <LobbyCameraPreview />
+      <CameraPreviewView />
     </View>
   );
 };

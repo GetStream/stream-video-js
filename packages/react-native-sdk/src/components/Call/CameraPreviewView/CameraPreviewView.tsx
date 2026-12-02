@@ -11,9 +11,9 @@ import {
 import { ComponentTestIds } from '../../../constants/TestIds';
 
 /**
- * Props for the {@link LobbyCameraPreview} component.
+ * Props for the {@link CameraPreviewView} component.
  */
-export type LobbyCameraPreviewProps = {
+export type CameraPreviewViewProps = {
   /**
    * Resembles the CSS style object-fit.
    *
@@ -27,18 +27,19 @@ export type LobbyCameraPreviewProps = {
 };
 
 /**
- * The lobby runs before the call is joined. This component drives the native
- * camera capturer directly via {@link RTCCameraPreviewView} which requires
- * no track/peer connection factory to be created.
+ * A local camera preview for screens shown before the call is joined (e.g. a
+ * lobby or an outgoing ringing call). It drives the native camera capturer
+ * directly via {@link RTCCameraPreviewView}, which requires no track or peer
+ * connection factory to be created.
  *
- * It is driven by the *intended* camera state (optimistic): the lobby camera
- * toggle only updates `optimisticStatus`; the real WebRTC track is acquired and
- * published at join.
+ * It is driven by the *intended* camera state (optimistic): pre-join camera
+ * toggles (e.g. `ToggleVideoPreviewButton`) only update
+ * `optimisticStatus`; the real WebRTC track is acquired and published at join.
  */
-export const LobbyCameraPreview = ({
+export const CameraPreviewView = ({
   style,
   objectFit = 'cover',
-}: LobbyCameraPreviewProps) => {
+}: CameraPreviewViewProps) => {
   const { optimisticIsMute, direction, selectedDevice } = useCameraState();
   const settings = useCallSettings();
 
@@ -60,7 +61,7 @@ export const LobbyCameraPreview = ({
   return (
     <RTCCameraPreviewView
       style={[StyleSheet.absoluteFill, style as any]}
-      testID={ComponentTestIds.LOBBY_CAMERA_PREVIEW}
+      testID={ComponentTestIds.CAMERA_PREVIEW_VIEW}
       isActive={wantsCamera && hasCameraPermission}
       facing={facing}
       deviceId={selectedDevice}

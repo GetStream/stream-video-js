@@ -6,7 +6,7 @@ import {
 } from '@stream-io/react-native-webrtc';
 import {
   ToggleCameraFaceButton,
-  LobbyCameraPreview,
+  CameraPreviewView,
   useTheme,
   useCameraState,
 } from '@stream-io/video-react-native-sdk';
@@ -33,7 +33,7 @@ export const LoopbackPanel = ({
             style={StyleSheet.absoluteFill}
           />
         ) : (
-          <LobbyCameraPreview style={StyleSheet.absoluteFill} />
+          <CameraPreviewView style={StyleSheet.absoluteFill} />
         )}
       </View>
 
