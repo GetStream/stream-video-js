@@ -114,6 +114,31 @@ export type RequireOnlyOne<T, Keys extends keyof T = keyof T> = Omit<T, Keys> &
     [K in Keys]-?: Required<Pick<T, K>> &
       Partial<Record<Exclude<Keys, K>, undefined>>;
   }[Keys];
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomCallData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomEventData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomMemberData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomReactionData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomUserData {}
 export interface APIError {
   /**
    * API error code
@@ -955,7 +980,7 @@ export interface CallRequest {
   team?: string;
   video?: boolean;
   members?: Array<MemberRequest>;
-  custom?: Record<string, any>;
+  custom?: CustomCallData;
   settings_override?: CallSettingsRequest;
 }
 
@@ -994,7 +1019,7 @@ export interface CallResponse {
   /**
    * Custom data for this object
    */
-  custom: Record<string, any>;
+  custom: CustomCallData;
   egress: EgressResponse;
   /**
    * CallIngressResponse is the payload for ingress settings
@@ -1775,7 +1800,7 @@ export interface CustomVideoEvent {
   /**
    * Custom data for this object
    */
-  custom: Record<string, any>;
+  custom: CustomEventData;
   /**
    * User response object
    */
@@ -2606,7 +2631,7 @@ export interface MemberRequest {
   /**
    * Custom data for this object
    */
-  custom?: Record<string, any>;
+  custom?: CustomMemberData;
 }
 
 export interface MemberResponse {
@@ -2622,7 +2647,7 @@ export interface MemberResponse {
   /**
    * Custom member response data
    */
-  custom: Record<string, any>;
+  custom: CustomMemberData;
   /**
    * User response object
    */
@@ -2745,7 +2770,7 @@ export interface OwnUserResponse {
   blocked_user_ids: Array<string>;
   devices: Array<DeviceResponse>;
   teams: Array<string>;
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   deactivated_at?: TimestampNS;
   deleted_at?: TimestampNS;
@@ -3063,7 +3088,7 @@ export interface QueryCallMembersRequest {
     };
 
     custom: {
-      type: Record<string, any>;
+      type: CustomMemberData;
       operators: '$eq' | '$exists' | '$gt' | '$gte' | '$in' | '$lt' | '$lte';
     };
 
@@ -3354,7 +3379,7 @@ export interface QueryCallsRequest {
     };
 
     custom: {
-      type: Record<string, any>;
+      type: CustomCallData;
       operators:
         | '$autocomplete'
         | '$contains'
@@ -4115,7 +4140,7 @@ export interface SendCallDataResponse {
 }
 
 export interface SendCallEventRequest {
-  custom?: Record<string, any>;
+  custom?: CustomEventData;
 }
 
 export interface SendCallEventResponse {
@@ -4128,7 +4153,7 @@ export interface SendCallEventResponse {
 export interface SendVideoReactionRequest {
   type: string;
   emoji_code?: string;
-  custom?: Record<string, any>;
+  custom?: CustomReactionData;
 }
 
 export interface SendVideoReactionResponse {
@@ -4603,7 +4628,7 @@ export interface UpdateCallRequest {
   /**
    * Custom data for this object
    */
-  custom?: Record<string, any>;
+  custom?: CustomCallData;
   settings_override?: CallSettingsRequest;
 }
 
@@ -4831,7 +4856,7 @@ export interface UserResponse {
   /**
    * Custom data for this object
    */
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   /**
    * Date of deactivation
@@ -4861,7 +4886,7 @@ export interface UserResponseCommonFields {
   updated_at: TimestampNS;
   blocked_user_ids: Array<string>;
   teams: Array<string>;
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   deactivated_at?: TimestampNS;
   deleted_at?: TimestampNS;
@@ -4879,7 +4904,7 @@ export interface UserResponsePrivacyFields {
   updated_at: TimestampNS;
   blocked_user_ids: Array<string>;
   teams: Array<string>;
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   deactivated_at?: TimestampNS;
   deleted_at?: TimestampNS;
@@ -5042,7 +5067,7 @@ export interface VideoReactionResponse {
    */
   user: UserResponse;
   emoji_code?: string;
-  custom?: Record<string, any>;
+  custom?: CustomReactionData;
 }
 
 export interface VideoReactionsResponse {
