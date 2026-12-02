@@ -106,6 +106,14 @@
   [_impl setEnableStereoAudioOutput:enable];
 }
 
+- (void)setMicrophoneMusicMode:(BOOL)music
+         bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
+                       resolve:(RCTPromiseResolveBlock)resolve
+                        reject:(RCTPromiseRejectBlock)reject {
+  // Android only
+  reject(@"E_UNSUPPORTED", @"setMicrophoneMusicMode is Android only", nil);
+}
+
 - (void)setMuteMode:(double)mode {
   [_impl setMuteMode:(NSInteger)mode];
 }

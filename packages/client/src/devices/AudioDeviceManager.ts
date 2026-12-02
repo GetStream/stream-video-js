@@ -18,7 +18,11 @@ export abstract class AudioDeviceManager<
     if (!this.call.state.settings?.audio.hifi_audio_enabled) {
       throw new Error('High Fidelity audio is not enabled for this call');
     }
-    if (isReactNative() && this.call.hasMediaEngine) {
+    if (
+      isReactNative() &&
+      this.call.hasMediaEngine &&
+      !(await this.canSwitchProfileDuringCall())
+    ) {
       throw new Error(
         'setAudioBitrateProfile must be called before joining the call.',
       );
@@ -28,6 +32,14 @@ export abstract class AudioDeviceManager<
     if (this.enabled) {
       await this.applySettingsToStream();
     }
+  }
+
+  /**
+   * Whether the React Native media engine can change this device's profile
+   * after the call's native factory exists.
+   */
+  protected async canSwitchProfileDuringCall(): Promise<boolean> {
+    return false;
   }
 
   /**

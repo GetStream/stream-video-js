@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CallControlsButton,
   OwnCapability,
+  SfuModels,
   useCall,
+  useCallSettings,
+  useMicrophoneState,
   useNoiseCancellation,
   useScreenshot,
   useTheme,
@@ -34,6 +37,7 @@ import Screenshot from '../../../assets/Screenshot';
 import Hearing from '../../../assets/Hearing';
 import { AudioOutput } from '../../../assets/AudioOutput';
 import { AudioRoutePickerDrawer } from './AudioRoutePickerDrawer';
+import { useAppI18n } from '../../../hooks/useAppI18n';
 
 /**
  * The props for the More Actions Button in the Call Controls.
@@ -75,6 +79,13 @@ export const MoreActionsButton = ({
   const [screenshotModalVisible, setScreenshotModalVisible] = useState(false);
   const [screenshotImage, setScreenshotImage] = useState<string | null>(null);
   const call = useCall();
+  const { t } = useAppI18n();
+  const settings = useCallSettings();
+  const canPublishAudio = useHasPermissions(OwnCapability.SEND_AUDIO);
+  const { microphone, audioBitrateProfile } = useMicrophoneState();
+  const { MUSIC_HIGH_QUALITY, VOICE_STANDARD_UNSPECIFIED } =
+    SfuModels.AudioBitrateProfile;
+  const musicMode = audioBitrateProfile === MUSIC_HIGH_QUALITY;
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCaptioningInProgress = useIsCallCaptioningInProgress();
   const canToggle = useHasPermissions(
@@ -149,6 +160,31 @@ export const MoreActionsButton = ({
   };
 
   const options: DrawerOption[] = [
+    ...(settings?.audio.hifi_audio_enabled && canPublishAudio
+      ? [
+          {
+            id: 'music-mode',
+            label: musicMode
+              ? t('meeting.switchToVoice.label', 'Switch microphone to voice')
+              : t('meeting.switchToMusic.label', 'Switch microphone to music'),
+            onPress: () => {
+              microphone
+                .setAudioBitrateProfile(
+                  musicMode ? VOICE_STANDARD_UNSPECIFIED : MUSIC_HIGH_QUALITY,
+                )
+                .catch((error: Error) =>
+                  Alert.alert(
+                    t(
+                      'meeting.microphoneProfileError.title',
+                      'Microphone profile change failed',
+                    ),
+                    error.message,
+                  ),
+                );
+            },
+          },
+        ]
+      : []),
     {
       id: '1',
       label: 'Feedback',
