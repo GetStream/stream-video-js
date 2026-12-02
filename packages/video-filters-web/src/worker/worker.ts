@@ -20,11 +20,24 @@ const post = (message: FromWorkerMessage, transfer: Transferable[] = []) =>
 
 const hasTrackApis = () => typeof MediaStreamTrackProcessor !== 'undefined';
 
+/**
+ * How many frames may wait on the main thread. Newer frames are dropped
+ * until it reports one done, so a busy main thread does not pile them up.
+ */
+const maxFramesInFlight = 2;
+let framesInFlight = 0;
+
 /** Sends each frame written to it to the main thread. */
 const framesToMainThread = () =>
   new WritableStream<VideoFrame>({
-    write: (frame) =>
-      post({ type: 'frame', frame }, [frame as unknown as Transferable]),
+    write: (frame) => {
+      if (framesInFlight >= maxFramesInFlight) {
+        frame.close();
+        return;
+      }
+      framesInFlight++;
+      post({ type: 'frame', frame }, [frame as unknown as Transferable]);
+    },
   });
 
 let processor: VirtualBackground | undefined;
@@ -35,6 +48,7 @@ scope.onmessage = async (e: MessageEvent<ToWorkerMessage>) => {
   switch (message.type) {
     case 'start': {
       input = message.track;
+      framesInFlight = 0;
       if (!hasTrackApis()) {
         input.stop();
         post({
@@ -66,6 +80,10 @@ scope.onmessage = async (e: MessageEvent<ToWorkerMessage>) => {
         () => post({ type: 'updated', id }),
         (error) => post({ type: 'updateError', id, message: messageOf(error) }),
       );
+      break;
+    }
+    case 'frameDone': {
+      framesInFlight = Math.max(0, framesInFlight - 1);
       break;
     }
     case 'stop': {

@@ -6,11 +6,13 @@ import type {
 
 /**
  * Messages from the main thread to the worker.
- * The input track is transferred with `start`.
+ * The input track is transferred with `start`, and `frameDone` follows each
+ * `frame` once the main thread is done with it.
  */
 export type ToWorkerMessage =
   | { type: 'start'; track: MediaStreamTrack; options: BackgroundOptions }
   | { type: 'update'; id: number; options: BackgroundEffectOptions }
+  | { type: 'frameDone' }
   | { type: 'stop' };
 
 /**

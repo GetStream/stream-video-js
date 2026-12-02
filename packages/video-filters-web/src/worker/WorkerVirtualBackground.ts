@@ -55,6 +55,7 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
   private writer?: WritableStreamDefaultWriter<VideoFrame>;
   private starting?: Promise<MediaStreamTrack>;
   private stopped = false;
+  private writeFailed = false;
 
   private pendingStart?: Deferred<void>;
   private readonly pendingUpdates = new Map<number, Deferred<void>>();
@@ -175,11 +176,17 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
         break;
       case 'frame': {
         const { frame } = message;
+        const done = () => this.post({ type: 'frameDone' });
         if (!this.writer) {
           frame.close();
+          done();
           break;
         }
-        this.writer.write(frame).catch(() => frame.close());
+        this.writer.write(frame).then(done, (error) => {
+          frame.close();
+          done();
+          this.reportWriteError(error);
+        });
         break;
       }
       case 'stats':
@@ -200,6 +207,13 @@ export class WorkerVirtualBackground implements BackgroundProcessor {
         this.disposeWorker();
         break;
     }
+  };
+
+  /** Reports the first frame that could not be written to the output. */
+  private reportWriteError = (error: unknown) => {
+    if (this.writeFailed || this.stopped) return;
+    this.writeFailed = true;
+    this.hooks.onError?.(error);
   };
 
   private fail = (error: Error) => {
