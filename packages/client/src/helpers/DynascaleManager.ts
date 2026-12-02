@@ -37,6 +37,13 @@ import { getCallExtraOpts } from './extraOpts';
 import { USER_GESTURE_EVENTS } from './userGestures';
 
 /**
+ * How long stalled remote audio elements stay detached. Chrome closes an
+ * idle audio output stream after 5 s and reuses it until then, so a shorter
+ * detach can get the same dead output back.
+ */
+const AUDIO_OUTPUT_RELEASE_MS = 6000;
+
+/**
  * A manager class that handles dynascale related tasks like:
  *
  * - binding video elements to session ids
@@ -602,10 +609,13 @@ export class DynascaleManager {
   };
 
   /**
-   * Reloads the audio elements that play any of the given remote tracks,
-   * for audio that arrives but is no longer played out. Skipped while the
-   * page is hidden or an audio interruption is in progress: a reload then
-   * would stall the same way, and the next stall report retries it.
+   * Reloads every remote audio element when any of the given remote tracks
+   * arrives but is no longer played out. All elements are detached together
+   * and get their sources back after {@link AUDIO_OUTPUT_RELEASE_MS}, so
+   * Chromium releases its shared audio output and opens a new one. Skipped
+   * while the page is hidden or an audio interruption is in progress: a
+   * reload then would stall the same way, and the next stall report retries
+   * it. `Call` only wires it up on Android Chromium.
    *
    * @internal
    *
@@ -614,13 +624,18 @@ export class DynascaleManager {
   recoverStalledAudio = (trackIds: string[]) => {
     if (document.hidden || sharedAudioContext.isInterrupted()) return;
     const stalled = new Set(trackIds);
-    this.playbackWatchdogs.forEach((watchdog) => {
-      if (watchdog.kind !== 'audio') return;
+    const audioWatchdogs = [...this.playbackWatchdogs].filter(
+      (watchdog) => watchdog.kind === 'audio',
+    );
+    const playsStalledTrack = audioWatchdogs.some((watchdog) => {
       const stream = watchdog.getSource();
-      if (!stream || !('getAudioTracks' in stream)) return;
-      const tracks = stream.getAudioTracks();
-      if (tracks.some((track) => stalled.has(track.id))) watchdog.reload();
+      if (!stream || !('getAudioTracks' in stream)) return false;
+      return stream.getAudioTracks().some((track) => stalled.has(track.id));
     });
+    if (!playsStalledTrack) return;
+    audioWatchdogs.forEach((watchdog) =>
+      watchdog.reload(AUDIO_OUTPUT_RELEASE_MS),
+    );
   };
 
   /**

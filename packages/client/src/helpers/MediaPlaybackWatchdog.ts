@@ -52,6 +52,7 @@ export class MediaPlaybackWatchdog {
   private reloads = 0;
   private nextReloadAt = 0;
   private lastStallAt: number | undefined;
+  private reloadTimer: ReturnType<typeof setTimeout> | undefined;
   private ownPause = false;
   private disposed = false;
   private stopped = false;
@@ -100,6 +101,8 @@ export class MediaPlaybackWatchdog {
     this.disposed = true;
     this.controller.abort();
     this.clearTimers();
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = undefined;
   };
 
   /**
@@ -168,7 +171,8 @@ export class MediaPlaybackWatchdog {
    * Reloads a playing element whose media no longer plays out, e.g. remote
    * audio that keeps arriving but is never rendered after an audio focus
    * loss on Android. The element reports it is playing, so a `play()` alone
-   * does nothing; re-assigning the source rebuilds its renderer.
+   * does nothing; detaching the source releases its renderer, and the source
+   * is assigned again after `detachMs`.
    *
    * Meant to be called on every stall report. Retries back off, and an
    * episode gives up after {@link MAX_RELOADS} reloads. A report that comes
@@ -176,9 +180,13 @@ export class MediaPlaybackWatchdog {
    * that has never had a user gesture isn't reloaded: the autoplay policy
    * could reject the new `play()`.
    *
+   * @param detachMs how long the element stays without a source before it
+   * gets it back. Chrome keeps an idle output stream for 5 s and hands it to
+   * the next player, so a dead stream is only dropped after that delay.
    * @returns whether the element was reloaded.
    */
-  reload = (): boolean => {
+  reload = (detachMs = 0): boolean => {
+    if (this.reloadTimer) return false;
     const now = Date.now();
     const lastStallAt = this.lastStallAt;
     this.lastStallAt = now;
@@ -211,10 +219,19 @@ export class MediaPlaybackWatchdog {
     this.attempt = 0;
     this.stopped = false;
     this.element.srcObject = null;
-    this.element.srcObject = srcObject;
-    this.attemptPlay().catch((err) => {
-      this.logger.warn(`Failed to reload ${this.kind} playback`, err);
-    });
+    const restore = () => {
+      this.reloadTimer = undefined;
+      if (this.disposed || this.element.srcObject) return;
+      this.element.srcObject = srcObject;
+      this.attemptPlay().catch((err) => {
+        this.logger.warn(`Failed to reload ${this.kind} playback`, err);
+      });
+    };
+    if (detachMs > 0) {
+      this.reloadTimer = setTimeout(restore, detachMs);
+    } else {
+      restore();
+    }
     return true;
   };
 

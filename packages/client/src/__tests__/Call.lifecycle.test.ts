@@ -934,38 +934,71 @@ describe('Call lifecycle wiring', () => {
     expect(oldSubscriber['pc'].close).toHaveBeenCalledOnce();
   });
 
-  it('recovers stalled audio playout even when tracing is disabled', async () => {
-    vi.spyOn(rtc, 'Publisher').mockImplementation(function () {
-      return fromPartial<rtc.Publisher>(makePeer());
-    });
-    vi.spyOn(rtc, 'Subscriber').mockImplementation(function () {
-      return fromPartial<rtc.Subscriber>(makePeer());
-    });
-    call['statsReportingIntervalInMs'] = 0;
-    vi.mocked(createInboundAudioStallDetector).mockClear();
+  describe('stalled audio playout', () => {
+    const ANDROID_CHROME_UA =
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36';
 
-    await call['initPublisherAndSubscriber']({
-      sfuClient: fromPartial({ tag: 'sfu' }),
-      connectionConfig: {},
-      statsOptions: fromPartial({
-        enable_rtc_stats: false,
-        reporting_interval_ms: 0,
-      }),
-      clientDetails: fromPartial({}),
-      publishOptions: [],
-      closePreviousInstances: false,
-      unifiedSessionId: 'test-session',
+    const initPeers = async (enableTracing: boolean) => {
+      vi.spyOn(rtc, 'Publisher').mockImplementation(function () {
+        return fromPartial<rtc.Publisher>(makePeer());
+      });
+      vi.spyOn(rtc, 'Subscriber').mockImplementation(function () {
+        return fromPartial<rtc.Subscriber>(makePeer());
+      });
+      call['statsReportingIntervalInMs'] = 0;
+      vi.mocked(createInboundAudioStallDetector).mockClear();
+
+      await call['initPublisherAndSubscriber']({
+        sfuClient: fromPartial({ tag: 'sfu' }),
+        connectionConfig: {},
+        statsOptions: fromPartial({
+          enable_rtc_stats: enableTracing,
+          reporting_interval_ms: 0,
+        }),
+        clientDetails: fromPartial({}),
+        publishOptions: [],
+        closePreviousInstances: false,
+        unifiedSessionId: 'test-session',
+      });
+    };
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'userAgent');
     });
 
-    expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
-    const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
-    expect(opts.onPlayoutStalled).toBe(
-      call.dynascaleManager!.recoverStalledAudio,
-    );
-    expect(opts.shouldCheck).toBe(
-      call.dynascaleManager!.hasPlayingAudioElements,
-    );
-    await call.leave();
+    it('recovers it on Android Chromium even when tracing is disabled', async () => {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: ANDROID_CHROME_UA,
+        configurable: true,
+      });
+      await initPeers(false);
+
+      expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
+      const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+      expect(opts.onPlayoutStalled).toBe(
+        call.dynascaleManager!.recoverStalledAudio,
+      );
+      expect(opts.shouldCheck).toBe(
+        call.dynascaleManager!.hasPlayingAudioElements,
+      );
+      await call.leave();
+    });
+
+    it('only traces it on other platforms', async () => {
+      await initPeers(true);
+
+      expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
+      const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+      expect(opts.onPlayoutStalled).toBeUndefined();
+      await call.leave();
+    });
+
+    it('does not watch it on other platforms when tracing is disabled', async () => {
+      await initPeers(false);
+
+      expect(createInboundAudioStallDetector).not.toHaveBeenCalled();
+      await call.leave();
+    });
   });
 
   // Controls: without a leave, the retry loop must behave exactly as before.

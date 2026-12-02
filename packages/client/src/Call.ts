@@ -119,6 +119,7 @@ import { MuteStateSync } from './helpers/MuteStateSync';
 import { DynascaleManager } from './helpers/DynascaleManager';
 import { createFirstVideoFrameDetector } from './helpers/firstVideoFrame';
 import { createInboundAudioStallDetector } from './helpers/inboundAudioStallDetector';
+import { isAndroidChromium } from './helpers/browsers';
 import { ViewportTracker } from './helpers/ViewportTracker';
 import { tracePageLifecycle } from './helpers/pageLifecycle';
 import {
@@ -1890,13 +1891,16 @@ export class Call {
 
     this.stopInboundAudioStallDetector?.();
     const dynascaleManager = this.dynascaleManager;
+    const recoverStalledAudio = isAndroidChromium()
+      ? dynascaleManager?.recoverStalledAudio
+      : undefined;
     this.stopInboundAudioStallDetector =
-      this.subscriber && (enableTracing || dynascaleManager)
+      this.subscriber && (enableTracing || recoverStalledAudio)
         ? createInboundAudioStallDetector({
             state: this.state,
             subscriber: this.subscriber,
             tracer: this.tracer,
-            onPlayoutStalled: dynascaleManager?.recoverStalledAudio,
+            onPlayoutStalled: recoverStalledAudio,
             // without tracing, it only recovers playback, so poll less
             // often and only while there is audio to recover
             ...(!enableTracing && {
