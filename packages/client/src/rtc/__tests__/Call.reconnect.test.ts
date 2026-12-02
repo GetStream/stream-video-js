@@ -2320,3 +2320,65 @@ describe('Call restorePublishedTracks', () => {
     );
   });
 });
+
+describe('Call SFU session id and the unified session id', () => {
+  const credentials = {
+    server: {
+      url: 'https://getstream.io/',
+      ws_endpoint: 'https://getstream.io/ws',
+      edge_name: 'sfu-1',
+    },
+    token: 'token',
+    ice_servers: [],
+  };
+
+  /** Runs a join until the SFU client is created; returns its `sessionId`. */
+  const sfuSessionIdOfJoin = async (call: Call) => {
+    // a `function`, not an arrow: the SDK calls it with `new`
+    vi.mocked(StreamSfuClient).mockImplementation(function () {
+      throw new Error('stop after the SFU client');
+    });
+    vi.spyOn(
+      call as unknown as { doJoinRequest: () => Promise<unknown> },
+      'doJoinRequest',
+    ).mockResolvedValue({ credentials, stats_options: {}, call: {} });
+
+    await expect(call['doJoin']()).rejects.toThrow('stop after the SFU client');
+    const calls = vi.mocked(StreamSfuClient).mock.calls;
+    expect(calls).toHaveLength(1);
+    return calls[0][0].sessionId;
+  };
+
+  afterEach(() => {
+    vi.mocked(StreamSfuClient).mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it('starts the first SFU session with the unified session id a join that declared HLS created', async () => {
+    const call = makeCall();
+    call['unifiedSessionId'] = 'unified-1';
+
+    expect(await sfuSessionIdOfJoin(call)).toBe('unified-1');
+  });
+
+  it('lets the SFU client create the first session id when there is no unified session id yet', async () => {
+    const call = makeCall();
+
+    expect(await sfuSessionIdOfJoin(call)).toBeUndefined();
+  });
+
+  it('starts a new SFU session on rejoin, keeping the unified session id', async () => {
+    const call = makeCall();
+    call['unifiedSessionId'] = 'unified-1';
+    call['credentials'] = credentials;
+    call['lastStatsOptions'] = {} as never;
+    call['sfuClient'] = {
+      sessionId: 'unified-1',
+      isHealthy: true,
+    } as unknown as StreamSfuClient;
+    call['reconnectStrategy'] = WebsocketReconnectStrategy.REJOIN;
+
+    expect(await sfuSessionIdOfJoin(call)).toBeUndefined();
+    expect(call['unifiedSessionId']).toBe('unified-1');
+  });
+});

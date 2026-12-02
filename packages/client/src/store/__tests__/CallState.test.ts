@@ -5,6 +5,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import { StreamVideoParticipant, VisibilityState } from '../../types';
 import { CallingState } from '../CallingState';
 import { CallState } from '../CallState';
+import type { VideoEvent } from '../../gen/coordinator';
 import {
   type CallState as SfuCallState,
   TrackType,
@@ -718,6 +719,125 @@ describe('CallState', () => {
           'https://example.com/playlist.m3u8',
         );
         expect(state.egress?.hls?.status).toBe('running');
+      });
+
+      describe('call.hls_broadcasting_started for HLS viewers', () => {
+        // as the backend sends it: the call has the broadcast as running
+        const startedEvent = (hls_playlist_url: string) =>
+          fromPartial<VideoEvent>({
+            type: 'call.hls_broadcasting_started',
+            hls_playlist_url,
+            call: {
+              egress: {
+                hls: { playlist_url: hls_playlist_url, status: 'running' },
+              },
+            },
+          });
+
+        it('moves an HLS viewer to the new playlist', () => {
+          const state = new CallState();
+          state.setPlaybackType({
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          });
+
+          state.updateFromEvent(startedEvent('https://cdn/new.m3u8'));
+          expect(state.playbackType).toEqual({
+            type: 'hls',
+            playlistUrl: 'https://cdn/new.m3u8',
+          });
+        });
+
+        it('leaves an HLS viewer on the same playlist alone', () => {
+          const state = new CallState();
+          const playback = {
+            type: 'hls',
+            playlistUrl: 'https://cdn/same.m3u8',
+          } as const;
+          state.setPlaybackType(playback);
+
+          state.updateFromEvent(startedEvent('https://cdn/same.m3u8'));
+          expect(state.playbackType).toBe(playback);
+        });
+
+        it.each(['http://cdn/new.m3u8', '/new.m3u8', ''])(
+          'keeps the current playlist when the restart URL is invalid (%j)',
+          (playlistUrl) => {
+            const state = new CallState();
+            const playback = {
+              type: 'hls',
+              playlistUrl: 'https://cdn/old.m3u8',
+            } as const;
+            state.setPlaybackType(playback);
+
+            state.updateFromEvent(startedEvent(playlistUrl));
+            expect(state.playbackType).toBe(playback);
+          },
+        );
+
+        it('keeps a WebRTC viewer on WebRTC', () => {
+          const state = new CallState();
+          state.updateFromEvent(startedEvent('https://cdn/new.m3u8'));
+          expect(state.playbackType.type).toBe('webrtc');
+        });
+
+        it('moves an HLS viewer to a new playlist from a refreshed call, when the event was missed', () => {
+          const state = new CallState();
+          state.setPlaybackType({
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          });
+
+          // e.g. the re-watch after the WS reconnects
+          state.updateFromCallResponse(
+            fromPartial({
+              egress: {
+                hls: {
+                  playlist_url: 'https://cdn/new.m3u8',
+                  status: 'running',
+                },
+              },
+            }),
+          );
+          expect(state.playbackType).toEqual({
+            type: 'hls',
+            playlistUrl: 'https://cdn/new.m3u8',
+          });
+        });
+
+        it('waits for a starting broadcast to run before moving to its playlist', () => {
+          const state = new CallState();
+          const playback = {
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          } as const;
+          state.setPlaybackType(playback);
+
+          // its playlists are empty placeholders until the first segment
+          state.updateFromCallResponse(
+            fromPartial({
+              egress: {
+                hls: {
+                  playlist_url: 'https://cdn/new.m3u8',
+                  status: 'starting',
+                },
+              },
+            }),
+          );
+          expect(state.playbackType).toBe(playback);
+        });
+
+        it('keeps the playlist when a refreshed call has no running broadcast', () => {
+          const state = new CallState();
+          const playback = {
+            type: 'hls',
+            playlistUrl: 'https://cdn/old.m3u8',
+          } as const;
+          state.setPlaybackType(playback);
+
+          state.updateFromCallResponse(fromPartial({ egress: {} }));
+          expect(state.playbackType).toBe(playback);
+        });
       });
 
       it('handles call.hls_broadcasting_stopped events', () => {
