@@ -5,11 +5,11 @@ import { retryInterval, timeboxed } from '../coordinator/connection/utils';
 type MediaKind = 'audio' | 'video';
 
 /** Reloads allowed per stall episode. */
-export const MAX_RELOADS = 3;
+const MAX_RELOADS = 3;
 /** The wait before the first retry of a reload, doubled for each next one. */
-export const RELOAD_BACKOFF_MS = 5000;
+const RELOAD_BACKOFF_MS = 5000;
 /** A stall reported after this quiet period starts a new episode. */
-export const RELOAD_EPISODE_GAP_MS = 30000;
+const RELOAD_EPISODE_GAP_MS = 30000;
 
 export type MediaPlaybackWatchdogOptions = {
   element: HTMLMediaElement;
@@ -395,7 +395,7 @@ export class MediaPlaybackWatchdog {
  * Whether the page has had a user gesture, so the autoplay policy lets a
  * reloaded element play. Assumed true where the browser doesn't tell.
  */
-export const hasHadUserGesture = () => {
+const hasHadUserGesture = () => {
   if (typeof navigator === 'undefined') return true;
   return navigator.userActivation?.hasBeenActive ?? true;
 };

@@ -17,12 +17,8 @@ import {
 } from 'rxjs';
 import type { BlockedAudioTracker } from './BlockedAudioTracker';
 import {
-  hasHadUserGesture,
-  MAX_RELOADS,
   MediaPlaybackWatchdog,
   type MediaPlaybackWatchdogOptions,
-  RELOAD_BACKOFF_MS,
-  RELOAD_EPISODE_GAP_MS,
 } from './MediaPlaybackWatchdog';
 import { SilentAudioPlayer } from './SilentAudioPlayer';
 import {
@@ -49,6 +45,13 @@ import { USER_GESTURE_EVENTS } from './userGestures';
 const AUDIO_OUTPUT_RELEASE_MS = 6000;
 
 /**
+ * The least time between two releases of the audio output. Releasing a dead
+ * output again costs nothing, as it plays nothing; this only spaces the
+ * retries out.
+ */
+const AUDIO_OUTPUT_RELEASE_COOLDOWN_MS = 10000;
+
+/**
  * A manager class that handles dynascale related tasks like:
  *
  * - binding video elements to session ids
@@ -64,9 +67,7 @@ export class DynascaleManager {
   private audioContextLease: AudioContextLease | undefined;
   private playbackWatchdogs = new Set<MediaPlaybackWatchdog>();
   private outputReleaseTimer: ReturnType<typeof setTimeout> | undefined;
-  private outputReleases = 0;
   private nextOutputReleaseAt = 0;
-  private lastOutputStallAt: number | undefined;
   private silentAudioPlayer: SilentAudioPlayer;
   private restartOnRearm = false;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
@@ -105,7 +106,7 @@ export class DynascaleManager {
     this.webAudioFromCallSettings = undefined;
     clearTimeout(this.outputReleaseTimer);
     this.outputReleaseTimer = undefined;
-    this.lastOutputStallAt = undefined;
+    this.nextOutputReleaseAt = 0;
     this.releaseAudioPlaybackUnlock();
     this.audioContextLease?.release();
     this.audioContextLease = undefined;
@@ -660,49 +661,22 @@ export class DynascaleManager {
    * reattaches them after {@link AUDIO_OUTPUT_RELEASE_MS} on a new output.
    * An element that gets a new source or is unbound meanwhile keeps that;
    * one that attaches during the release may pick up the dead output again,
-   * and the next stall report releases it once more.
-   *
-   * One retry budget covers all elements: retries back off, an episode
-   * gives up after {@link MAX_RELOADS} releases, and a stall reported after
-   * a quiet period starts a new episode. A page that has never had a user
-   * gesture isn't released: the autoplay policy could reject the new
-   * `play()`.
+   * and the next stall report releases it once more, after
+   * {@link AUDIO_OUTPUT_RELEASE_COOLDOWN_MS}.
    */
   private releaseAudioOutput = () => {
     const now = Date.now();
-    const lastStallAt = this.lastOutputStallAt;
-    this.lastOutputStallAt = now;
-    if (
-      lastStallAt === undefined ||
-      now - lastStallAt > RELOAD_EPISODE_GAP_MS
-    ) {
-      this.outputReleases = 0;
-      this.nextOutputReleaseAt = 0;
-    }
-    if (!hasHadUserGesture() || now < this.nextOutputReleaseAt) return;
-    if (this.outputReleases >= MAX_RELOADS) {
-      if (this.outputReleases === MAX_RELOADS) {
-        this.outputReleases += 1;
-        this.tracer.trace('mediaPlayback.releaseOutput.giveUp', null);
-      }
-      return;
-    }
-    this.outputReleases += 1;
-    this.nextOutputReleaseAt =
-      now + RELOAD_BACKOFF_MS * 2 ** (this.outputReleases - 1);
+    if (now < this.nextOutputReleaseAt) return;
+    this.nextOutputReleaseAt = now + AUDIO_OUTPUT_RELEASE_COOLDOWN_MS;
 
     const detached = [...this.playbackWatchdogs].filter(
       (watchdog) => watchdog.kind === 'audio' && watchdog.detach(),
     );
     this.tracer.trace('mediaPlayback.releaseOutput', {
-      releases: this.outputReleases,
       elements: detached.length,
     });
     this.outputReleaseTimer = setTimeout(() => {
       this.outputReleaseTimer = undefined;
-      this.tracer.trace('mediaPlayback.restoreOutput', {
-        elements: detached.length,
-      });
       detached.forEach((watchdog) => watchdog.reattach());
     }, AUDIO_OUTPUT_RELEASE_MS);
   };

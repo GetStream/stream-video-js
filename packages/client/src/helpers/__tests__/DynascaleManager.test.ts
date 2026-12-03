@@ -328,9 +328,8 @@ describe('DynascaleManager', () => {
       c.cleanup?.();
     });
 
-    it('audio: backs off and gives up output releases with one shared budget', async () => {
+    it('audio: waits 10 s between two output releases', async () => {
       vi.useFakeTimers();
-      const trace = vi.spyOn(call.tracer, 'trace');
       const a = bindPlayingAudio('session-a', 'track-a');
       vi.runAllTimers();
       const releaseOutput = async () => {
@@ -340,32 +339,12 @@ describe('DynascaleManager', () => {
         await vi.advanceTimersByTimeAsync(6000);
         return released;
       };
-      const releases = () =>
-        trace.mock.calls.filter(
-          ([tag]) => tag === 'mediaPlayback.releaseOutput',
-        ).length;
-      const giveUps = () =>
-        trace.mock.calls.filter(
-          ([tag]) => tag === 'mediaPlayback.releaseOutput.giveUp',
-        ).length;
 
-      expect(await releaseOutput()).toBe(true); // t=0, next one from 5 s
-      expect(await releaseOutput()).toBe(true); // t=6 s, next one from 16 s
-      expect(await releaseOutput()).toBe(false); // t=12 s, backing off
-      await vi.advanceTimersByTimeAsync(4000);
-      expect(await releaseOutput()).toBe(true); // t=22 s
-      expect(releases()).toBe(3);
-
-      expect(await releaseOutput()).toBe(false); // t=28 s, backing off
-      await vi.advanceTimersByTimeAsync(8000);
-      expect(await releaseOutput()).toBe(false); // t=42 s, budget spent
-      expect(await releaseOutput()).toBe(false);
-      expect(giveUps()).toBe(1);
-
-      // a stall after a quiet period starts a new episode
-      await vi.advanceTimersByTimeAsync(31000);
-      expect(await releaseOutput()).toBe(true);
-      expect(releases()).toBe(4);
+      expect(await releaseOutput()).toBe(true); // t=0, next one from 10 s
+      expect(await releaseOutput()).toBe(false); // t=6 s, too soon
+      expect(await releaseOutput()).toBe(true); // t=12 s
+      expect(await releaseOutput()).toBe(false); // t=18 s, too soon
+      expect(await releaseOutput()).toBe(true); // t=24 s, keeps retrying
 
       a.cleanup?.();
     });

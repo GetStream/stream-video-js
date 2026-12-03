@@ -38,9 +38,15 @@ export type InboundAudioStallDetectorOptions = {
   canPlayOut?: () => boolean;
 };
 
-type PlayoutSample = {
+/** The counters of one inbound audio stream, keyed by its stats id. */
+type StreamSample = {
+  trackId: string;
   packets: number;
   samples: number;
+};
+
+/** The playout stall state of one remote audio track. */
+type TrackPlayout = {
   stalledSince?: number;
   reported?: boolean;
 };
@@ -76,7 +82,12 @@ export const createInboundAudioStallDetector = ({
   let stalledSince: number | undefined;
   let stopped = false;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  let playout = new Map<string, PlayoutSample>();
+  let streams = new Map<string, StreamSample>();
+  let tracks = new Map<string, TrackPlayout>();
+  const clearPlayout = () => {
+    streams.clear();
+    tracks.clear();
+  };
 
   const reset = (now: number) => {
     lastPackets = undefined;
@@ -93,7 +104,7 @@ export const createInboundAudioStallDetector = ({
         : [];
     if (senders.length > 0 && !shouldCheck()) {
       reset(now);
-      playout.clear();
+      clearPlayout();
       return;
     }
     if (senders.length === 0) {
@@ -105,31 +116,33 @@ export const createInboundAudioStallDetector = ({
         stalledSince = undefined;
       }
       reset(now);
-      playout.clear();
+      clearPlayout();
       return;
     }
 
     const report = await subscriber.getStats();
+    // stopped while reading, e.g. the subscriber was replaced: these stats
+    // are stale and must not trace or trigger a recovery
+    if (stopped) return;
     let packets = 0;
-    const receivers = new Map<string, RTCInboundRtpStreamStats>();
+    const current = new Map<string, StreamSample>();
     report.forEach((s) => {
       if (s.type !== 'inbound-rtp' || s.kind !== 'audio') return;
       packets += s.packetsReceived ?? 0;
-      if (!s.trackIdentifier) return;
-      // a receiver may still list the stream of a previous SSRC: keep the
-      // one that has received the most packets
-      const known = receivers.get(s.trackIdentifier);
-      const knownPackets = known?.packetsReceived ?? -1;
-      if ((s.packetsReceived ?? 0) > knownPackets) {
-        receivers.set(s.trackIdentifier, s);
-      }
+      const { id, trackIdentifier, totalSamplesReceived } = s;
+      if (!trackIdentifier || totalSamplesReceived === undefined) return;
+      current.set(id, {
+        trackId: trackIdentifier,
+        packets: s.packetsReceived ?? 0,
+        samples: totalSamplesReceived,
+      });
     });
 
     checkPackets(packets, senders.length, now);
     if (canPlayOut()) {
-      checkPlayout(receivers, now);
+      checkPlayout(current, now);
     } else {
-      playout.clear();
+      clearPlayout();
     }
   };
 
@@ -167,42 +180,47 @@ export const createInboundAudioStallDetector = ({
   };
 
   /**
-   * Tracks the decoded samples of each receiver. A receiver whose packets
-   * advance while its samples don't is stalled; samples that advance, or
-   * packets that stop (a muted sender), end the stall.
+   * Tracks the decoded samples of each remote audio track. A track whose
+   * packets advance while its samples don't is stalled; samples that
+   * advance, or packets that stop (a muted sender), end the stall.
+   *
+   * Each stream is compared with its own previous reading, by stats id,
+   * before the streams of a track are combined: a receiver may still list
+   * the stream of a retired SSRC, whose frozen counters must not hide what
+   * the active stream does.
    */
-  const checkPlayout = (
-    receivers: Map<string, RTCInboundRtpStreamStats>,
-    now: number,
-  ) => {
-    const next = new Map<string, PlayoutSample>();
+  const checkPlayout = (current: Map<string, StreamSample>, now: number) => {
+    const progress = new Map<string, { flowing: boolean; playing: boolean }>();
+    current.forEach(({ trackId, packets, samples }, id) => {
+      const previous = streams.get(id);
+      const track = progress.get(trackId) ?? { flowing: false, playing: false };
+      progress.set(trackId, track);
+      if (!previous) return;
+      if (packets > previous.packets) track.flowing = true;
+      if (samples > previous.samples) track.playing = true;
+    });
+    streams = current;
+
+    const next = new Map<string, TrackPlayout>();
     const stalled: string[] = [];
     const newlyStalled: string[] = [];
     // samples of any track that advance show the audio output still works
     let anyPlaying = false;
-    receivers.forEach((s, trackId) => {
-      const { packetsReceived = 0, totalSamplesReceived } = s;
-      if (totalSamplesReceived === undefined) return;
-      const current: PlayoutSample = {
-        packets: packetsReceived,
-        samples: totalSamplesReceived,
-      };
-      next.set(trackId, current);
-      const previous = playout.get(trackId);
-      if (!previous) return;
-      const flowing = packetsReceived > previous.packets;
-      const playing = totalSamplesReceived > previous.samples;
+    progress.forEach(({ flowing, playing }, trackId) => {
+      const playout: TrackPlayout = {};
+      next.set(trackId, playout);
       if (playing) anyPlaying = true;
       if (!flowing || playing) return;
-      current.stalledSince = previous.stalledSince ?? now;
-      current.reported = previous.reported;
-      if (now - current.stalledSince < playoutStallThresholdMs) return;
+      const previous = tracks.get(trackId);
+      playout.stalledSince = previous?.stalledSince ?? now;
+      playout.reported = previous?.reported;
+      if (now - playout.stalledSince < playoutStallThresholdMs) return;
       stalled.push(trackId);
-      if (!current.reported) newlyStalled.push(trackId);
-      current.stalledSince = now;
-      current.reported = true;
+      if (!playout.reported) newlyStalled.push(trackId);
+      playout.stalledSince = now;
+      playout.reported = true;
     });
-    playout = next;
+    tracks = next;
     if (stalled.length === 0) return;
     if (newlyStalled.length > 0) {
       tracer.trace('inboundAudio.playoutStalled', { trackIds: newlyStalled });

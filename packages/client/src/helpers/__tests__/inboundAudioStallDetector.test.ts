@@ -172,7 +172,12 @@ describe('inboundAudioStallDetector', () => {
     beforeEach(() => {
       samples = 0;
       onPlayoutStalled = vi.fn();
-      receiver = { type: 'inbound-rtp', kind: 'audio', trackIdentifier: 't1' };
+      receiver = {
+        id: 'IT-t1',
+        type: 'inbound-rtp',
+        kind: 'audio',
+        trackIdentifier: 't1',
+      };
       getStats = vi.fn(async () => ({
         forEach: (cb: (s: unknown) => void) =>
           cb({
@@ -276,7 +281,41 @@ describe('inboundAudioStallDetector', () => {
       expect(onPlayoutStalled).toHaveBeenCalledTimes(2);
     });
 
-    it('uses the busiest stream when a track lists a stale one too', async () => {
+    it('ignores stats that arrive after it was stopped', async () => {
+      startWithPlayout();
+      await tick(true); // baseline
+      await tick(false); // stall starts
+      await tick(false); // 2 s, the next poll would report it
+
+      // the next read is still pending when the detector is stopped, e.g.
+      // because the subscriber is being replaced
+      let resolveStats: (report: unknown) => void = () => {};
+      getStats.mockImplementationOnce(
+        () => new Promise((resolve) => (resolveStats = resolve)),
+      );
+      packets += 100;
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+      stop?.();
+      resolveStats({
+        forEach: (cb: (s: unknown) => void) =>
+          cb({
+            ...receiver,
+            packetsReceived: packets,
+            totalSamplesReceived: samples,
+          }),
+      });
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+      expect(trace).not.toHaveBeenCalledWith(
+        'inboundAudio.playoutStalled',
+        expect.anything(),
+      );
+    });
+
+    it('is not misled by a retired stream of the same track', async () => {
+      // the retired SSRC received far more packets than the active one, but
+      // its counters are frozen
       getStats = vi.fn(async () => ({
         forEach: (cb: (s: unknown) => void) => {
           cb({
@@ -284,13 +323,41 @@ describe('inboundAudioStallDetector', () => {
             packetsReceived: packets,
             totalSamplesReceived: samples,
           });
-          cb({ ...receiver, packetsReceived: 1, totalSamplesReceived: 1 });
+          cb({
+            ...receiver,
+            id: 'IT-t1-retired',
+            packetsReceived: 1_000_000,
+            totalSamplesReceived: 960_000_000,
+          });
         },
       }));
       startWithPlayout();
       await tick(true);
       for (let i = 0; i < 3; i++) await tick(false);
       expect(onPlayoutStalled).toHaveBeenCalledWith(['t1'], true);
+    });
+
+    it('treats a track as played out while its active stream plays', async () => {
+      // a retired stream with frozen counters next to an active one that
+      // keeps playing: the track isn't stalled
+      getStats = vi.fn(async () => ({
+        forEach: (cb: (s: unknown) => void) => {
+          cb({
+            ...receiver,
+            packetsReceived: packets,
+            totalSamplesReceived: samples,
+          });
+          cb({
+            ...receiver,
+            id: 'IT-t1-retired',
+            packetsReceived: 1_000_000,
+            totalSamplesReceived: 960_000_000,
+          });
+        },
+      }));
+      startWithPlayout();
+      for (let i = 0; i < 6; i++) await tick(true);
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
     });
 
     it('tells whether any other track is still played out', async () => {
@@ -303,6 +370,7 @@ describe('inboundAudioStallDetector', () => {
             totalSamplesReceived: samples,
           });
           cb({
+            id: 'IT-t2',
             type: 'inbound-rtp',
             kind: 'audio',
             trackIdentifier: 't2',
