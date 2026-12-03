@@ -8,6 +8,8 @@
 - [React SDK](./packages/react-sdk#official-react-sdk-for-stream-video)
 - [React Native SDK](./packages/react-native-sdk#official-react-native-sdk-for-stream-video)
 - [JavaScript SDK](./packages/client#official-plain-js-sdk-and-low-level-client-for-stream-video)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
 
 ## What is Stream?
 

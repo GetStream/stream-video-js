@@ -10,6 +10,8 @@
 
 - [Register](https://getstream.io/chat/trial/) to get an API key for Stream Video
 - [React Native Video Tutorial](https://getstream.io/video/sdk/reactnative/tutorial/video-calling/)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-react-native/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://github.com/GetStream/stream-video-js/tree/main/sample-apps/react-native/dogfood)
 
 ## **What is Stream?**
