@@ -243,12 +243,6 @@ class CallService : Service() {
                                     CallNotificationManager.OptimisticState.REJECTING
                             )
                             notificationManager.updateCallNotification(callId, call)
-                            // Request Telecom disconnection here while JavaScript handles the
-                            // server rejection asynchronously from the same broadcast.
-                            processAction(
-                                    callId,
-                                    CallAction.Disconnect(DisconnectCause(DisconnectCause.REJECTED))
-                            )
                         }
                     }
                 }

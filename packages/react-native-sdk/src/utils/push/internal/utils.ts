@@ -6,7 +6,7 @@ import {
 } from '@stream-io/video-client';
 import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { pushUnsubscriptionCallbacks } from './constants';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { EndCallReason } from '@stream-io/react-native-callingx';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
@@ -117,9 +117,15 @@ export const processCallFromPushInBackground = async (
       logger.debug(
         `skipping join call as it is not in ringing or idle state from push notification. callCid: ${callFromPush.cid}`,
       );
+      // Android: a call that isn't LEFT is still owned by JS (joining, joined or reconnecting),
+      // so don't report a failure that would end it in Telecom.
+      if (Platform.OS === 'android' && callingState !== CallingState.LEFT) {
+        return;
+      }
       onIOSActionCanBeFulfilled(true);
       return;
     }
+    // Don't await anything before join(): the state could change and the failure path would end a live call.
     try {
       onIOSActionCanBeFulfilled(false);
       await callFromPush.join();
