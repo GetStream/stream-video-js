@@ -5,11 +5,11 @@ import { retryInterval, timeboxed } from '../coordinator/connection/utils';
 type MediaKind = 'audio' | 'video';
 
 /** Reloads allowed per stall episode. */
-const MAX_RELOADS = 3;
+export const MAX_RELOADS = 3;
 /** The wait before the first retry of a reload, doubled for each next one. */
-const RELOAD_BACKOFF_MS = 5000;
+export const RELOAD_BACKOFF_MS = 5000;
 /** A stall reported after this quiet period starts a new episode. */
-const RELOAD_EPISODE_GAP_MS = 30000;
+export const RELOAD_EPISODE_GAP_MS = 30000;
 
 export type MediaPlaybackWatchdogOptions = {
   element: HTMLMediaElement;
@@ -52,7 +52,7 @@ export class MediaPlaybackWatchdog {
   private reloads = 0;
   private nextReloadAt = 0;
   private lastStallAt: number | undefined;
-  private reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  private detachedSource: MediaProvider | undefined;
   private ownPause = false;
   private disposed = false;
   private stopped = false;
@@ -101,8 +101,41 @@ export class MediaPlaybackWatchdog {
     this.disposed = true;
     this.controller.abort();
     this.clearTimers();
-    clearTimeout(this.reloadTimer);
-    this.reloadTimer = undefined;
+    this.detachedSource = undefined;
+  };
+
+  /**
+   * Takes the source away from the element and cancels any scheduled
+   * recovery, e.g. so Chromium can release a dead audio output that the
+   * element keeps in use. {@link reattach} gives the same source back.
+   *
+   * @returns whether a source was detached.
+   */
+  detach = (): boolean => {
+    if (this.disposed || this.detachedSource) return false;
+    const { srcObject } = this.element;
+    if (!srcObject) return false;
+    this.clearTimers();
+    this.attempt = 0;
+    this.stopped = false;
+    this.detachedSource = srcObject;
+    this.element.srcObject = null;
+    return true;
+  };
+
+  /**
+   * Gives back the source {@link detach} took and plays it. Does nothing if
+   * nothing is detached, the watchdog was disposed, or the element got
+   * another source meanwhile.
+   */
+  reattach = () => {
+    const source = this.detachedSource;
+    this.detachedSource = undefined;
+    if (!source || this.disposed || this.element.srcObject) return;
+    this.element.srcObject = source;
+    this.attemptPlay().catch((err) => {
+      this.logger.warn(`Failed to reattach ${this.kind} playback`, err);
+    });
   };
 
   /**
@@ -171,8 +204,7 @@ export class MediaPlaybackWatchdog {
    * Reloads a playing element whose media no longer plays out, e.g. remote
    * audio that keeps arriving but is never rendered after an audio focus
    * loss on Android. The element reports it is playing, so a `play()` alone
-   * does nothing; detaching the source releases its renderer, and the source
-   * is assigned again after `detachMs`.
+   * does nothing; re-assigning the source rebuilds its renderer.
    *
    * Meant to be called on every stall report. Retries back off, and an
    * episode gives up after {@link MAX_RELOADS} reloads. A report that comes
@@ -180,13 +212,9 @@ export class MediaPlaybackWatchdog {
    * that has never had a user gesture isn't reloaded: the autoplay policy
    * could reject the new `play()`.
    *
-   * @param detachMs how long the element stays without a source before it
-   * gets it back. Chrome keeps an idle output stream for 5 s and hands it to
-   * the next player, so a dead stream is only dropped after that delay.
    * @returns whether the element was reloaded.
    */
-  reload = (detachMs = 0): boolean => {
-    if (this.reloadTimer) return false;
+  reload = (): boolean => {
     const now = Date.now();
     const lastStallAt = this.lastStallAt;
     this.lastStallAt = now;
@@ -219,19 +247,10 @@ export class MediaPlaybackWatchdog {
     this.attempt = 0;
     this.stopped = false;
     this.element.srcObject = null;
-    const restore = () => {
-      this.reloadTimer = undefined;
-      if (this.disposed || this.element.srcObject) return;
-      this.element.srcObject = srcObject;
-      this.attemptPlay().catch((err) => {
-        this.logger.warn(`Failed to reload ${this.kind} playback`, err);
-      });
-    };
-    if (detachMs > 0) {
-      this.reloadTimer = setTimeout(restore, detachMs);
-    } else {
-      restore();
-    }
+    this.element.srcObject = srcObject;
+    this.attemptPlay().catch((err) => {
+      this.logger.warn(`Failed to reload ${this.kind} playback`, err);
+    });
     return true;
   };
 
@@ -376,7 +395,7 @@ export class MediaPlaybackWatchdog {
  * Whether the page has had a user gesture, so the autoplay policy lets a
  * reloaded element play. Assumed true where the browser doesn't tell.
  */
-const hasHadUserGesture = () => {
+export const hasHadUserGesture = () => {
   if (typeof navigator === 'undefined') return true;
   return navigator.userActivation?.hasBeenActive ?? true;
 };

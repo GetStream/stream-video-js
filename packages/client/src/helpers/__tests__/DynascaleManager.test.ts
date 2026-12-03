@@ -272,6 +272,104 @@ describe('DynascaleManager', () => {
       b.cleanup?.();
     });
 
+    it('audio: releases the output even for an element in its own reload backoff', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // a quick reload of track-a puts its element in backoff
+      dynascaleManager.recoverStalledAudio(['track-a'], false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.play).toHaveBeenCalledTimes(2);
+
+      // then the whole output dies: track-a's element is detached anyway
+      dynascaleManager.recoverStalledAudio(['track-a', 'track-b'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBeNull();
+      expect(b.element.srcObject).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(b.element.srcObject).toBe(b.stream);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: keeps sources bound during an output release', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      dynascaleManager.recoverStalledAudio(['track-a'], true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // a participant joins, track-a is replaced, and b's element is unbound:
+      // the binding attaches the new sources right away
+      const c = bindPlayingAudio('session-c', 'track-c');
+      const replacement = new MediaStream();
+      call.state.updateParticipant('session-a', { audioStream: replacement });
+      b.cleanup?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.element.srcObject).toBe(c.stream);
+      expect(c.play).toHaveBeenCalledTimes(1);
+      expect(a.element.srcObject).toBe(replacement);
+
+      // the end of the release doesn't bring the old sources back
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(replacement);
+      expect(b.element.srcObject).toBeNull();
+      expect(b.play).toHaveBeenCalledTimes(1);
+      expect(c.play).toHaveBeenCalledTimes(1);
+
+      a.cleanup?.();
+      c.cleanup?.();
+    });
+
+    it('audio: backs off and gives up output releases with one shared budget', async () => {
+      vi.useFakeTimers();
+      const trace = vi.spyOn(call.tracer, 'trace');
+      const a = bindPlayingAudio('session-a', 'track-a');
+      vi.runAllTimers();
+      const releaseOutput = async () => {
+        dynascaleManager.recoverStalledAudio(['track-a'], true);
+        await vi.advanceTimersByTimeAsync(0);
+        const released = a.element.srcObject === null;
+        await vi.advanceTimersByTimeAsync(6000);
+        return released;
+      };
+      const releases = () =>
+        trace.mock.calls.filter(
+          ([tag]) => tag === 'mediaPlayback.releaseOutput',
+        ).length;
+      const giveUps = () =>
+        trace.mock.calls.filter(
+          ([tag]) => tag === 'mediaPlayback.releaseOutput.giveUp',
+        ).length;
+
+      expect(await releaseOutput()).toBe(true); // t=0, next one from 5 s
+      expect(await releaseOutput()).toBe(true); // t=6 s, next one from 16 s
+      expect(await releaseOutput()).toBe(false); // t=12 s, backing off
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(await releaseOutput()).toBe(true); // t=22 s
+      expect(releases()).toBe(3);
+
+      expect(await releaseOutput()).toBe(false); // t=28 s, backing off
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(await releaseOutput()).toBe(false); // t=42 s, budget spent
+      expect(await releaseOutput()).toBe(false);
+      expect(giveUps()).toBe(1);
+
+      // a stall after a quiet period starts a new episode
+      await vi.advanceTimersByTimeAsync(31000);
+      expect(await releaseOutput()).toBe(true);
+      expect(releases()).toBe(4);
+
+      a.cleanup?.();
+    });
+
     it('audio: resets the sinkId to the default output when the speaker is deselected', () => {
       vi.useFakeTimers();
       const audioElement = document.createElement('audio');

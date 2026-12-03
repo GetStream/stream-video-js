@@ -194,6 +194,37 @@ describe('inboundAudioStallDetector', () => {
       expect(onPlayoutStalled).toHaveBeenCalledWith(['t1'], true);
     });
 
+    it('judges a stall only on stats read after playback resumed', async () => {
+      let playing = true;
+      stop = createInboundAudioStallDetector({
+        state,
+        subscriber: { getStats } as unknown as Subscriber,
+        tracer: { trace } as unknown as Tracer,
+        playoutStallThresholdMs: 4000,
+        pollingIntervalMs: POLL_MS,
+        onPlayoutStalled,
+        canPlayOut: () => playing,
+      });
+      await tick(true); // baseline
+
+      // the elements are detached: samples stop, but nothing is judged
+      playing = false;
+      for (let i = 0; i < 4; i++) await tick(false);
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+
+      // back: the first reading is only a new baseline
+      playing = true;
+      await tick(false);
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+
+      // still not played out for the threshold after that: reported
+      await tick(false); // stall starts
+      await tick(false); // 2 s
+      expect(onPlayoutStalled).not.toHaveBeenCalled();
+      await tick(false); // 4 s
+      expect(onPlayoutStalled).toHaveBeenCalledTimes(1);
+    });
+
     it('does not report a track that is played out', async () => {
       startWithPlayout();
       for (let i = 0; i < 6; i++) await tick(true);

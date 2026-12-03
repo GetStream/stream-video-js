@@ -513,6 +513,62 @@ describe('MediaPlaybackWatchdog', () => {
     expect(play).toHaveBeenCalledTimes(1);
   });
 
+  describe('detach and reattach', () => {
+    it('takes the source away and gives the same one back', async () => {
+      setup({ state: { paused: false } });
+      const source = el.srcObject;
+
+      expect(watchdog.detach()).toBe(true);
+      expect(el.srcObject).toBeNull();
+      expect(watchdog.isPlaying()).toBe(false);
+      expect(watchdog.detach()).toBe(false);
+
+      watchdog.reattach();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.srcObject).toBe(source);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('detaches a paused element too', () => {
+      setup({ state: { paused: true } });
+      expect(watchdog.detach()).toBe(true);
+      expect(el.srcObject).toBeNull();
+    });
+
+    it('cancels a scheduled recovery', async () => {
+      el.dispatchEvent(new Event('pause'));
+      watchdog.detach();
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('does nothing without a source', () => {
+      setup({ state: { srcObject: null } });
+      expect(watchdog.detach()).toBe(false);
+      watchdog.reattach();
+      expect(el.srcObject).toBeNull();
+    });
+
+    it('keeps a source assigned while detached', async () => {
+      watchdog.detach();
+      const replacement = new MediaStream();
+      el.srcObject = replacement;
+      watchdog.reattach();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.srcObject).toBe(replacement);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('does not reattach after dispose', async () => {
+      watchdog.detach();
+      watchdog.dispose();
+      watchdog.reattach();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.srcObject).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    });
+  });
+
   describe('reload', () => {
     it('re-assigns the source of a playing element and plays it', async () => {
       watchdog.dispose();
@@ -542,56 +598,6 @@ describe('MediaPlaybackWatchdog', () => {
       expect(assigned).toEqual([null, source]);
       expect(el.srcObject).toBe(source);
       expect(play).toHaveBeenCalledTimes(1);
-    });
-
-    it('keeps the element detached for detachMs before re-assigning the source', async () => {
-      setup({ state: { paused: false } });
-      const source = el.srcObject;
-
-      expect(watchdog.reload(6000)).toBe(true);
-      expect(el.srcObject).toBeNull();
-
-      await vi.advanceTimersByTimeAsync(5999);
-      expect(el.srcObject).toBeNull();
-      expect(play).not.toHaveBeenCalled();
-
-      await vi.advanceTimersByTimeAsync(1);
-      expect(el.srcObject).toBe(source);
-      expect(play).toHaveBeenCalledTimes(1);
-    });
-
-    it('ignores reloads while a delayed reload is pending', async () => {
-      setup({ state: { paused: false } });
-
-      expect(watchdog.reload(6000)).toBe(true);
-      await vi.advanceTimersByTimeAsync(3000);
-      expect(watchdog.reload(6000)).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(3000);
-      expect(play).toHaveBeenCalledTimes(1);
-    });
-
-    it('keeps a source the binding assigned while the element was detached', async () => {
-      setup({ state: { paused: false } });
-      const next = new MediaStream();
-
-      watchdog.reload(6000);
-      el.srcObject = next;
-      await vi.advanceTimersByTimeAsync(6000);
-
-      expect(el.srcObject).toBe(next);
-      expect(play).not.toHaveBeenCalled();
-    });
-
-    it('does not re-assign the source after dispose', async () => {
-      setup({ state: { paused: false } });
-
-      watchdog.reload(6000);
-      watchdog.dispose();
-      await vi.advanceTimersByTimeAsync(6000);
-
-      expect(el.srcObject).toBeNull();
-      expect(play).not.toHaveBeenCalled();
     });
 
     it('leaves a paused element to the regular recovery', () => {

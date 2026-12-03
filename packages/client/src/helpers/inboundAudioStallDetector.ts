@@ -29,6 +29,13 @@ export type InboundAudioStallDetectorOptions = {
    * the playout check skip it while nothing could be recovered.
    */
   shouldCheck?: () => boolean;
+  /**
+   * Whether remote audio is being played at all. While it isn't, e.g. while
+   * the audio elements are detached on purpose, the playout history is
+   * dropped, so a playout stall is only judged on the stats read after
+   * playback started again.
+   */
+  canPlayOut?: () => boolean;
 };
 
 type PlayoutSample = {
@@ -61,6 +68,7 @@ export const createInboundAudioStallDetector = ({
   pollingIntervalMs = 2000,
   onPlayoutStalled,
   shouldCheck = () => true,
+  canPlayOut = () => true,
 }: InboundAudioStallDetectorOptions) => {
   const logger = videoLoggerSystem.getLogger('InboundAudioStallDetector');
   let lastPackets: number | undefined;
@@ -118,7 +126,11 @@ export const createInboundAudioStallDetector = ({
     });
 
     checkPackets(packets, senders.length, now);
-    checkPlayout(receivers, now);
+    if (canPlayOut()) {
+      checkPlayout(receivers, now);
+    } else {
+      playout.clear();
+    }
   };
 
   /**

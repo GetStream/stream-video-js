@@ -17,8 +17,12 @@ import {
 } from 'rxjs';
 import type { BlockedAudioTracker } from './BlockedAudioTracker';
 import {
+  hasHadUserGesture,
+  MAX_RELOADS,
   MediaPlaybackWatchdog,
   type MediaPlaybackWatchdogOptions,
+  RELOAD_BACKOFF_MS,
+  RELOAD_EPISODE_GAP_MS,
 } from './MediaPlaybackWatchdog';
 import { SilentAudioPlayer } from './SilentAudioPlayer';
 import {
@@ -37,7 +41,8 @@ import { getCallExtraOpts } from './extraOpts';
 import { USER_GESTURE_EVENTS } from './userGestures';
 
 /**
- * How long stalled remote audio elements stay detached. Chrome closes an
+ * How long remote audio elements stay detached to release a dead audio
+ * output. Chrome closes an
  * idle audio output stream after 5 s and reuses it until then, so a shorter
  * detach can get the same dead output back.
  */
@@ -58,6 +63,10 @@ export class DynascaleManager {
   private webAudioFromCallSettings: boolean | undefined;
   private audioContextLease: AudioContextLease | undefined;
   private playbackWatchdogs = new Set<MediaPlaybackWatchdog>();
+  private outputReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private outputReleases = 0;
+  private nextOutputReleaseAt = 0;
+  private lastOutputStallAt: number | undefined;
   private silentAudioPlayer: SilentAudioPlayer;
   private restartOnRearm = false;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,6 +103,9 @@ export class DynascaleManager {
    */
   dispose = async () => {
     this.webAudioFromCallSettings = undefined;
+    clearTimeout(this.outputReleaseTimer);
+    this.outputReleaseTimer = undefined;
+    this.lastOutputStallAt = undefined;
     this.releaseAudioPlaybackUnlock();
     this.audioContextLease?.release();
     this.audioContextLease = undefined;
@@ -614,12 +626,10 @@ export class DynascaleManager {
    * in progress: a reload then would stall the same way, and the next stall
    * report retries it. `Call` only wires it up on Android Chromium.
    *
-   * When no remote track is played out at all, the shared audio output is
-   * dead: every remote audio element is detached together and gets its
-   * source back after {@link AUDIO_OUTPUT_RELEASE_MS}, so Chromium releases
-   * that output and opens a new one. When other tracks still play, the
-   * output works: only the elements of the stalled tracks are reloaded,
-   * right away.
+   * When other tracks still play, the output works: only the elements of
+   * the stalled tracks are reloaded, right away, each within its own retry
+   * budget. When no remote track is played out at all, the shared audio
+   * output is dead and is released, see {@link releaseAudioOutput}.
    *
    * @internal
    *
@@ -627,26 +637,74 @@ export class DynascaleManager {
    * @param allStalled whether no remote audio track is played out at all.
    */
   recoverStalledAudio = (trackIds: string[], allStalled: boolean) => {
+    if (this.outputReleaseTimer) return;
     if (document.hidden || sharedAudioContext.isInterrupted()) return;
     const stalled = new Set(trackIds);
-    const audioWatchdogs = [...this.playbackWatchdogs].filter(
-      (watchdog) => watchdog.kind === 'audio',
-    );
-    const playsStalledTrack = (watchdog: MediaPlaybackWatchdog) => {
+    const stalledWatchdogs = [...this.playbackWatchdogs].filter((watchdog) => {
+      if (watchdog.kind !== 'audio') return false;
       const stream = watchdog.getSource();
       if (!stream || !('getAudioTracks' in stream)) return false;
       return stream.getAudioTracks().some((track) => stalled.has(track.id));
-    };
-    if (!allStalled) {
-      audioWatchdogs
-        .filter(playsStalledTrack)
-        .forEach((watchdog) => watchdog.reload());
+    });
+    if (stalledWatchdogs.length === 0) return;
+    if (allStalled) {
+      this.releaseAudioOutput();
+    } else {
+      stalledWatchdogs.forEach((watchdog) => watchdog.reload());
+    }
+  };
+
+  /**
+   * Detaches every remote audio element in one pass, whatever their own
+   * reload history, so Chromium closes its dead shared audio output, and
+   * reattaches them after {@link AUDIO_OUTPUT_RELEASE_MS} on a new output.
+   * An element that gets a new source or is unbound meanwhile keeps that;
+   * one that attaches during the release may pick up the dead output again,
+   * and the next stall report releases it once more.
+   *
+   * One retry budget covers all elements: retries back off, an episode
+   * gives up after {@link MAX_RELOADS} releases, and a stall reported after
+   * a quiet period starts a new episode. A page that has never had a user
+   * gesture isn't released: the autoplay policy could reject the new
+   * `play()`.
+   */
+  private releaseAudioOutput = () => {
+    const now = Date.now();
+    const lastStallAt = this.lastOutputStallAt;
+    this.lastOutputStallAt = now;
+    if (
+      lastStallAt === undefined ||
+      now - lastStallAt > RELOAD_EPISODE_GAP_MS
+    ) {
+      this.outputReleases = 0;
+      this.nextOutputReleaseAt = 0;
+    }
+    if (!hasHadUserGesture() || now < this.nextOutputReleaseAt) return;
+    if (this.outputReleases >= MAX_RELOADS) {
+      if (this.outputReleases === MAX_RELOADS) {
+        this.outputReleases += 1;
+        this.tracer.trace('mediaPlayback.releaseOutput.giveUp', null);
+      }
       return;
     }
-    if (!audioWatchdogs.some(playsStalledTrack)) return;
-    audioWatchdogs.forEach((watchdog) =>
-      watchdog.reload(AUDIO_OUTPUT_RELEASE_MS),
+    this.outputReleases += 1;
+    this.nextOutputReleaseAt =
+      now + RELOAD_BACKOFF_MS * 2 ** (this.outputReleases - 1);
+
+    const detached = [...this.playbackWatchdogs].filter(
+      (watchdog) => watchdog.kind === 'audio' && watchdog.detach(),
     );
+    this.tracer.trace('mediaPlayback.releaseOutput', {
+      releases: this.outputReleases,
+      elements: detached.length,
+    });
+    this.outputReleaseTimer = setTimeout(() => {
+      this.outputReleaseTimer = undefined;
+      this.tracer.trace('mediaPlayback.restoreOutput', {
+        elements: detached.length,
+      });
+      detached.forEach((watchdog) => watchdog.reattach());
+    }, AUDIO_OUTPUT_RELEASE_MS);
   };
 
   /**

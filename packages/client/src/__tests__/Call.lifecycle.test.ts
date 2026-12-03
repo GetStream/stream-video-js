@@ -981,6 +981,24 @@ describe('Call lifecycle wiring', () => {
       expect(opts.shouldCheck).toBe(
         call.dynascaleManager!.hasPlayingAudioElements,
       );
+      expect(opts.canPlayOut).toBe(
+        call.dynascaleManager!.hasPlayingAudioElements,
+      );
+      await call.leave();
+    });
+
+    it('judges it only while audio plays on Android Chromium with tracing', async () => {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: ANDROID_CHROME_UA,
+        configurable: true,
+      });
+      await initPeers(true);
+
+      const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+      expect(opts.shouldCheck).toBeUndefined();
+      expect(opts.canPlayOut).toBe(
+        call.dynascaleManager!.hasPlayingAudioElements,
+      );
       await call.leave();
     });
 
@@ -990,6 +1008,7 @@ describe('Call lifecycle wiring', () => {
       expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
       const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
       expect(opts.onPlayoutStalled).toBeUndefined();
+      expect(opts.canPlayOut).toBeUndefined();
       await call.leave();
     });
 
