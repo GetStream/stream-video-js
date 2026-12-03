@@ -14,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockConstruction
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
@@ -88,13 +89,14 @@ class CallEndBroadcastTest {
         verifyNoInteractions(coordinator)
     }
 
-    @Test fun notificationEndCommandStillReachesJsAndTheCoordinator() {
+    @Test fun notificationEndCommandReachesJsWithoutEndingTheCallNatively() {
         val intent = endIntent()
 
         CallEventBroadcastReceiver().onReceive(context, intent)
 
         verify(jsListener).onCallEvent(CallEvent(CallingxModuleImpl.CALL_END_ACTION, intent.extras!!))
-        verify(coordinator).leaveFromIntent(intent)
+        // JS declines first and ends the Telecom call from its leave.
+        verifyNoInteractions(coordinator)
     }
 
     private fun optimisticReceiver(service: CallService): BroadcastReceiver =
@@ -151,5 +153,8 @@ class CallEndBroadcastTest {
         verify(notifications).stopRingtone()
         verify(notifications).setOptimisticState("reused", CallNotificationManager.OptimisticState.REJECTING)
         verify(notifications).updateCallNotification("reused", call)
+        // Only the optimistic check looks the call up: a native Disconnect via processAction would
+        // look it up a second time. Telecom is ended by JS once it has declined the call.
+        verify(repository, times(1)).getCall("reused")
     }
 }
