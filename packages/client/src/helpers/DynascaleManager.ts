@@ -609,30 +609,41 @@ export class DynascaleManager {
   };
 
   /**
-   * Reloads every remote audio element when any of the given remote tracks
-   * arrives but is no longer played out. All elements are detached together
-   * and get their sources back after {@link AUDIO_OUTPUT_RELEASE_MS}, so
-   * Chromium releases its shared audio output and opens a new one. Skipped
-   * while the page is hidden or an audio interruption is in progress: a
-   * reload then would stall the same way, and the next stall report retries
-   * it. `Call` only wires it up on Android Chromium.
+   * Reloads remote audio elements whose tracks arrive but are no longer
+   * played out. Skipped while the page is hidden or an audio interruption is
+   * in progress: a reload then would stall the same way, and the next stall
+   * report retries it. `Call` only wires it up on Android Chromium.
+   *
+   * When no remote track is played out at all, the shared audio output is
+   * dead: every remote audio element is detached together and gets its
+   * source back after {@link AUDIO_OUTPUT_RELEASE_MS}, so Chromium releases
+   * that output and opens a new one. When other tracks still play, the
+   * output works: only the elements of the stalled tracks are reloaded,
+   * right away.
    *
    * @internal
    *
    * @param trackIds the ids of the stalled remote audio tracks.
+   * @param allStalled whether no remote audio track is played out at all.
    */
-  recoverStalledAudio = (trackIds: string[]) => {
+  recoverStalledAudio = (trackIds: string[], allStalled: boolean) => {
     if (document.hidden || sharedAudioContext.isInterrupted()) return;
     const stalled = new Set(trackIds);
     const audioWatchdogs = [...this.playbackWatchdogs].filter(
       (watchdog) => watchdog.kind === 'audio',
     );
-    const playsStalledTrack = audioWatchdogs.some((watchdog) => {
+    const playsStalledTrack = (watchdog: MediaPlaybackWatchdog) => {
       const stream = watchdog.getSource();
       if (!stream || !('getAudioTracks' in stream)) return false;
       return stream.getAudioTracks().some((track) => stalled.has(track.id));
-    });
-    if (!playsStalledTrack) return;
+    };
+    if (!allStalled) {
+      audioWatchdogs
+        .filter(playsStalledTrack)
+        .forEach((watchdog) => watchdog.reload());
+      return;
+    }
+    if (!audioWatchdogs.some(playsStalledTrack)) return;
     audioWatchdogs.forEach((watchdog) =>
       watchdog.reload(AUDIO_OUTPUT_RELEASE_MS),
     );

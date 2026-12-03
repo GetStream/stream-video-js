@@ -191,7 +191,7 @@ describe('inboundAudioStallDetector', () => {
       expect(onPlayoutStalled).not.toHaveBeenCalled();
       await tick(false); // 4 s
       expect(onPlayoutStalled).toHaveBeenCalledTimes(1);
-      expect(onPlayoutStalled).toHaveBeenCalledWith(['t1']);
+      expect(onPlayoutStalled).toHaveBeenCalledWith(['t1'], true);
     });
 
     it('does not report a track that is played out', async () => {
@@ -259,7 +259,41 @@ describe('inboundAudioStallDetector', () => {
       startWithPlayout();
       await tick(true);
       for (let i = 0; i < 3; i++) await tick(false);
-      expect(onPlayoutStalled).toHaveBeenCalledWith(['t1']);
+      expect(onPlayoutStalled).toHaveBeenCalledWith(['t1'], true);
+    });
+
+    it('tells whether any other track is still played out', async () => {
+      let otherSamples = 0;
+      getStats = vi.fn(async () => ({
+        forEach: (cb: (s: unknown) => void) => {
+          cb({
+            ...receiver,
+            packetsReceived: packets,
+            totalSamplesReceived: samples,
+          });
+          cb({
+            type: 'inbound-rtp',
+            kind: 'audio',
+            trackIdentifier: 't2',
+            packetsReceived: packets,
+            totalSamplesReceived: otherSamples,
+          });
+        },
+      }));
+      startWithPlayout();
+      await tick(true); // baseline
+      // t1 stalls while t2 plays: the output still works
+      for (let i = 0; i < 3; i++) {
+        otherSamples += 96000;
+        await tick(false);
+      }
+      expect(onPlayoutStalled).toHaveBeenLastCalledWith(['t1'], false);
+
+      // t2 stops playing too: the output is dead, which the next report of
+      // t1 already says, before t2 has been stalled long enough to be listed
+      await tick(false);
+      await tick(false);
+      expect(onPlayoutStalled).toHaveBeenLastCalledWith(['t1'], true);
     });
 
     it('ignores receivers that do not report decoded samples', async () => {

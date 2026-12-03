@@ -19,9 +19,11 @@ export type InboundAudioStallDetectorOptions = {
   /**
    * Called with the ids of the remote audio tracks that receive packets but
    * are no longer played out. Called again for a track that stays stalled
-   * for another `playoutStallThresholdMs`.
+   * for another `playoutStallThresholdMs`. `allStalled` is true when no
+   * remote audio track is played out at all, which points at a dead audio
+   * output rather than at the stalled tracks.
    */
-  onPlayoutStalled?: (trackIds: string[]) => void;
+  onPlayoutStalled?: (trackIds: string[], allStalled: boolean) => void;
   /**
    * Whether to read the stats on this poll. Lets a caller that only needs
    * the playout check skip it while nothing could be recovered.
@@ -164,6 +166,8 @@ export const createInboundAudioStallDetector = ({
     const next = new Map<string, PlayoutSample>();
     const stalled: string[] = [];
     const newlyStalled: string[] = [];
+    // samples of any track that advance show the audio output still works
+    let anyPlaying = false;
     receivers.forEach((s, trackId) => {
       const { packetsReceived = 0, totalSamplesReceived } = s;
       if (totalSamplesReceived === undefined) return;
@@ -176,6 +180,7 @@ export const createInboundAudioStallDetector = ({
       if (!previous) return;
       const flowing = packetsReceived > previous.packets;
       const playing = totalSamplesReceived > previous.samples;
+      if (playing) anyPlaying = true;
       if (!flowing || playing) return;
       current.stalledSince = previous.stalledSince ?? now;
       current.reported = previous.reported;
@@ -191,7 +196,7 @@ export const createInboundAudioStallDetector = ({
       tracer.trace('inboundAudio.playoutStalled', { trackIds: newlyStalled });
     }
     try {
-      onPlayoutStalled?.(stalled);
+      onPlayoutStalled?.(stalled, !anyPlaying);
     } catch (err) {
       logger.warn('Failed to recover stalled audio playout', err);
     }

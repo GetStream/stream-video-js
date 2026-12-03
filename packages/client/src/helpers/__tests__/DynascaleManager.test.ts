@@ -174,7 +174,7 @@ describe('DynascaleManager', () => {
       vi.runAllTimers();
       expect(play).toHaveBeenCalledTimes(1);
 
-      dynascaleManager.recoverStalledAudio(['other-track']);
+      dynascaleManager.recoverStalledAudio(['other-track'], true);
       await vi.advanceTimersByTimeAsync(0);
       expect(play).toHaveBeenCalledTimes(1);
 
@@ -185,14 +185,14 @@ describe('DynascaleManager', () => {
         configurable: true,
       });
       try {
-        dynascaleManager.recoverStalledAudio(['track-1']);
+        dynascaleManager.recoverStalledAudio(['track-1'], true);
         await vi.advanceTimersByTimeAsync(0);
         expect(play).toHaveBeenCalledTimes(1);
       } finally {
         Reflect.deleteProperty(document, 'hidden');
       }
 
-      dynascaleManager.recoverStalledAudio(['track-1']);
+      dynascaleManager.recoverStalledAudio(['track-1'], true);
       await vi.advanceTimersByTimeAsync(0);
       // detached until Chromium closed its idle output stream
       expect(audioElement.srcObject).toBeNull();
@@ -206,37 +206,58 @@ describe('DynascaleManager', () => {
       expect(dynascaleManager.hasPlayingAudioElements()).toBe(false);
     });
 
-    it('audio: detaches every remote audio element when one track stalls', async () => {
+    /** binds a playing audio element to a participant with one track */
+    const bindPlayingAudio = (sessionId: string, trackId: string) => {
+      const element = document.createElement('audio');
+      Object.defineProperty(element, 'srcObject', { writable: true });
+      Object.defineProperty(element, 'paused', { value: false });
+      const play = vi.spyOn(element, 'play').mockResolvedValue();
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant(sessionId, {
+        userId: `user-${sessionId}`,
+        sessionId,
+        publishedTracks: [],
+      });
+      const cleanup = dynascaleManager.bindAudioElement(
+        element,
+        sessionId,
+        'audioTrack',
+      );
+      const stream = new MediaStream();
+      vi.mocked(stream.getAudioTracks).mockReturnValue([
+        { id: trackId } as MediaStreamTrack,
+      ]);
+      call.state.updateParticipant(sessionId, { audioStream: stream });
+      return { element, play, stream, cleanup };
+    };
+
+    it('audio: reloads only the stalled element while other tracks still play', async () => {
       vi.useFakeTimers();
-      const bind = (sessionId: string, trackId: string) => {
-        const element = document.createElement('audio');
-        Object.defineProperty(element, 'srcObject', { writable: true });
-        Object.defineProperty(element, 'paused', { value: false });
-        const play = vi.spyOn(element, 'play').mockResolvedValue();
-        // @ts-expect-error incomplete data
-        call.state.updateOrAddParticipant(sessionId, {
-          userId: `user-${sessionId}`,
-          sessionId,
-          publishedTracks: [],
-        });
-        const cleanup = dynascaleManager.bindAudioElement(
-          element,
-          sessionId,
-          'audioTrack',
-        );
-        const stream = new MediaStream();
-        vi.mocked(stream.getAudioTracks).mockReturnValue([
-          { id: trackId } as MediaStreamTrack,
-        ]);
-        call.state.updateParticipant(sessionId, { audioStream: stream });
-        return { element, play, stream, cleanup };
-      };
-      const a = bind('session-a', 'track-a');
-      const b = bind('session-b', 'track-b');
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
       vi.runAllTimers();
 
-      // only track-a stalls, but the output is shared: both get detached
-      dynascaleManager.recoverStalledAudio(['track-a']);
+      // track-b still plays, so the output works: only track-a is reloaded
+      dynascaleManager.recoverStalledAudio(['track-a'], false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(a.play).toHaveBeenCalledTimes(2);
+      expect(b.element.srcObject).toBe(b.stream);
+      expect(b.play).toHaveBeenCalledTimes(1);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: detaches every remote audio element when no track plays', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // nothing plays, so the shared output is dead: both get detached, even
+      // though only track-a is reported (track-b's sender may be muted)
+      dynascaleManager.recoverStalledAudio(['track-a'], true);
       await vi.advanceTimersByTimeAsync(0);
       expect(a.element.srcObject).toBeNull();
       expect(b.element.srcObject).toBeNull();
