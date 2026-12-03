@@ -400,11 +400,17 @@ class CallingxModuleImpl(
     }
 
     fun fulfillAnswerCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS accept failed, end the call in Telecom so it doesn't stay answered with no media.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillAnswerCallAction: Accept failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.ERROR.toDouble())
     }
 
     fun fulfillEndCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS decline failed, end the call in Telecom so it doesn't keep ringing.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillEndCallAction: Decline failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.REJECTED.toDouble())
     }
 
     fun log(message: String, level: String) {
