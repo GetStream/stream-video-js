@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 60
     needs: code_review
     if: ${{ github.event_name != 'workflow_dispatch' || !github.event.inputs.platform || github.event.inputs.platform == 'ios' || github.event.inputs.platform == 'both' }}
-    runs-on: { group: scaleway-macos }
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -118,7 +118,7 @@ jobs:
     needs: build_ios
     timeout-minutes: 60
     if: ${{ (github.event_name != 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (!github.event.inputs.platform || github.event.inputs.platform == 'ios' || github.event.inputs.platform == 'both')) }}
-    runs-on: { group: scaleway-macos }
+    runs-on: macos-15
     steps:
       # The dogfood app builds the SDKs from workspace source, so a store build
       # ships whatever major the branch carries. Store releases must stay on v1,
