@@ -1257,11 +1257,9 @@ export class Call {
   reject = async (
     reason: RejectReason = 'decline',
   ): Promise<RejectCallResponse> => {
-    return withoutConcurrency(this.acceptRejectConcurrencyTag, async () => {
+    return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
-      // Other platforms can skip this wait once their reject flows are verified.
-      const skipConnectionIdWait =
-        isReactNative() && (await getClientDetails()).os?.name === 'android';
+      // An authenticated reject can run before the WebSocket connects.
       return this.streamClient.doAxiosRequest<
         RejectCallResponse,
         RejectCallRequest
@@ -1269,7 +1267,7 @@ export class Call {
         'post',
         `${this.streamClientBasePath}/reject`,
         { reason },
-        { skipConnectionIdWait },
+        { skipConnectionIdWait: true },
       );
     });
   };

@@ -140,15 +140,31 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
     }
   } else if (action === 'decline') {
+    let existingCall = videoClient.state.calls.find(
+      (c) => c.cid === call_cid && c.ringing,
+    );
+    if (!existingCall) {
+      try {
+        const [_callType, _callId] = call_cid.split(':');
+        if (!_callType || !_callId)
+          throw new Error('call_cid $call_cid is undefined');
+
+        existingCall = videoClient.call(_callType, _callId);
+        await existingCall.reject('decline');
+        onIOSActionCanBeFulfilled(false);
+      } catch (e) {
+        logger.error(
+          'processCallFromPushInBackground: failed to fetch call from push notification',
+          e,
+        );
+        onIOSActionCanBeFulfilled(true);
+      }
+      return;
+    }
     let callFromPush: Call;
     try {
-      // decline must act on the live instance if one exists (e.g. an active non-ringing call),
-      // onRingingCall only matches ringing calls and would create a duplicate instance otherwise
-      const existingCall = videoClient.state.calls.find(
-        (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
-      );
-      callFromPush =
-        existingCall ?? (await videoClient.onRingingCall(call_cid));
+      await existingCall.get();
+      callFromPush = existingCall;
     } catch (e) {
       logger.error(
         'processCallFromPushInBackground: failed to fetch call from push notification',
