@@ -114,6 +114,17 @@ export class DynascaleManager {
   };
 
   /**
+   * Replaces the silent element once the page stops capturing the mic. On
+   * iOS, an element that kept playing through the capture holds the audio
+   * route in call mode, so a Bluetooth headset stays in mono.
+   *
+   * @internal
+   */
+  onMicrophoneReleased = () => {
+    if (isIOS() && this.isSilenceAllowed()) this.silentAudioPlayer.restart();
+  };
+
+  /**
    * Stops the silent audio element and the watchers started by
    * {@link keepAudioPlaybackUnlocked}.
    */

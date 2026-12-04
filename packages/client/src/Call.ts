@@ -535,6 +535,17 @@ export class Call {
       }),
     );
 
+    let hadMicrophoneStream = false;
+    this.leaveCallHooks.add(
+      // on iOS, a released mic restarts the silent audio element
+      createSubscription(this.microphone.state.mediaStream$, (stream) => {
+        if (hadMicrophoneStream && !stream) {
+          this.dynascaleManager?.onMicrophoneReleased();
+        }
+        hadMicrophoneStream = !!stream;
+      }),
+    );
+
     this.leaveCallHooks.add(
       // handle the case when the user permissions are modified.
       createSafeAsyncSubscription(
