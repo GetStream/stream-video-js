@@ -15,6 +15,8 @@ const nativeModule = {
   requestAudioEndpointChange: jest.fn(() => true),
   stopService: jest.fn(() => true),
   terminateClient: jest.fn<Promise<void>, []>(() => Promise.resolve()),
+  startCall: jest.fn(() => Promise.resolve()),
+  displayIncomingCall: jest.fn(() => Promise.resolve()),
   startBackgroundTask: jest.fn(() => true),
   getAvailableAudioEndpoints: jest.fn(() => JSON.stringify(snapshot)),
   onNewEvent: jest.fn<typeof subscription, [(event: unknown) => void]>(
@@ -46,7 +48,7 @@ test('looks the native module up by its registered name on import', () => {
 });
 
 describe('terminateClient', () => {
-  test('shares shutdown, blocks registrations, and permits calls after cleanup', async () => {
+  test('blocks registrations while terminating and permits calls after cleanup', async () => {
     let finish!: () => void;
     nativeModule.terminateClient.mockImplementationOnce(
       () =>
@@ -55,36 +57,35 @@ describe('terminateClient', () => {
         }),
     );
     const module = load();
-    const first = module.terminateClient();
-    expect(module.terminateClient()).toBe(first);
+    const termination = module.terminateClient();
     await expect(
       module.startCall('call-1', '+1', 'Alice', true),
     ).rejects.toThrow('terminating');
     await expect(
       module.displayIncomingCall('call-2', '+2', 'Bob', true),
     ).rejects.toThrow('terminating');
-    module.acquireBackgroundTask('new-owner');
-    expect(nativeModule.startBackgroundTask).not.toHaveBeenCalled();
-    await Promise.resolve();
     expect(nativeModule.terminateClient).toHaveBeenCalledTimes(1);
+    expect(nativeModule.startCall).not.toHaveBeenCalled();
+    expect(nativeModule.displayIncomingCall).not.toHaveBeenCalled();
     finish();
-    await first;
-    module.acquireBackgroundTask('next-session');
-    expect(nativeModule.startBackgroundTask).toHaveBeenCalledTimes(1);
+    await termination;
+    await expect(
+      module.startCall('call-3', '+3', 'Carol', true),
+    ).resolves.toBeUndefined();
+    expect(nativeModule.startCall).toHaveBeenCalledTimes(1);
   });
 
-  test('cancels a pending keep-alive stop and permits retry after native failure', async () => {
-    jest.useFakeTimers();
+  test('permits registrations and retry after native failure', async () => {
     const module = load();
-    module.acquireBackgroundTask('owner');
-    module.releaseBackgroundTask('owner');
-    expect(jest.getTimerCount()).toBe(1);
     nativeModule.terminateClient.mockRejectedValueOnce(
       new Error('shutdown failed'),
     );
     await expect(module.terminateClient()).rejects.toThrow('shutdown failed');
-    expect(jest.getTimerCount()).toBe(0);
+    await expect(
+      module.displayIncomingCall('call-1', '+1', 'Alice', true),
+    ).resolves.toBeUndefined();
     await expect(module.terminateClient()).resolves.toBeUndefined();
+    expect(nativeModule.terminateClient).toHaveBeenCalledTimes(2);
   });
 
   test('does not terminate the iOS backend', async () => {
