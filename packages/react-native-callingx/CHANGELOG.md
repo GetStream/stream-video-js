@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.12.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/react-native-callingx-0.11.7...@stream-io/react-native-callingx-0.12.0) (2026-12-04)
+
+### Features
+
+- **react-native:** support @stream-io/react-native-webrtc 156 ([#2651](https://github.com/GetStream/stream-video-js/issues/2651)) ([417d77a](https://github.com/GetStream/stream-video-js/commit/417d77a8e9783b8fa7b078d9b5bf53b6ebfa3cf9))
+
+### Bug Fixes
+
+- allow opting out fgs permission from manifest ([#2641](https://github.com/GetStream/stream-video-js/issues/2641)) ([1323ecb](https://github.com/GetStream/stream-video-js/commit/1323ecb868423fadff20cb996e9d559551e98e92)), closes [#2626](https://github.com/GetStream/stream-video-js/issues/2626)
+
 ## [0.11.7](https://github.com/GetStream/stream-video-js/compare/@stream-io/react-native-callingx-0.11.6...@stream-io/react-native-callingx-0.11.7) (2026-11-13)
 
 ### Bug Fixes
