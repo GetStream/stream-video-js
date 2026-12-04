@@ -88,7 +88,7 @@ Mechanics:
 - One task, `StreamVideoKeepCallAlive`, registered once at import (`keepAliveController.registerHeadlessTask()` in `src/index.ts`). The starting service passes `backend` in the task data; native constants are in `android/.../keepalive/KeepAliveTask.kt` and must match the JS ones. The task body holds a promise until that backend's last owner releases, and returns immediately when it has no owners (e.g. callingx booting React Native from a push).
 - Both services drive the task through the shared `keepalive/HeadlessTaskManager.kt` (one task slot per service). callingx's Android module depends on the SDK's native module for it, so the two packages ship in lockstep.
 - `acquire` never throws and returns `false` on a failed start; the owner is dropped so the caller can retry.
-- `foregroundService.android.taskToRun` is deprecated and not invoked.
+- `foregroundService.android.taskToRun` was removed; app JS keeps running while the call is kept alive, so background logic lives in app code.
 
 ## Push notifications
 
