@@ -293,9 +293,6 @@ export type CallLeaveOptions = {
    */
   reject?: boolean;
 
-  /** @internal Skip the WebSocket connection ID wait for the reject request. */
-  skipConnectionIdWait?: boolean;
-
   /**
    * The reason for leaving the call.
    * This will be sent as the `reason` field in the `call.rejected` event.

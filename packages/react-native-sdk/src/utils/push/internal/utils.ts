@@ -74,7 +74,6 @@ export const processCallFromPushInBackground = async (
    * This means we wait until call.get() is done and call.join() or call.leave() is invoked (not completed) to fulfill the action
    */
   onIOSActionCanBeFulfilled: (didFail: boolean) => void,
-  skipConnectionIdWait = false,
 ) => {
   let videoClient: StreamVideoClient | undefined;
 
@@ -175,11 +174,7 @@ export const processCallFromPushInBackground = async (
       `declining call from push notification with callCid: ${callFromPush.cid} reject: ${reject}`,
     );
     try {
-      await callFromPush.leave({
-        reject,
-        reason: 'decline',
-        skipConnectionIdWait,
-      });
+      await callFromPush.leave({ reject, reason: 'decline' });
       onIOSActionCanBeFulfilled(false);
     } catch (e) {
       logger.warn(
