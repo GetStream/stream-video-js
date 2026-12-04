@@ -37,6 +37,21 @@ import { getCallExtraOpts } from './extraOpts';
 import { USER_GESTURE_EVENTS } from './userGestures';
 
 /**
+ * How long remote audio elements stay detached to release a dead audio
+ * output. Chrome closes an
+ * idle audio output stream after 5 s and reuses it until then, so a shorter
+ * detach can get the same dead output back.
+ */
+const AUDIO_OUTPUT_RELEASE_MS = 6000;
+
+/**
+ * The least time between two releases of the audio output. Releasing a dead
+ * output again costs nothing, as it plays nothing; this only spaces the
+ * retries out.
+ */
+const AUDIO_OUTPUT_RELEASE_COOLDOWN_MS = 10000;
+
+/**
  * A manager class that handles dynascale related tasks like:
  *
  * - binding video elements to session ids
@@ -51,6 +66,8 @@ export class DynascaleManager {
   private webAudioFromCallSettings: boolean | undefined;
   private audioContextLease: AudioContextLease | undefined;
   private playbackWatchdogs = new Set<MediaPlaybackWatchdog>();
+  private outputReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private nextOutputReleaseAt = 0;
   private silentAudioPlayer: SilentAudioPlayer;
   private restartOnRearm = false;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
@@ -87,6 +104,9 @@ export class DynascaleManager {
    */
   dispose = async () => {
     this.webAudioFromCallSettings = undefined;
+    clearTimeout(this.outputReleaseTimer);
+    this.outputReleaseTimer = undefined;
+    this.nextOutputReleaseAt = 0;
     this.releaseAudioPlaybackUnlock();
     this.audioContextLease?.release();
     this.audioContextLease = undefined;
@@ -610,6 +630,79 @@ export class DynascaleManager {
     this.playbackWatchdogs.add(watchdog);
     this.watchPageVisibility();
     return watchdog;
+  };
+
+  /**
+   * Reloads remote audio elements whose tracks arrive but are no longer
+   * played out. Skipped while the page is hidden or an audio interruption is
+   * in progress: a reload then would stall the same way, and the next stall
+   * report retries it. `Call` only wires it up on Android Chromium.
+   *
+   * When other tracks still play, the output works: only the elements of
+   * the stalled tracks are reloaded, right away, each within its own retry
+   * budget. When no remote track is played out at all, the shared audio
+   * output is dead and is released, see {@link releaseAudioOutput}.
+   *
+   * @internal
+   *
+   * @param trackIds the ids of the stalled remote audio tracks.
+   * @param allStalled whether no remote audio track is played out at all.
+   */
+  recoverStalledAudio = (trackIds: string[], allStalled: boolean) => {
+    if (this.outputReleaseTimer) return;
+    if (document.hidden || sharedAudioContext.isInterrupted()) return;
+    const stalled = new Set(trackIds);
+    const stalledWatchdogs = [...this.playbackWatchdogs].filter((watchdog) => {
+      if (watchdog.kind !== 'audio') return false;
+      const stream = watchdog.getSource();
+      if (!stream || !('getAudioTracks' in stream)) return false;
+      return stream.getAudioTracks().some((track) => stalled.has(track.id));
+    });
+    if (stalledWatchdogs.length === 0) return;
+    if (allStalled) {
+      this.releaseAudioOutput();
+    } else {
+      stalledWatchdogs.forEach((watchdog) => watchdog.reload());
+    }
+  };
+
+  /**
+   * Detaches every remote audio element in one pass, whatever their own
+   * reload history, so Chromium closes its dead shared audio output, and
+   * reattaches them after {@link AUDIO_OUTPUT_RELEASE_MS} on a new output.
+   * An element that gets a new source or is unbound meanwhile keeps that;
+   * one that attaches during the release may pick up the dead output again,
+   * and the next stall report releases it once more, after
+   * {@link AUDIO_OUTPUT_RELEASE_COOLDOWN_MS}.
+   */
+  private releaseAudioOutput = () => {
+    const now = Date.now();
+    if (now < this.nextOutputReleaseAt) return;
+    this.nextOutputReleaseAt = now + AUDIO_OUTPUT_RELEASE_COOLDOWN_MS;
+
+    const detached = [...this.playbackWatchdogs].filter(
+      (watchdog) => watchdog.kind === 'audio' && watchdog.detach(),
+    );
+    this.tracer.trace('mediaPlayback.releaseOutput', {
+      elements: detached.length,
+    });
+    this.outputReleaseTimer = setTimeout(() => {
+      this.outputReleaseTimer = undefined;
+      detached.forEach((watchdog) => watchdog.reattach());
+    }, AUDIO_OUTPUT_RELEASE_MS);
+  };
+
+  /**
+   * Whether any remote audio plays through an audio element, the playback
+   * that {@link recoverStalledAudio} can recover.
+   *
+   * @internal
+   */
+  hasPlayingAudioElements = () => {
+    for (const watchdog of this.playbackWatchdogs) {
+      if (watchdog.kind === 'audio' && watchdog.isPlaying()) return true;
+    }
+    return false;
   };
 
   private disposePlaybackWatchdog = (watchdog?: MediaPlaybackWatchdog) => {
