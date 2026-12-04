@@ -145,6 +145,207 @@ describe('DynascaleManager', () => {
       cleanup?.();
     });
 
+    it('audio: reloads the element of a remote track that is not played out', async () => {
+      vi.useFakeTimers();
+      const audioElement = document.createElement('audio');
+      Object.defineProperty(audioElement, 'srcObject', { writable: true });
+      Object.defineProperty(audioElement, 'paused', { value: false });
+      const play = vi.spyOn(audioElement, 'play').mockResolvedValue();
+
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant('session-id', {
+        userId: 'user-id',
+        sessionId: 'session-id',
+        publishedTracks: [],
+      });
+      const cleanup = dynascaleManager.bindAudioElement(
+        audioElement,
+        'session-id',
+        'audioTrack',
+      );
+      const mediaStream = new MediaStream();
+      vi.mocked(mediaStream.getAudioTracks).mockReturnValue([
+        { id: 'track-1' } as MediaStreamTrack,
+      ]);
+      call.state.updateParticipant('session-id', { audioStream: mediaStream });
+      vi.runAllTimers();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      dynascaleManager.recoverStalledAudio(['other-track'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(1);
+
+      expect(dynascaleManager.hasPlayingAudioElements()).toBe(true);
+
+      Object.defineProperty(document, 'hidden', {
+        value: true,
+        configurable: true,
+      });
+      try {
+        dynascaleManager.recoverStalledAudio(['track-1'], true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(play).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+
+      dynascaleManager.recoverStalledAudio(['track-1'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      // detached until Chromium closed its idle output stream
+      expect(audioElement.srcObject).toBeNull();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(audioElement.srcObject).toBe(mediaStream);
+
+      cleanup?.();
+      expect(dynascaleManager.hasPlayingAudioElements()).toBe(false);
+    });
+
+    /** binds a playing audio element to a participant with one track */
+    const bindPlayingAudio = (sessionId: string, trackId: string) => {
+      const element = document.createElement('audio');
+      Object.defineProperty(element, 'srcObject', { writable: true });
+      Object.defineProperty(element, 'paused', { value: false });
+      const play = vi.spyOn(element, 'play').mockResolvedValue();
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant(sessionId, {
+        userId: `user-${sessionId}`,
+        sessionId,
+        publishedTracks: [],
+      });
+      const cleanup = dynascaleManager.bindAudioElement(
+        element,
+        sessionId,
+        'audioTrack',
+      );
+      const stream = new MediaStream();
+      vi.mocked(stream.getAudioTracks).mockReturnValue([
+        { id: trackId } as MediaStreamTrack,
+      ]);
+      call.state.updateParticipant(sessionId, { audioStream: stream });
+      return { element, play, stream, cleanup };
+    };
+
+    it('audio: reloads only the stalled element while other tracks still play', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // track-b still plays, so the output works: only track-a is reloaded
+      dynascaleManager.recoverStalledAudio(['track-a'], false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(a.play).toHaveBeenCalledTimes(2);
+      expect(b.element.srcObject).toBe(b.stream);
+      expect(b.play).toHaveBeenCalledTimes(1);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: detaches every remote audio element when no track plays', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // nothing plays, so the shared output is dead: both get detached, even
+      // though only track-a is reported (track-b's sender may be muted)
+      dynascaleManager.recoverStalledAudio(['track-a'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBeNull();
+      expect(b.element.srcObject).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(b.element.srcObject).toBe(b.stream);
+      expect(a.play).toHaveBeenCalledTimes(2);
+      expect(b.play).toHaveBeenCalledTimes(2);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: releases the output even for an element in its own reload backoff', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // a quick reload of track-a puts its element in backoff
+      dynascaleManager.recoverStalledAudio(['track-a'], false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.play).toHaveBeenCalledTimes(2);
+
+      // then the whole output dies: track-a's element is detached anyway
+      dynascaleManager.recoverStalledAudio(['track-a', 'track-b'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBeNull();
+      expect(b.element.srcObject).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(b.element.srcObject).toBe(b.stream);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: keeps sources bound during an output release', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      dynascaleManager.recoverStalledAudio(['track-a'], true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // a participant joins, track-a is replaced, and b's element is unbound:
+      // the binding attaches the new sources right away
+      const c = bindPlayingAudio('session-c', 'track-c');
+      const replacement = new MediaStream();
+      call.state.updateParticipant('session-a', { audioStream: replacement });
+      b.cleanup?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.element.srcObject).toBe(c.stream);
+      expect(c.play).toHaveBeenCalledTimes(1);
+      expect(a.element.srcObject).toBe(replacement);
+
+      // the end of the release doesn't bring the old sources back
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(replacement);
+      expect(b.element.srcObject).toBeNull();
+      expect(b.play).toHaveBeenCalledTimes(1);
+      expect(c.play).toHaveBeenCalledTimes(1);
+
+      a.cleanup?.();
+      c.cleanup?.();
+    });
+
+    it('audio: waits 10 s between two output releases', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      vi.runAllTimers();
+      const releaseOutput = async () => {
+        dynascaleManager.recoverStalledAudio(['track-a'], true);
+        await vi.advanceTimersByTimeAsync(0);
+        const released = a.element.srcObject === null;
+        await vi.advanceTimersByTimeAsync(6000);
+        return released;
+      };
+
+      expect(await releaseOutput()).toBe(true); // t=0, next one from 10 s
+      expect(await releaseOutput()).toBe(false); // t=6 s, too soon
+      expect(await releaseOutput()).toBe(true); // t=12 s
+      expect(await releaseOutput()).toBe(false); // t=18 s, too soon
+      expect(await releaseOutput()).toBe(true); // t=24 s, keeps retrying
+
+      a.cleanup?.();
+    });
+
     it('audio: resets the sinkId to the default output when the speaker is deselected', () => {
       vi.useFakeTimers();
       const audioElement = document.createElement('audio');
