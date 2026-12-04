@@ -2,6 +2,20 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.48.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.47.4...@stream-io/video-react-native-sdk-1.48.0) (2026-12-04)
+
+### Dependency Updates
+
+- `@stream-io/noise-cancellation-react-native` updated to version `0.14.0`
+- `@stream-io/react-native-callingx` updated to version `0.12.0`
+- `@stream-io/video-filters-react-native` updated to version `0.17.0`
+- `@stream-io/video-client` updated to version `1.68.0`
+- `@stream-io/video-react-bindings` updated to version `1.23.0`
+
+### Features
+
+- **react-native:** support @stream-io/react-native-webrtc 156 ([#2651](https://github.com/GetStream/stream-video-js/issues/2651)) ([417d77a](https://github.com/GetStream/stream-video-js/commit/417d77a8e9783b8fa7b078d9b5bf53b6ebfa3cf9))
+
 ## [1.47.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.47.3...@stream-io/video-react-native-sdk-1.47.4) (2026-11-18)
 
 ### Dependency Updates
