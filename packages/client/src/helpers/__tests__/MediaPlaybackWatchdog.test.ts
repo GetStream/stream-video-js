@@ -59,7 +59,9 @@ type SetupOpts = {
   kind?: 'audio' | 'video';
   state?: FakeMediaState;
   isBlocked?: () => boolean;
+  isInterrupted?: () => boolean;
   onGiveUp?: () => void;
+  onPlayBlocked?: () => void;
 };
 
 describe('MediaPlaybackWatchdog', () => {
@@ -78,7 +80,9 @@ describe('MediaPlaybackWatchdog', () => {
       kind,
       tracer,
       isBlocked: opts.isBlocked,
+      isInterrupted: opts.isInterrupted,
       onGiveUp: opts.onGiveUp,
+      onPlayBlocked: opts.onPlayBlocked,
     });
   };
 
@@ -663,6 +667,113 @@ describe('MediaPlaybackWatchdog', () => {
       } finally {
         Reflect.deleteProperty(navigator, 'userActivation');
       }
+    });
+  });
+
+  describe('canplay while paused', () => {
+    it('attempts play() after a short grace period and recovers when playback starts', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+      play.mockImplementation(async () => {
+        setPaused(el, false);
+        el.dispatchEvent(new Event('playing'));
+      });
+
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(499);
+      expect(play).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(onPlayBlocked).not.toHaveBeenCalled();
+      expect(tracer.trace).toHaveBeenCalledWith('mediaPlayback.paused', {
+        kind: 'audio',
+        reason: 'canplay',
+      });
+    });
+
+    it('cancels the check if playing fires during the grace period', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(200);
+      setPaused(el, false);
+      el.dispatchEvent(new Event('playing'));
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(play).not.toHaveBeenCalled();
+      expect(onPlayBlocked).not.toHaveBeenCalled();
+    });
+
+    it('marks the element blocked if play() resolves while the element stays paused', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(onPlayBlocked).toHaveBeenCalledTimes(1);
+      expect(tracer.trace).toHaveBeenCalledWith(
+        'mediaPlayback.recover.blocked',
+        { kind: 'audio' },
+      );
+    });
+
+    it('marks the element blocked if play() rejects or hangs past the timeout', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+      play.mockImplementation(() => new Promise(() => {}));
+
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(onPlayBlocked).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(onPlayBlocked).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores canplay for video, playing, blocked, or interrupted elements', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ kind: 'video', onPlayBlocked });
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(play).not.toHaveBeenCalled();
+
+      setup({ state: { paused: false }, onPlayBlocked });
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(play).not.toHaveBeenCalled();
+
+      setup({ isBlocked: () => true, onPlayBlocked });
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(play).not.toHaveBeenCalled();
+
+      setup({ isInterrupted: () => true, onPlayBlocked });
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(play).not.toHaveBeenCalled();
+      expect(onPlayBlocked).not.toHaveBeenCalled();
+    });
+
+    it('lets a user gesture play immediately during the grace period without double-playing', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+      play.mockImplementation(async () => {
+        setPaused(el, false);
+        el.dispatchEvent(new Event('playing'));
+      });
+
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(100);
+      watchdog.playOnGesture();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(onPlayBlocked).not.toHaveBeenCalled();
     });
   });
 });
