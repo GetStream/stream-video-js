@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.10.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-filters-web-0.10.1...@stream-io/video-filters-web-0.10.2) (2026-12-04)
+
+### Bug Fixes
+
+- **video-filters-web:** release the WebGL context when a filter stops ([#2659](https://github.com/GetStream/stream-video-js/issues/2659)) ([ab4484e](https://github.com/GetStream/stream-video-js/commit/ab4484eed578e4efad9a3b7d6cd19afcf8d11627)), closes [GetStream/stream-video-flutter#1744](https://github.com/GetStream/stream-video-flutter/issues/1744)
+
 ## [0.10.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-filters-web-0.10.0...@stream-io/video-filters-web-0.10.1) (2026-10-30)
 
 ### Bug Fixes
