@@ -2,6 +2,18 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.47.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.46.4...@stream-io/video-react-sdk-1.47.0) (2026-12-04)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.68.0`
+- `@stream-io/video-filters-web` updated to version `0.10.2`
+- `@stream-io/video-react-bindings` updated to version `1.23.0`
+
+### Features
+
+- **react-sdk:** HLS playback for livestream viewers ([#2657](https://github.com/GetStream/stream-video-js/issues/2657)) ([7dedea0](https://github.com/GetStream/stream-video-js/commit/7dedea0f330e1c095be0940eb84710d94c4152e6)), closes [#2656](https://github.com/GetStream/stream-video-js/issues/2656) [#2656](https://github.com/GetStream/stream-video-js/issues/2656)
+
 ## [1.46.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.46.3...@stream-io/video-react-sdk-1.46.4) (2026-11-18)
 
 ### Dependency Updates
