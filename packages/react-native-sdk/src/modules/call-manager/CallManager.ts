@@ -103,28 +103,6 @@ const snapshotToState = (
  * Cross-platform audio output device picker.
  */
 class AudioDevicesManager {
-  private interruptionReassertSetup = false;
-
-  /**
-   * iOS + callingx only: re-assert the user's output pick after an interruption ends.
-   *
-   * On interruption-end iOS clears the ephemeral route override (`setPreferredInput` /
-   * `overrideOutputAudioPort`) and doesn't restore it, and callingx re-applies its config
-   * only on engine-enable — not the engine-restart of interruption recovery.
-   */
-  private ensureInterruptionReassert = () => {
-    if (this.interruptionReassertSetup) return; // subscibed once per app lifetime
-    if (Platform.OS !== 'ios' || !CallingxModule) return;
-    this.interruptionReassertSetup = true;
-    CallingxModule.addEventListener('didAudioInterruption', (event) => {
-      if (event.phase === 'ended') {
-        safeNativeCall('reapplyAudioRoute', () =>
-          NativeManager.reapplyAudioRoute(),
-        );
-      }
-    });
-  };
-
   /**
    * Get the current audio device state (available devices + the selected one).
    * Read directly from the audio session, so it works on every path.
@@ -162,7 +140,6 @@ class AudioDevicesManager {
       }
       return;
     }
-    this.ensureInterruptionReassert();
     safeNativeCall('chooseAudioDeviceEndpoint', () =>
       NativeManager.chooseAudioDeviceEndpoint(deviceId),
     );
@@ -179,9 +156,9 @@ class AudioDevicesManager {
     let active = true;
     const unsubscribes: Array<() => void> = [];
 
-    // callingx-owned route changes (Android Telecom + iOS CallKit/LiveCommunicationKit). The event is
-    // signal-only, so re-read the current state — ignoring a resolve that lands
-    // after unsubscribe, and swallowing bridge rejections.
+    // callingx-owned route changes (Android Telecom only; on iOS the SDK event below covers
+    // CallKit/LiveCommunicationKit calls too). The event is signal-only, so re-read the current
+    // state — ignoring a resolve that lands after unsubscribe, and swallowing bridge rejections.
     if (CallingxModule) {
       const cxSub = CallingxModule.addEventListener(
         'didChangeAudioRoute',
@@ -200,7 +177,7 @@ class AudioDevicesManager {
       unsubscribes.push(() => cxSub.remove());
     }
 
-    // SDK-managed route changes (non-callingx calls).
+    // SDK-sent route changes (every iOS call, non-callingx Android calls).
     const sdkSub = NativeManager.onAudioDeviceChanged(onChange);
     unsubscribes.push(() => sdkSub.remove());
 

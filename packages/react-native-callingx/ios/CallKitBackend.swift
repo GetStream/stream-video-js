@@ -2,7 +2,8 @@ import Foundation
 import CallKit
 import AVFoundation
 import UIKit
-import stream_react_native_webrtc
+import React
+import stream_video_react_native
 
 // MARK: - CallKit Backend
 /// `CallingxBackend` on CallKit (the default). Created once per process; it is the `CXProvider`
@@ -462,10 +463,6 @@ final class CallKitBackend: NSObject, CallingxBackend {
     private func sendEvent(_ name: String, body: [String: Any]?) {
         CallingxImpl.sharedInstance?.sendEvent(name, body: body)
     }
-
-    private func setDesiredEngineAvailability(_ availability: RTCAudioEngineAvailability) {
-        CallingxImpl.sharedInstance?.setDesiredEngineAvailability(availability)
-    }
 }
 
 // MARK: - CXCallObserverDelegate
@@ -492,15 +489,8 @@ extension CallKitBackend: CXProviderDelegate {
             return
         }
 
-        // Claim audio-session ownership BEFORE applySystemCallConfigurationSync:
-        // both can synchronously fire didDisable / willEnable
-        // through the ADM engine hooks, which gate on this flag.
-        CallingxSessionOwnership.callingxOwnsSession = true
-        // Gate the audio engine off until CallKit activates the AVAudioSession
-        // (provider:didActivate:). Prevents the engine starting on the wrong,
-        // CallKit-restricted timing.
-        setDesiredEngineAvailability(.none)
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
+        // Before fulfilling: the session is claimed and configured, the engine gated until didActivate.
+        StreamAudioSession.shared.callWillStart(.system, inputs: CallingxImpl.systemCallAudioInputs())
 
         sendEvent(CallingxEvents.didReceiveStartCallAction, body: [
             "callId": call.cid,
@@ -522,15 +512,8 @@ extension CallKitBackend: CXProviderDelegate {
         }
 
         CallingxLog.core.debugPublic("[CXProviderDelegate][provider:performAnswerCallAction] isSelfAnswered: \(call.isSelfAnswered)")
-        // Claim audio-session ownership BEFORE applySystemCallConfigurationSync:
-        // it can synchronously fire didDisable / willEnable
-        // through the ADM engine hooks, which gate on this flag.
-        CallingxSessionOwnership.callingxOwnsSession = true
-        // Gate the audio engine off until CallKit activates the AVAudioSession
-        // (provider:didActivate:). Prevents the engine starting on the wrong,
-        // CallKit-restricted timing.
-        setDesiredEngineAvailability(.none)
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
+        // Before fulfilling: the session is claimed and configured, the engine gated until didActivate.
+        StreamAudioSession.shared.callWillStart(.system, inputs: CallingxImpl.systemCallAudioInputs())
 
         let source = call.isSelfAnswered ? "app" : "sys"
         sendEvent(CallingxEvents.performAnswerCallAction, body: [
@@ -672,38 +655,13 @@ extension CallKitBackend: CXProviderDelegate {
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         CallingxLog.core.debugPublic("[CXProviderDelegate][provider:didActivateAudioSession] category=\(audioSession.category) mode=\(audioSession.mode)")
-        // Re-claim ownership BEFORE notifying WebRTC. Handles the PSTN/Siri
-        // interruption-resume case: didDeactivate cleared the flag if the call
-        // had ended, but for an interruption the call is still tracked and
-        // ownership was preserved — re-asserting here is a no-op then, and
-        // closes any edge case where it had been cleared.
-        CallingxSessionOwnership.callingxOwnsSession = true
-
-        // CallKit may activate with its own category/mode; re-apply VoIP preset
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
-
-        // CallKit owns the session timing now — allow the audio engine to start.
-        setDesiredEngineAvailability(.default)
-
-        // When CallKit activates the AVAudioSession, inform WebRTC as well.
-        RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
-
-        // Enable wake lock to keep the device awake during the call
-        DispatchQueue.main.async {
-            UIApplication.shared.isIdleTimerDisabled = true
-        }
+        StreamAudioSession.shared.sessionDidActivate(.system, audioSession)
 
         sendEvent(CallingxEvents.didActivateAudioSession, body: nil)
     }
 
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
         CallingxLog.core.debugPublic("[CXProviderDelegate][provider:didDeactivateAudioSession] category=\(audioSession.category) mode=\(audioSession.mode)")
-
-        // do not let webrtc audio engine auto start until after provider:didActivate:.
-        setDesiredEngineAvailability(.none)
-
-        // When CallKit deactivates the AVAudioSession, inform WebRTC as well.
-        RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
 
         // Invariant: callingx ships with maximumCallsPerCallGroup = maximumCallGroups = 1
         // (see packages/react-native-callingx/src/utils/constants.ts defaultiOSOptions).
@@ -712,15 +670,8 @@ extension CallKitBackend: CXProviderDelegate {
         //   - PSTN/Siri interruption (call still tracked, will resume via didActivate)
         // Do NOT "fix" this to handle multi-call semantics — the product does not support
         // concurrent CallKit calls. See plan: critically-review-the-implementation-zesty-spindle.
-        if let storage = uuidStorage, storage.count() == 0 {
-            CallingxSessionOwnership.callingxOwnsSession = false
-            AudioSessionManager.shared.stopRouteObserver()
-        }
-
-        // Disable wake lock when the call ends
-        DispatchQueue.main.async {
-            UIApplication.shared.isIdleTimerDisabled = false
-        }
+        let callEnded = uuidStorage.map { $0.count() == 0 } ?? false
+        StreamAudioSession.shared.sessionDidDeactivate(.system, audioSession, callEnded: callEnded)
 
         sendEvent(CallingxEvents.didDeactivateAudioSession, body: nil)
     }
@@ -763,9 +714,8 @@ extension CallKitBackend: CXProviderDelegate {
 
         // Snapshot the tracked cids before wiping storage: JS leaves exactly the calls CallKit was tracking.
         let trackedCids = uuidStorage?.allCids() ?? []
-        CallingxSessionOwnership.callingxOwnsSession = false
+        StreamAudioSession.shared.callDidEnd(.system)
         uuidStorage?.removeAllObjects()
-        AudioSessionManager.shared.stopRouteObserver()
 
         sendEvent(CallingxEvents.providerReset, body: ["callCids": trackedCids])
     }

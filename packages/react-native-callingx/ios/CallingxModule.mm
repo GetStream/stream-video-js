@@ -85,8 +85,6 @@
   };
 
   [_moduleImpl setupWithOptions:optionsDict];
-  // CallingxImpl reaches the AudioDeviceModule through WebRTCModule.
-  _moduleImpl.webRTCModule = [self.moduleRegistry moduleForName:"WebRTCModule"];
   return @YES;
 }
 

@@ -515,7 +515,6 @@ export const AudioSessionDiagnosticsTracer = () => {
               scheduleCheck('audioSessionActivated', 1000);
             },
           ),
-          callingx.addEventListener('didAudioInterruption', onInterruption),
         ]
       : [];
 
