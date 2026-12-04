@@ -69,7 +69,6 @@ export interface Spec extends TurboModule {
     params: {
       callId?: string;
       cause?: string;
-      fromNotification?: boolean;
       muted?: boolean;
       hold?: boolean;
       source?: string;
@@ -182,7 +181,6 @@ export interface Spec extends TurboModule {
     params: {
       callId?: string;
       cause?: string;
-      fromNotification?: boolean;
       muted?: boolean;
       hold?: boolean;
       source?: string;

@@ -432,7 +432,6 @@ class CallNotificationManager(
                                 CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE,
                                 getDisconnectCauseString(DisconnectCause(DisconnectCause.REJECTED))
                         )
-                        putExtra(CallingxModuleImpl.EXTRA_FROM_NOTIFICATION, true)
                         putExtra(
                                 CallingxModuleImpl.EXTRA_SOURCE,
                                 CallRepository.EventSource.SYS.name.lowercase()

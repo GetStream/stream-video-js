@@ -404,8 +404,6 @@ export type EventParams = {
     callId: string;
     cause: string;
     source: 'app' | 'sys';
-    /** True when the user taps Decline on an incoming Android call notification. */
-    fromNotification?: boolean;
   };
   didDisplayIncomingCall: {
     callId: string;

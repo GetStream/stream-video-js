@@ -807,7 +807,12 @@ export class Call {
   /**
    * Leave the call and stop the media streams that were published by the call.
    */
-  leave = async ({ reject, reason, message }: CallLeaveOptions = {}) => {
+  leave = async ({
+    reject,
+    reason,
+    message,
+    skipConnectionIdWait,
+  }: CallLeaveOptions = {}) => {
     if (this.state.callingState === CallingState.LEFT) {
       throw new Error('Cannot leave call that has already been left.');
     }
@@ -856,7 +861,7 @@ export class Call {
             reasonToEndCallReason[
               rejectReason as keyof typeof reasonToEndCallReason
             ] ?? 'rejected';
-          void this.safeReject(rejectReason);
+          void this.safeReject(rejectReason, true, { skipConnectionIdWait });
           globalThis.streamRNVideoSDK?.callingX?.endCall(this, endCallReason);
         } else {
           // if reject was undefined, we still have to cancel the call automatically
@@ -1256,6 +1261,7 @@ export class Call {
    */
   reject = async (
     reason: RejectReason = 'decline',
+    options?: Pick<CallLeaveOptions, 'skipConnectionIdWait'>,
   ): Promise<RejectCallResponse> => {
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
@@ -1266,7 +1272,7 @@ export class Call {
         'post',
         `${this.streamClientBasePath}/reject`,
         { reason },
-        { skipConnectionIdWait: true },
+        { skipConnectionIdWait: options?.skipConnectionIdWait },
       );
     });
   };
@@ -1279,9 +1285,13 @@ export class Call {
    * `false` it is logged and rethrown. Pass `false` only where the result is
    * awaited, otherwise the rethrow becomes an unhandled rejection.
    */
-  private safeReject = async (reason: RejectReason, silent: boolean = true) => {
+  private safeReject = async (
+    reason: RejectReason,
+    silent = true,
+    options?: Pick<CallLeaveOptions, 'skipConnectionIdWait'>,
+  ) => {
     try {
-      await this.reject(reason);
+      await this.reject(reason, options);
     } catch (err) {
       this.logger.warn(`Failed to reject the call, reason: ${reason}`, err);
       if (!silent) throw err;

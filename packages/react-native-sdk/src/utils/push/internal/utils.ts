@@ -8,7 +8,6 @@ import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { AppState, Platform } from 'react-native';
 import type { EndCallReason } from '@stream-io/react-native-callingx';
-import { endCallingxCall } from '../../internal/callingx/callingx';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
@@ -67,12 +66,7 @@ export const shouldCallBeEnded = (
 export const processCallFromPushInBackground = async (
   pushConfig: PushConfig,
   call_cid: string,
-  action:
-    | 'accept'
-    | 'decline'
-    | 'declineFromNotification'
-    | 'pressed'
-    | 'backgroundDelivered',
+  action: 'accept' | 'decline' | 'pressed' | 'backgroundDelivered',
   /**
    * Callback to inform iOS CallKit that the action can be fulfilled
    * Needed for iOS CallKit fullfillment of action
@@ -80,6 +74,7 @@ export const processCallFromPushInBackground = async (
    * This means we wait until call.get() is done and call.join() or call.leave() is invoked (not completed) to fulfill the action
    */
   onIOSActionCanBeFulfilled: (didFail: boolean) => void,
+  skipConnectionIdWait = false,
 ) => {
   let videoClient: StreamVideoClient | undefined;
 
@@ -94,51 +89,6 @@ export const processCallFromPushInBackground = async (
       e,
     );
     onIOSActionCanBeFulfilled(true);
-    return;
-  }
-
-  if (action === 'declineFromNotification') {
-    const separator = call_cid.indexOf(':');
-    const type = call_cid.slice(0, separator);
-    const id = call_cid.slice(separator + 1);
-    if (separator <= 0 || !id) {
-      onIOSActionCanBeFulfilled(true);
-      return;
-    }
-    const call = videoClient.call(type, id, { reuseInstance: true });
-    const isIncoming = (c: Call) =>
-      c.state.callingState === CallingState.IDLE ||
-      c.state.callingState === CallingState.RINGING;
-    if (!isIncoming(call)) return;
-    try {
-      await call.reject('decline');
-    } catch (error) {
-      logger.warn(
-        'Notification decline failed',
-        error instanceof Error ? error.message : undefined,
-      );
-    }
-    // The ring push can register its call while the reject is in flight.
-    const current =
-      videoClient.state.calls.find((c) => c.cid === call_cid) ?? call;
-    if (current !== call) {
-      for (const device of [
-        call.camera,
-        call.microphone,
-        call.screenShare,
-        call.speaker,
-      ]) {
-        device.dispose();
-      }
-    }
-    if (isIncoming(current)) {
-      await endCallingxCall(current, 'rejected');
-      if (isIncoming(current)) {
-        await current.leave({ reject: false }).catch((error) => {
-          logger.warn('Failed to leave the declined call', error);
-        });
-      }
-    }
     return;
   }
 
@@ -225,7 +175,11 @@ export const processCallFromPushInBackground = async (
       `declining call from push notification with callCid: ${callFromPush.cid} reject: ${reject}`,
     );
     try {
-      await callFromPush.leave({ reject, reason: 'decline' });
+      await callFromPush.leave({
+        reject,
+        reason: 'decline',
+        skipConnectionIdWait,
+      });
       onIOSActionCanBeFulfilled(false);
     } catch (e) {
       logger.warn(
