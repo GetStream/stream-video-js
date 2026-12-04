@@ -512,4 +512,157 @@ describe('MediaPlaybackWatchdog', () => {
 
     expect(play).toHaveBeenCalledTimes(1);
   });
+
+  describe('detach and reattach', () => {
+    it('takes the source away and gives the same one back', async () => {
+      setup({ state: { paused: false } });
+      const source = el.srcObject;
+
+      expect(watchdog.detach()).toBe(true);
+      expect(el.srcObject).toBeNull();
+      expect(watchdog.isPlaying()).toBe(false);
+      expect(watchdog.detach()).toBe(false);
+
+      watchdog.reattach();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.srcObject).toBe(source);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('detaches a paused element too', () => {
+      setup({ state: { paused: true } });
+      expect(watchdog.detach()).toBe(true);
+      expect(el.srcObject).toBeNull();
+    });
+
+    it('cancels a scheduled recovery', async () => {
+      el.dispatchEvent(new Event('pause'));
+      watchdog.detach();
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('does nothing without a source', () => {
+      setup({ state: { srcObject: null } });
+      expect(watchdog.detach()).toBe(false);
+      watchdog.reattach();
+      expect(el.srcObject).toBeNull();
+    });
+
+    it('keeps a source assigned while detached', async () => {
+      watchdog.detach();
+      const replacement = new MediaStream();
+      el.srcObject = replacement;
+      watchdog.reattach();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.srcObject).toBe(replacement);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('does not reattach after dispose', async () => {
+      watchdog.detach();
+      watchdog.dispose();
+      watchdog.reattach();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.srcObject).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reload', () => {
+    it('re-assigns the source of a playing element and plays it', async () => {
+      watchdog.dispose();
+      const source = new MediaStream();
+      const assigned: (MediaProvider | null)[] = [];
+      let current: MediaProvider | null = source;
+      el = document.createElement('audio');
+      Object.defineProperty(el, 'srcObject', {
+        get: () => current,
+        set: (value) => {
+          current = value;
+          assigned.push(value);
+        },
+      });
+      Object.defineProperty(el, 'paused', { value: false });
+      Object.defineProperty(el, 'readyState', { value: 4 });
+      play = vi.spyOn(el, 'play').mockResolvedValue();
+      watchdog = new MediaPlaybackWatchdog({
+        element: el,
+        kind: 'audio',
+        tracer,
+      });
+
+      expect(watchdog.reload()).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(assigned).toEqual([null, source]);
+      expect(el.srcObject).toBe(source);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a paused element to the regular recovery', () => {
+      setup({ state: { paused: true } });
+      expect(watchdog.reload()).toBe(false);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('does nothing without a source or after dispose', () => {
+      setup({ state: { paused: false, srcObject: null } });
+      expect(watchdog.reload()).toBe(false);
+
+      setup({ state: { paused: false } });
+      watchdog.dispose();
+      expect(watchdog.reload()).toBe(false);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    /** reports a stall every 4 s, like the detector, for `seconds` */
+    const reportStalls = async (seconds: number) => {
+      const results: boolean[] = [];
+      for (let t = 0; t < seconds; t += 4) {
+        results.push(watchdog.reload());
+        await vi.advanceTimersByTimeAsync(4000);
+      }
+      return results;
+    };
+
+    it('backs off between reloads of a stall that persists', async () => {
+      setup({ state: { paused: false } });
+      const results = await reportStalls(24);
+      // reloads at 0 s, 8 s (after 5 s) and 20 s (after 10 s)
+      expect(results).toEqual([true, false, true, false, false, true]);
+      expect(play).toHaveBeenCalledTimes(3);
+    });
+
+    it('gives up after three reloads of one stall', async () => {
+      setup({ state: { paused: false } });
+      await reportStalls(120);
+      expect(play).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts a fresh budget for a stall after a quiet period', async () => {
+      setup({ state: { paused: false } });
+      await reportStalls(60);
+      expect(play).toHaveBeenCalledTimes(3);
+
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(watchdog.reload()).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not reload before the page had a user gesture', () => {
+      setup({ state: { paused: false } });
+      Object.defineProperty(navigator, 'userActivation', {
+        value: { hasBeenActive: false },
+        configurable: true,
+      });
+      try {
+        expect(watchdog.reload()).toBe(false);
+        expect(play).not.toHaveBeenCalled();
+      } finally {
+        Reflect.deleteProperty(navigator, 'userActivation');
+      }
+    });
+  });
 });
