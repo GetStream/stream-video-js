@@ -14,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockConstruction
+import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -77,6 +78,7 @@ class CallEndBroadcastTest {
             verify(intent).putExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, true)
             verify(intent).putExtra(CallingxModuleImpl.EXTRA_CALL_ID, "reused")
             verify(intent).putExtra(CallingxModuleImpl.EXTRA_SOURCE, source.name.lowercase())
+            verify(intent, never()).putExtra(CallingxModuleImpl.EXTRA_FROM_NOTIFICATION, true)
         }
     }
 

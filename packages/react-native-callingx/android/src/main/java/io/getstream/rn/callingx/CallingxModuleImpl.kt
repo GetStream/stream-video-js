@@ -38,6 +38,7 @@ class CallingxModuleImpl(
         const val EXTRA_MUTED = "is_muted"
         const val EXTRA_ON_HOLD = "hold"
         const val EXTRA_DISCONNECT_CAUSE = "disconnect_cause"
+        const val EXTRA_FROM_NOTIFICATION = "from_notification"
         const val EXTRA_ALREADY_DISCONNECTED = "alreadyDisconnected"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_ACTION = "action_name"
@@ -539,6 +540,9 @@ class CallingxModuleImpl(
                     }
                 }
                 params.putString("cause", extras.getString(EXTRA_DISCONNECT_CAUSE))
+                if (extras.getBoolean(EXTRA_FROM_NOTIFICATION, false)) {
+                    params.putBoolean("fromNotification", true)
+                }
                 sendJSEvent("endCall", params)
             }
             CALL_INACTIVE_ACTION -> {

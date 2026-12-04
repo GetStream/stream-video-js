@@ -468,6 +468,7 @@ export class StreamClient {
     options: AxiosRequestConfig & {
       config?: AxiosRequestConfig & { maxBodyLength?: number };
       publicEndpoint?: boolean;
+      skipConnectionIdWait?: boolean;
     } = {},
   ): Promise<T> => {
     if (!options.publicEndpoint) {
@@ -475,7 +476,9 @@ export class StreamClient {
         this.tokenManager.tokenReady(),
         this.guestUserCreatePromise,
       ]);
-      // we need to wait for presence of connection id before making requests
+    }
+    if (!options.publicEndpoint && !options.skipConnectionIdWait) {
+      // Most coordinator calls also need the WebSocket connection ID.
       try {
         await this.connectionIdPromise;
       } catch {

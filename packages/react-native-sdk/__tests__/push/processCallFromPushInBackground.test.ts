@@ -5,6 +5,10 @@
  */
 
 const CALL_CID = 'default:accepted';
+const mockEndCallingxCall = jest.fn();
+jest.mock('../../src/utils/internal/callingx/callingx', () => ({
+  endCallingxCall: mockEndCallingxCall,
+}));
 
 const CallingState = {
   IDLE: 'idle',
@@ -103,3 +107,41 @@ describe('processCallFromPushInBackground — accept', () => {
     expect(call.join).toHaveBeenCalled();
   });
 });
+
+it.each([false, true])(
+  'Android notification decline skips the lookup and closes the call after reject (failure: %s)',
+  async (fail) => {
+    const order: string[] = [];
+    const call = {
+      state: { callingState: CallingState.IDLE },
+      reject: jest.fn(async () => {
+        await Promise.resolve();
+        order.push('reject settled');
+        if (fail) throw new Error('offline');
+      }),
+      leave: jest.fn().mockResolvedValue(undefined),
+    };
+    const client = {
+      call: jest.fn(() => call),
+      state: { calls: [] },
+      onRingingCall: jest.fn(),
+    };
+    mockEndCallingxCall.mockImplementationOnce(() =>
+      order.push('end native call'),
+    );
+    await setup('android')(
+      { createStreamVideoClient: async () => client },
+      CALL_CID,
+      'declineFromNotification',
+      jest.fn(),
+    );
+    expect(client.call).toHaveBeenCalledWith('default', 'accepted', {
+      reuseInstance: true,
+    });
+    expect(client.onRingingCall).not.toHaveBeenCalled();
+    expect(call.reject).toHaveBeenCalledWith('decline');
+    expect(mockEndCallingxCall).toHaveBeenCalledWith(call, 'rejected');
+    expect(call.leave).toHaveBeenCalledWith({ reject: false });
+    expect(order).toEqual(['reject settled', 'end native call']);
+  },
+);

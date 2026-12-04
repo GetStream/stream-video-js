@@ -144,7 +144,12 @@ const onAcceptCall =
 
 const onEndCall =
   (pushConfig: PushConfig) =>
-  ({ callId: call_cid, source }: EventParams['endCall']) => {
+  ({
+    callId: call_cid,
+    source,
+    cause,
+    fromNotification,
+  }: EventParams['endCall']) => {
     logger.debug(`onEndCall event call_cid: ${call_cid} source: ${source}`);
 
     if (source === 'app' || !call_cid) {
@@ -157,7 +162,9 @@ const onEndCall =
     processCallFromPushInBackground(
       pushConfig,
       call_cid,
-      'decline',
+      Platform.OS === 'android' && fromNotification && cause === 'rejected'
+        ? 'declineFromNotification'
+        : 'decline',
       (didFail) => {
         callingx.fulfillEndCallAction(call_cid, didFail);
       },

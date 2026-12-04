@@ -1259,9 +1259,14 @@ export class Call {
   ): Promise<RejectCallResponse> => {
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
-      return this.streamClient.post<RejectCallResponse, RejectCallRequest>(
+      return this.streamClient.doAxiosRequest<
+        RejectCallResponse,
+        RejectCallRequest
+      >(
+        'post',
         `${this.streamClientBasePath}/reject`,
         { reason },
+        { skipConnectionIdWait: true },
       );
     });
   };
