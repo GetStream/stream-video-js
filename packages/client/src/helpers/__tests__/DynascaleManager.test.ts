@@ -1832,6 +1832,51 @@ describe('DynascaleManager', () => {
     });
   });
 
+  describe('silent audio: mic release', () => {
+    afterEach(() => {
+      globalThis._isIOS = undefined;
+    });
+
+    const restartSpy = () =>
+      vi
+        .spyOn(dynascaleManager['silentAudioPlayer'], 'restart')
+        .mockImplementation(() => {});
+
+    it('restarts the silent element when the mic stream goes away', async () => {
+      globalThis._isIOS = true;
+      await call.setup();
+      const restart = restartSpy();
+      const subject = call.microphone.state['mediaStreamSubject'];
+
+      setCurrentValue(subject, undefined);
+      expect(restart).not.toHaveBeenCalled();
+
+      setCurrentValue(subject, new MediaStream());
+      setCurrentValue(subject, new MediaStream());
+      expect(restart).not.toHaveBeenCalled();
+
+      setCurrentValue(subject, undefined);
+      expect(restart).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not restart when the call settings turn silence off', () => {
+      globalThis._isIOS = true;
+      setCurrentValue(call.state['settingsSubject'], {
+        // @ts-expect-error partial data
+        extra_opts: { audio: { play_silence: false } },
+      });
+      const restart = restartSpy();
+      dynascaleManager.onMicrophoneReleased();
+      expect(restart).not.toHaveBeenCalled();
+    });
+
+    it('does nothing outside iOS', () => {
+      const restart = restartSpy();
+      dynascaleManager.onMicrophoneReleased();
+      expect(restart).not.toHaveBeenCalled();
+    });
+  });
+
   describe('audio settings from the call', () => {
     const setAudioSettings = (audio: object | undefined) => {
       setCurrentValue(call.state['settingsSubject'], {
