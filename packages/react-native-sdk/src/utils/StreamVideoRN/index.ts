@@ -74,14 +74,6 @@ export class StreamVideoRN {
   static updateConfig(
     updateConfig: DeepPartial<Omit<StreamVideoConfig, 'push'>>,
   ) {
-    if (updateConfig.foregroundService?.android?.taskToRun) {
-      videoLoggerSystem
-        .getLogger('StreamVideoRN.updateConfig')
-        .warn(
-          '`foregroundService.android.taskToRun` is deprecated and no longer invoked. ' +
-            'Subscribe to the call state from your app code instead.',
-        );
-    }
     this.config = deepMerge(this.config, updateConfig);
   }
 
