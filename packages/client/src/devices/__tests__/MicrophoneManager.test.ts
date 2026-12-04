@@ -693,6 +693,22 @@ describe('MicrophoneManager', () => {
         expect.objectContaining({ noiseSuppression: true }),
       );
     });
+
+    it('turns browser noise suppression back on when noise cancellation stops', async () => {
+      setMediaConstraints({ noise_suppression: true });
+      call.state.setOwnCapabilities([OwnCapability.ENABLE_NOISE_CANCELLATION]);
+      await manager.enable();
+      await manager.enableNoiseCancellation(new NoiseCancellationStub());
+
+      vi.mocked(getAudioStream).mockClear();
+      await manager.disableNoiseCancellation();
+      expect(capturedConstraints()).toContainEqual(
+        expect.objectContaining({ noiseSuppression: true }),
+      );
+      expect(capturedConstraints()).not.toContainEqual(
+        expect.objectContaining({ noiseSuppression: false }),
+      );
+    });
   });
 
   describe('Noise Cancellation', () => {

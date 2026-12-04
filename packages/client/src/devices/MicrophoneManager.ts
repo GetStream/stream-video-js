@@ -49,7 +49,6 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
   private noiseCancellationUnsubscribers: Array<() => void> = [];
   private noiseCancellationRegistration?: Promise<void>;
   private unregisterNoiseCancellation?: () => Promise<void>;
-  private disableBrowserNoiseSuppression = false;
 
   private silenceThresholdMs = 5000;
 
@@ -308,9 +307,11 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
         // no filter registration in React Native, its done in the native code on app init
         this.noiseCancellationRegistration = Promise.resolve();
       } else {
-        this.disableBrowserNoiseSuppression = true;
+        // turn the browser's own noise suppression off while it runs,
+        // so the audio isn't suppressed twice
         const registrationResult = this.registerFilter(
           noiseCancellation.toFilter(),
+          { constraints: { noiseSuppression: false } },
         );
         this.noiseCancellationRegistration = registrationResult.registered;
         this.unregisterNoiseCancellation = registrationResult.unregister;
@@ -346,7 +347,6 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
    * Disables noise cancellation for the microphone.
    */
   async disableNoiseCancellation() {
-    this.disableBrowserNoiseSuppression = false;
     await (this.unregisterNoiseCancellation?.() ?? Promise.resolve())
       .then(() => this.noiseCancellation?.disable())
       .then(() => {
@@ -523,16 +523,11 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
    * Layers the capture constraints from the call settings
    * (`extra_opts.audio.media_constraints`) under the configured ones, so
    * they only replace the SDK defaults.
-   * Turns off the browser's own noise suppression while the noise
-   * cancellation filter is registered, so the audio isn't suppressed twice.
-   * Echo cancellation and auto gain control stay as configured.
    */
   protected override getResolvedConstraints(
     constraints: MediaTrackConstraints,
   ): MediaTrackConstraints {
-    const resolved = { ...this.getCallSettingsConstraints(), ...constraints };
-    if (!this.disableBrowserNoiseSuppression) return resolved;
-    return { ...resolved, noiseSuppression: false };
+    return { ...this.getCallSettingsConstraints(), ...constraints };
   }
 
   private getCallSettingsConstraints = (): MediaTrackConstraints => {
@@ -690,12 +685,7 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
         // connected to publisher
         const stream = track
           ? new MediaStream([track])
-          : await this.getStream(
-              this.getResolvedConstraints({
-                ...this.state.defaultConstraints,
-                deviceId: { exact: deviceId },
-              }),
-            );
+          : await this.getStream(this.getCaptureConstraints(deviceId));
         this.soundDetectorCleanup = createSoundDetector(stream, (event) => {
           this.state.setSpeakingWhileMuted(event.isSoundDetected);
         });

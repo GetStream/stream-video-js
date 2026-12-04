@@ -37,6 +37,7 @@ import {
 import {
   MediaStreamFilter,
   MediaStreamFilterEntry,
+  MediaStreamFilterOptions,
   MediaStreamFilterRegistrationResult,
 } from './filters';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
@@ -127,7 +128,9 @@ export abstract class DeviceManager<
   private publishDeferred = false;
   private interruptedTrackRecovery: InterruptedTrackRecovery;
   private isRecoveringInterruptedTrack = false;
-  private filters: MediaStreamFilterEntry[] = [];
+  private filter: MediaStreamFilterEntry | undefined;
+  // the stop() of filter tracks before chainWith made it stop the parent too
+  private unchainedTrackStops = new WeakMap<MediaStreamTrack, () => void>();
   private virtualDevicesSubject = new BehaviorSubject<VirtualDeviceEntry<C>[]>(
     [],
   );
@@ -424,19 +427,27 @@ export abstract class DeviceManager<
   }
 
   /**
-   * Registers a filter that will be applied to the stream.
+   * Registers the filter applied to the stream. A device runs one filter at
+   * a time: registering a filter replaces the one that runs, if any.
    *
-   * The registered filter will get the existing stream, and it should return
-   * a new stream with the applied filter.
+   * The filter gets the device stream, and it should return a new stream
+   * with the filter applied. The filter is swapped on the live stream,
+   * without restarting the device, unless the new or the replaced filter
+   * needs its own capture constraints.
    *
    * @param filter the filter to register.
-   * @returns MediaStreamFilterRegistrationResult
+   * @param options the capture constraints the filter needs, if any.
+   * @returns `registered` resolves once the filter is applied, and
+   * `unregister` removes it. Unregistering a filter that a newer one
+   * replaced does nothing.
    */
   registerFilter(
     filter: MediaStreamFilter,
+    options: MediaStreamFilterOptions = {},
   ): MediaStreamFilterRegistrationResult {
     const entry: MediaStreamFilterEntry = {
       start: filter,
+      constraints: options.constraints,
       stop: undefined,
     };
     this.call.tracer.trace(`registerFilter.${TrackType[this.trackType]}`, null);
@@ -444,8 +455,7 @@ export abstract class DeviceManager<
       this.filterRegistrationConcurrencyTag,
       async () => {
         await settled(this.statusChangeConcurrencyTag);
-        this.filters.push(entry);
-        await this.applySettingsToStream();
+        await this.setFilter(entry);
       },
     );
 
@@ -454,9 +464,9 @@ export abstract class DeviceManager<
       unregister: () =>
         withoutConcurrency(this.filterRegistrationConcurrencyTag, async () => {
           await settled(this.statusChangeConcurrencyTag);
-          entry.stop?.();
-          this.filters = this.filters.filter((f) => f !== entry);
-          await this.applySettingsToStream();
+          // a newer filter replaced this one
+          if (this.filter !== entry) return;
+          await this.setFilter(undefined);
           this.call.tracer.trace(
             `unregisterFilter.${TrackType[this.trackType]}`,
             null,
@@ -464,6 +474,130 @@ export abstract class DeviceManager<
         }),
     };
   }
+
+  /**
+   * Replaces the filter that runs: on the live stream when it can, and by
+   * restarting the device otherwise.
+   */
+  private setFilter = async (next: MediaStreamFilterEntry | undefined) => {
+    const previous = this.filter;
+    this.filter = next;
+    if (await this.swapFilterInPlace(previous, next)) return;
+    this.stopFilter(previous);
+    await this.applySettingsToStream();
+  };
+
+  /**
+   * Starts the filter on the device stream. Resolves with the device stream
+   * itself when there is no filter, or when the filter fails to start.
+   */
+  private startFilter = async (
+    entry: MediaStreamFilterEntry | undefined,
+    rootStream: MediaStream,
+  ): Promise<MediaStream> => {
+    if (!entry) return rootStream;
+    try {
+      const { output, stop } = entry.start(rootStream);
+      entry.stop = stop;
+      return await output;
+    } catch (error) {
+      this.logger.warn('Filter failed to start and will be ignored', error);
+      return rootStream;
+    }
+  };
+
+  /**
+   * Runs the cleanup of the filter, once per start.
+   */
+  private stopFilter = (entry: MediaStreamFilterEntry | undefined) => {
+    const stop = entry?.stop;
+    if (!entry || !stop) return;
+    entry.stop = undefined;
+    stop();
+  };
+
+  /**
+   * The constraints to capture the device with: the default ones, and the
+   * ones the registered filter needs.
+   *
+   * @param deviceId the device to capture.
+   */
+  protected getCaptureConstraints = (deviceId: string | undefined): C =>
+    this.getResolvedConstraints({
+      ...this.state.defaultConstraints,
+      ...this.filter?.constraints,
+      deviceId: deviceId ? { exact: deviceId } : undefined,
+    } as C);
+
+  /**
+   * Whether the filter can be swapped on the live stream: the device is on,
+   * its tracks are live, and neither filter needs its own capture
+   * constraints, which only apply to a new stream.
+   */
+  private canSwapFilterInPlace = (
+    previous: MediaStreamFilterEntry | undefined,
+    next: MediaStreamFilterEntry | undefined,
+  ): boolean => {
+    const { mediaStream, rootMediaStream } = this.state;
+    if (!this.enabled || !mediaStream || !rootMediaStream) return false;
+    const tracks = [...mediaStream.getTracks(), ...rootMediaStream.getTracks()];
+    if (!tracks.every((t) => t.readyState === 'live')) return false;
+    return !previous?.constraints && !next?.constraints;
+  };
+
+  /**
+   * Swaps the filter on the live device stream, and publishes its output,
+   * or the device stream when there is no filter. Returns `false` when it
+   * can't, and the device should be restarted instead.
+   */
+  private swapFilterInPlace = async (
+    previous: MediaStreamFilterEntry | undefined,
+    next: MediaStreamFilterEntry | undefined,
+  ): Promise<boolean> => {
+    const result = await withCancellation(
+      this.statusChangeConcurrencyTag,
+      async () => {
+        const rootStream = this.state.rootMediaStream;
+        const current = this.state.mediaStream;
+        if (
+          !rootStream ||
+          !current ||
+          !this.canSwapFilterInPlace(previous, next)
+        ) {
+          return false;
+        }
+
+        const output = await this.startFilter(next, rootStream);
+        if (this.call.state.callingState === CallingState.JOINED) {
+          try {
+            await this.publishStream(output);
+          } catch (error) {
+            this.logger.warn('Failed to publish the filtered stream', error);
+            if (output !== rootStream) {
+              output.getTracks().forEach((track) => track.stop());
+            }
+            this.stopFilter(next);
+            return false;
+          }
+        }
+        if (output !== rootStream) this.chainWith(rootStream, output);
+
+        // stop the previous filter, but keep the device tracks running: undo
+        // chainWith first, as the filter cleanup may stop its own output
+        const previousOutput = current !== rootStream ? current : undefined;
+        previousOutput?.getTracks().forEach((track) => {
+          const stop = this.unchainedTrackStops.get(track);
+          if (stop) track.stop = stop;
+        });
+        this.stopFilter(previous);
+        previousOutput?.getTracks().forEach((track) => track.stop());
+        this.state.setMediaStream(output, rootStream);
+        return true;
+      },
+    );
+    // 'canceled': a newer status change is queued, restart after it
+    return result === true;
+  };
 
   /**
    * Will set the default constraints for the device.
@@ -623,7 +757,7 @@ export abstract class DeviceManager<
   /**
    * Releases what the device holds on to for a stream whose tracks ended:
    * the virtual device session, the React Native stream, the listeners
-   * and the filters.
+   * and the filter.
    */
   private releaseStream = async (mediaStream: MediaStream) => {
     try {
@@ -635,7 +769,7 @@ export abstract class DeviceManager<
         mediaStream.release();
       }
       this.runCurrentStreamCleanups();
-      this.filters.forEach((entry) => entry.stop?.());
+      this.stopFilter(this.filter);
     }
   };
 
@@ -702,6 +836,55 @@ export abstract class DeviceManager<
     }
   }
 
+  /**
+   * Chains the filter stream to the device stream it is derived from.
+   *
+   * Once a filter's track is stopped, the tracks of the device stream
+   * aren't automatically stopped. This leads to a situation where the
+   * camera indicator light is still on even though the user stopped
+   * publishing video.
+   *
+   * This function works around this issue by patching the stop() method of
+   * the filter's tracks to also stop the device tracks of the same kind.
+   * Here we assume that the device stream has only one track of each kind.
+   *
+   * @param parent the device stream.
+   * @param filterStream the stream the filter returned.
+   */
+  private chainWith = (parent: MediaStream, filterStream: MediaStream) => {
+    // TODO OL: take care of track.enabled property as well
+    filterStream.getTracks().forEach((track) => {
+      const originalStop = track.stop;
+      this.unchainedTrackStops.set(track, originalStop);
+      track.stop = function stop() {
+        originalStop.call(track);
+        parent.getTracks().forEach((parentTrack) => {
+          if (parentTrack.kind === track.kind) {
+            parentTrack.stop();
+          }
+        });
+      };
+    });
+
+    parent.getTracks().forEach((parentTrack) => {
+      // When the parent stream abruptly ends, we propagate the event
+      // to the filter stream.
+      // This usually happens when the camera/microphone permissions
+      // are revoked or when the device is disconnected.
+      const handleParentTrackEnded = () => {
+        filterStream.getTracks().forEach((track) => {
+          if (parentTrack.kind !== track.kind) return;
+          track.stop();
+          track.dispatchEvent(new Event('ended')); // propagate the event
+        });
+      };
+      parentTrack.addEventListener('ended', handleParentTrackEnded);
+      this.currentStreamCleanups.push(() => {
+        parentTrack.removeEventListener('ended', handleParentTrackEnded);
+      });
+    });
+  };
+
   protected async unmuteStream() {
     this.logger.debug('Starting stream');
     let stream: MediaStream;
@@ -713,75 +896,12 @@ export abstract class DeviceManager<
       stream = this.state.mediaStream;
       this.enableTracks();
     } else {
-      // We are about to compose a fresh filter chain and acquire a new
-      // root stream. Drop any listeners bound to the previous root stream
-      // before chainWith below registers new ones for the new chain.
+      // We are about to acquire a new root stream and start the filter on
+      // it. Drop any listeners bound to the previous root stream before
+      // chainWith below registers new ones for the new one.
       this.runCurrentStreamCleanups();
 
-      const defaultConstraints = this.state.defaultConstraints;
-      const constraints = this.getResolvedConstraints({
-        ...defaultConstraints,
-        deviceId: this.state.selectedDevice
-          ? { exact: this.state.selectedDevice }
-          : undefined,
-      } as C);
-
-      /**
-       * Chains two media streams together.
-       *
-       * In our case, filters MediaStreams are derived from their parent MediaStream.
-       * However, once a child filter's track is stopped,
-       * the tracks of the parent MediaStream aren't automatically stopped.
-       * This leads to a situation where the camera indicator light is still on
-       * even though the user stopped publishing video.
-       *
-       * This function works around this issue by stopping the parent MediaStream's tracks
-       * as well once the child filter's tracks are stopped.
-       *
-       * It works by patching the stop() method of the child filter's tracks to also stop
-       * the parent MediaStream's tracks of the same type. Here we assume that
-       * the parent MediaStream has only one track of each type.
-       *
-       * @param parentStream the parent MediaStream. Omit for the root stream.
-       */
-      const chainWith =
-        (parentStream?: Promise<MediaStream>) =>
-        async (filterStream: MediaStream): Promise<MediaStream> => {
-          if (!parentStream) return filterStream;
-          // TODO OL: take care of track.enabled property as well
-          const parent = await parentStream;
-          filterStream.getTracks().forEach((track) => {
-            const originalStop = track.stop;
-            track.stop = function stop() {
-              originalStop.call(track);
-              parent.getTracks().forEach((parentTrack) => {
-                if (parentTrack.kind === track.kind) {
-                  parentTrack.stop();
-                }
-              });
-            };
-          });
-
-          parent.getTracks().forEach((parentTrack) => {
-            // When the parent stream abruptly ends, we propagate the event
-            // to the filter stream.
-            // This usually happens when the camera/microphone permissions
-            // are revoked or when the device is disconnected.
-            const handleParentTrackEnded = () => {
-              filterStream.getTracks().forEach((track) => {
-                if (parentTrack.kind !== track.kind) return;
-                track.stop();
-                track.dispatchEvent(new Event('ended')); // propagate the event
-              });
-            };
-            parentTrack.addEventListener('ended', handleParentTrackEnded);
-            this.currentStreamCleanups.push(() => {
-              parentTrack.removeEventListener('ended', handleParentTrackEnded);
-            });
-          });
-
-          return filterStream;
-        };
+      const constraints = this.getCaptureConstraints(this.state.selectedDevice);
 
       // the rootStream represents the stream coming from the actual device
       // e.g. camera or microphone stream
@@ -790,24 +910,10 @@ export abstract class DeviceManager<
       rootStreamPromise.catch((error) => {
         this.state.setError(error);
       });
-      // we publish the last MediaStream of the chain
-      stream = await this.filters.reduce(
-        (parent, entry) =>
-          parent
-            .then((inputStream) => {
-              const { stop, output } = entry.start(inputStream);
-              entry.stop = stop;
-              return output;
-            })
-            .then(chainWith(parent), (error) => {
-              this.logger.warn(
-                'Filter failed to start and will be ignored',
-                error,
-              );
-              return parent;
-            }),
-        rootStreamPromise,
-      );
+      // we publish the filter output, or the device stream without a filter
+      const rootStream = await rootStreamPromise;
+      stream = await this.startFilter(this.filter, rootStream);
+      if (stream !== rootStream) this.chainWith(rootStream, stream);
     }
     if (this.call.state.callingState === CallingState.JOINED) {
       try {

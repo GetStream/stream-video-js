@@ -14,6 +14,7 @@ import {
   mockVideoStream,
 } from './mocks';
 import { TrackType } from '../../gen/video/sfu/models/models';
+import { CallingState } from '../../store';
 
 import '../../rtc/__tests__/mocks/webrtc.mocks';
 
@@ -80,20 +81,18 @@ describe('MediaStream Filters', () => {
     expect(filter).not.toHaveBeenCalled();
   });
 
-  it('should chain media streams together', async () => {
+  it('should chain the filter stream to the device stream', async () => {
     const createMediaStream = () => {
-      let onEndedCapture: EventListener | null = null;
+      const onEnded: EventListener[] = [];
       const mediaStream = new MediaStream();
       const track = new MediaStreamTrack();
       vi.spyOn(mediaStream, 'getTracks').mockReturnValue([track]);
       vi.spyOn(track, 'getSettings').mockReturnValue({ deviceId: '123' });
-      vi.spyOn(track, 'addEventListener').mockImplementation((_, fn) => {
-        onEndedCapture = fn as EventListener;
+      vi.spyOn(track, 'addEventListener').mockImplementation((type, fn) => {
+        if (type === 'ended') onEnded.push(fn as EventListener);
       });
       track.dispatchEvent = (event: Event) => {
-        if (onEndedCapture && event.type === 'ended') {
-          onEndedCapture(event);
-        }
+        if (event.type === 'ended') onEnded.forEach((fn) => fn(event));
         return true;
       };
       return mediaStream;
@@ -101,14 +100,12 @@ describe('MediaStream Filters', () => {
 
     const rootMediaStream = createMediaStream();
     const filterMediaStream = createMediaStream();
-    const filter1 = vi.fn().mockReturnValue({ output: rootMediaStream });
-    const filter2 = vi.fn().mockReturnValue({ output: filterMediaStream });
-    await manager.registerFilter(filter1).registered;
-    await manager.registerFilter(filter2).registered;
+    manager.getStream.mockResolvedValueOnce(rootMediaStream);
+    const filter = vi.fn().mockReturnValue({ output: filterMediaStream });
+    await manager.registerFilter(filter).registered;
     await manager.enable();
 
-    expect(filter1).toHaveBeenCalled();
-    expect(filter2).toHaveBeenCalled();
+    expect(filter).toHaveBeenCalledWith(rootMediaStream);
 
     // stopping should bubble up: filter -> root
     const rootSpy = vi.spyOn(rootMediaStream.getTracks()[0], 'stop');
@@ -124,5 +121,287 @@ describe('MediaStream Filters', () => {
     // simulate an abrupt ending of the track
     rootMediaStream.getTracks()[0].dispatchEvent(new Event('ended'));
     expect(filterSpy).toHaveBeenCalled();
+  });
+
+  describe('one filter at a time', () => {
+    it('applies the filter without restarting the device', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      const [rootTrack] = rootStream.getTracks();
+      manager.getStream.mockClear();
+      manager.publishStream.mockClear();
+      manager.stopPublishStream.mockClear();
+
+      const filtered = mockVideoStream();
+      const stopFilter = vi.fn();
+      const filter = vi.fn(() => ({ output: filtered, stop: stopFilter }));
+      await manager.registerFilter(filter).registered;
+
+      expect(filter).toHaveBeenCalledWith(rootStream);
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(manager.stopPublishStream).not.toHaveBeenCalled();
+      expect(manager.publishStream).toHaveBeenCalledWith(filtered);
+      expect(rootTrack.readyState).toBe('live');
+      expect(manager.state.mediaStream).toBe(filtered);
+      expect(manager.state.rootMediaStream).toBe(rootStream);
+
+      // disabling stops the filtered and the device track
+      await manager.disable();
+      expect(filtered.getTracks()[0].readyState).toBe('ended');
+      expect(rootTrack.readyState).toBe('ended');
+      expect(stopFilter).toHaveBeenCalledTimes(1);
+    });
+
+    it('replaces the running filter without restarting the device', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      const [rootTrack] = rootStream.getTracks();
+      const first = mockVideoStream();
+      const stopFirst = vi.fn();
+      await manager.registerFilter(() => ({ output: first, stop: stopFirst }))
+        .registered;
+      manager.getStream.mockClear();
+      manager.publishStream.mockClear();
+
+      const second = mockVideoStream();
+      const stopSecond = vi.fn();
+      const filter = vi.fn(() => ({ output: second, stop: stopSecond }));
+      await manager.registerFilter(filter).registered;
+
+      // the new filter runs on the device stream, not on the previous one
+      expect(filter).toHaveBeenCalledWith(rootStream);
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(manager.publishStream).toHaveBeenCalledWith(second);
+      expect(stopFirst).toHaveBeenCalledTimes(1);
+      expect(first.getTracks()[0].readyState).toBe('ended');
+      expect(rootTrack.readyState).toBe('live');
+      expect(manager.state.mediaStream).toBe(second);
+      expect(manager.state.rootMediaStream).toBe(rootStream);
+
+      // disabling stops the new filter and the device track
+      await manager.disable();
+      expect(second.getTracks()[0].readyState).toBe('ended');
+      expect(rootTrack.readyState).toBe('ended');
+      expect(stopSecond).toHaveBeenCalledTimes(1);
+      expect(stopFirst).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing when unregistering a filter that was replaced', async () => {
+      await manager.enable();
+      const first = manager.registerFilter(() => ({
+        output: mockVideoStream(),
+      }));
+      await first.registered;
+      const second = mockVideoStream();
+      const stopSecond = vi.fn();
+      await manager.registerFilter(() => ({ output: second, stop: stopSecond }))
+        .registered;
+      manager.getStream.mockClear();
+
+      await first.unregister();
+
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(stopSecond).not.toHaveBeenCalled();
+      expect(manager.state.mediaStream).toBe(second);
+      expect(second.getTracks()[0].readyState).toBe('live');
+    });
+
+    it('starts only the newest filter when the device is enabled', async () => {
+      const first = vi.fn(() => ({ output: mockVideoStream() }));
+      const second = vi.fn(() => ({ output: mockVideoStream() }));
+      await manager.registerFilter(first).registered;
+      await manager.registerFilter(second).registered;
+
+      await manager.enable();
+
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledWith(manager.state.rootMediaStream);
+      expect(manager.state.mediaStream).toBe(
+        second.mock.results[0].value.output,
+      );
+    });
+
+    it('publishes the device stream when the new filter fails to start', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      const first = mockVideoStream();
+      const stopFirst = vi.fn();
+      await manager.registerFilter(() => ({ output: first, stop: stopFirst }))
+        .registered;
+      manager.getStream.mockClear();
+      manager.publishStream.mockClear();
+
+      await manager.registerFilter(() => ({
+        output: Promise.reject(new Error('failed')),
+      })).registered;
+
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(manager.publishStream).toHaveBeenCalledWith(rootStream);
+      expect(stopFirst).toHaveBeenCalledTimes(1);
+      expect(first.getTracks()[0].readyState).toBe('ended');
+      expect(rootStream.getTracks()[0].readyState).toBe('live');
+      expect(manager.state.mediaStream).toBe(rootStream);
+    });
+
+    it('removes the filter without restarting the device', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      const [rootTrack] = rootStream.getTracks();
+      const filtered = mockVideoStream();
+      const stopFilter = vi.fn();
+      const { registered, unregister } = manager.registerFilter(() => ({
+        output: filtered,
+        stop: stopFilter,
+      }));
+      await registered;
+      manager.getStream.mockClear();
+      manager.publishStream.mockClear();
+      manager.stopPublishStream.mockClear();
+
+      await unregister();
+
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(manager.stopPublishStream).not.toHaveBeenCalled();
+      expect(manager.publishStream).toHaveBeenCalledWith(rootStream);
+      expect(stopFilter).toHaveBeenCalledTimes(1);
+      expect(filtered.getTracks()[0].readyState).toBe('ended');
+      expect(rootTrack.readyState).toBe('live');
+      expect(manager.state.mediaStream).toBe(rootStream);
+      expect(manager.state.rootMediaStream).toBe(rootStream);
+      expect(manager.state.status).toBe('enabled');
+
+      // disabling still stops the device track
+      await manager.disable();
+      expect(rootTrack.readyState).toBe('ended');
+      expect(stopFilter).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes the filter in place when it started with the device', async () => {
+      const filtered = mockVideoStream();
+      const { registered, unregister } = manager.registerFilter(() => ({
+        output: filtered,
+      }));
+      await registered;
+      await manager.enable();
+      const rootStream = manager.state.rootMediaStream!;
+      manager.getStream.mockClear();
+
+      await unregister();
+
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(filtered.getTracks()[0].readyState).toBe('ended');
+      expect(rootStream.getTracks()[0].readyState).toBe('live');
+      expect(manager.state.mediaStream).toBe(rootStream);
+    });
+
+    it('restarts the device for a filter that needs capture constraints', async () => {
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      manager.getStream.mockClear();
+
+      // e.g. noise cancellation turns off the browser's noise suppression
+      const filter = vi.fn(() => ({ output: mockVideoStream() }));
+      await manager.registerFilter(filter, {
+        constraints: { noiseSuppression: false },
+      }).registered;
+
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(manager.getStream).toHaveBeenCalledWith(
+        expect.objectContaining({ noiseSuppression: false }),
+      );
+      expect(rootStream.getTracks()[0].readyState).toBe('ended');
+      expect(filter).toHaveBeenCalledWith(manager.state.rootMediaStream);
+    });
+
+    it('restarts the device without the constraints of a removed filter', async () => {
+      await manager.enable();
+      const { registered, unregister } = manager.registerFilter(
+        () => ({ output: mockVideoStream() }),
+        { constraints: { noiseSuppression: false } },
+      );
+      await registered;
+      const rootStream = manager.state.rootMediaStream!;
+      manager.getStream.mockClear();
+
+      await unregister();
+
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(manager.getStream).toHaveBeenCalledWith(
+        expect.not.objectContaining({ noiseSuppression: false }),
+      );
+      expect(rootStream.getTracks()[0].readyState).toBe('ended');
+      expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+    });
+
+    it('restarts the device when publishing the filtered stream fails', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      manager.getStream.mockClear();
+      manager.publishStream.mockRejectedValueOnce(new Error('failed'));
+
+      const filtered = mockVideoStream();
+      const stopFilter = vi.fn();
+      const filter = vi.fn(() => ({ output: filtered, stop: stopFilter }));
+      await manager.registerFilter(filter).registered;
+
+      expect(stopFilter).toHaveBeenCalled();
+      expect(filtered.getTracks()[0].readyState).toBe('ended');
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(filter).toHaveBeenCalledTimes(2);
+      expect(manager.state.status).toBe('enabled');
+    });
+
+    it('restarts the device when publishing the device stream fails on removal', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      const stopFilter = vi.fn();
+      const { registered, unregister } = manager.registerFilter(() => ({
+        output: mockVideoStream(),
+        stop: stopFilter,
+      }));
+      await registered;
+      manager.getStream.mockClear();
+      manager.publishStream.mockRejectedValueOnce(new Error('failed'));
+
+      await unregister();
+
+      expect(stopFilter).toHaveBeenCalledTimes(1);
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(rootStream.getTracks()[0].readyState).toBe('ended');
+      expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+      expect(manager.state.mediaStream).not.toBe(rootStream);
+      expect(manager.state.status).toBe('enabled');
+    });
+
+    it('keeps the device stream when the filter fails to start', async () => {
+      await manager.enable();
+      const rootStream = manager.state.mediaStream!;
+      manager.getStream.mockClear();
+
+      const filter = vi.fn(() => ({
+        output: Promise.reject(new Error('failed')),
+      }));
+      await manager.registerFilter(filter).registered;
+
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(manager.state.mediaStream).toBe(rootStream);
+      expect(rootStream.getTracks()[0].readyState).toBe('live');
+    });
+
+    it('applies the filter on the next enable when the device is off', async () => {
+      const filter = vi.fn(() => ({ output: mockVideoStream() }));
+      await manager.registerFilter(filter).registered;
+      expect(filter).not.toHaveBeenCalled();
+
+      await manager.enable();
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(filter).toHaveBeenCalledTimes(1);
+    });
   });
 });
