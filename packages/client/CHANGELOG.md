@@ -2,6 +2,18 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.68.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.67.2...@stream-io/video-client-1.68.0) (2026-12-04)
+
+### Features
+
+- **client:** send and receive call data messages ([#2636](https://github.com/GetStream/stream-video-js/issues/2636)) ([a0a6871](https://github.com/GetStream/stream-video-js/commit/a0a6871739be5130378aa081629e978c01ee57bd)), closes [#2454](https://github.com/GetStream/stream-video-js/issues/2454) [#2422](https://github.com/GetStream/stream-video-js/issues/2422)
+- **react-sdk:** HLS playback for livestream viewers ([#2657](https://github.com/GetStream/stream-video-js/issues/2657)) ([7dedea0](https://github.com/GetStream/stream-video-js/commit/7dedea0f330e1c095be0940eb84710d94c4152e6)), closes [#2656](https://github.com/GetStream/stream-video-js/issues/2656) [#2656](https://github.com/GetStream/stream-video-js/issues/2656)
+
+### Bug Fixes
+
+- **client:** recover remote audio that arrives but is never played out ([#2661](https://github.com/GetStream/stream-video-js/issues/2661)) ([0a01718](https://github.com/GetStream/stream-video-js/commit/0a017181d9f4d1fd47ed4da9c87cd44cf9c6a749))
+- **client:** restart the iOS silent audio element when the mic is released ([#2681](https://github.com/GetStream/stream-video-js/issues/2681)) ([23a6d1e](https://github.com/GetStream/stream-video-js/commit/23a6d1e5255613e37c55479f94531978ba4a32a8)), closes [#2678](https://github.com/GetStream/stream-video-js/issues/2678)
+
 ## [1.67.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.67.1...@stream-io/video-client-1.67.2) (2026-11-18)
 
 ### Bug Fixes
