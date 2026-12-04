@@ -250,8 +250,7 @@ export const onRingNotificationReceived = async (
           `Failed to start background task with callCid: ${call_cid} error: ${error}`,
           'error',
         );
-        pushUnsubscriptionCallbacks.delete(call_cid);
-        finishBackgroundTask();
+        await abandonPush();
       }
     })();
   }

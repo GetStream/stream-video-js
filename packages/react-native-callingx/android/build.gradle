@@ -51,6 +51,10 @@ android {
     buildConfig true
   }
 
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+
   compileOptions {
     sourceCompatibility JavaVersion.VERSION_17
     targetCompatibility JavaVersion.VERSION_17
@@ -64,6 +68,8 @@ kotlin {
 }
 
 dependencies {
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.mockito:mockito-core:5.14.2"
   implementation "com.facebook.react:react-android"
   implementation "androidx.core:core-telecom:1.1.0"
   implementation project(":stream-io_video-react-native-sdk")

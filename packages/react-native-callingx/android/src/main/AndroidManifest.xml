@@ -42,7 +42,7 @@
       android:enabled="true"
       android:exported="false"
       android:foregroundServiceType="phoneCall|microphone|camera"
-      android:stopWithTask="true" />
+      />
 
     <service
       android:name="io.getstream.rn.callingx.StreamMessagingService"

@@ -31,6 +31,7 @@ class CallingxModule implements ICallingxModule {
     android: false,
     ios: false,
   };
+  private isTerminating = false;
 
   private titleTransformer: (memberName: string, incoming: boolean) => string =
     (memberName: string) => memberName;
@@ -220,6 +221,9 @@ class CallingxModule implements ICallingxModule {
     callerName: string,
     hasVideo: boolean,
   ): Promise<void> => {
+    if (this.isTerminating) {
+      return Promise.reject(new Error('Callingx client is terminating'));
+    }
     const displayOptions: InfoDisplayOptions = {
       displayTitle: this.titleTransformer(callerName, true),
     };
@@ -243,6 +247,9 @@ class CallingxModule implements ICallingxModule {
     callerName: string,
     hasVideo: boolean,
   ): Promise<void> => {
+    if (this.isTerminating) {
+      return Promise.reject(new Error('Callingx client is terminating'));
+    }
     const displayOptions: InfoDisplayOptions = {
       displayTitle: this.titleTransformer(callerName, false),
     };
@@ -332,6 +339,20 @@ class CallingxModule implements ICallingxModule {
 
   stopService = (): void => {
     NativeCallingModule.stopService();
+  };
+
+  /**
+   * @internal Invoked by the SDK during logout to request native client cleanup.
+   */
+  terminateClient = async (): Promise<void> => {
+    if (Platform.OS !== 'android') return;
+
+    this.isTerminating = true;
+    try {
+      await NativeCallingModule.terminateClient();
+    } finally {
+      this.isTerminating = false;
+    }
   };
 
   addEventListener = <T extends EventName | VoipEventName>(

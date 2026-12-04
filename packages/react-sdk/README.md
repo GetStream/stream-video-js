@@ -6,6 +6,8 @@
 
 - [Register](https://getstream.io/chat/trial/) to get an API key for Stream Video
 - [React Video Tutorial](https://getstream.io/video/sdk/react/tutorial/video-calling/)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-react/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://getstream.io/video/demos/)
 
 ## What is Stream?
