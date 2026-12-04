@@ -14,6 +14,22 @@
 - [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://github.com/GetStream/stream-video-js/tree/main/sample-apps/react-native/dogfood)
 
+## Current Version
+
+**v1** is the current major version of `@stream-io/video-react-native-sdk`, for React Native CLI and Expo apps; v2 is in beta. Read the [documentation](https://getstream.io/video/docs/react-native/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-js/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls** with push notifications, and CallKit on iOS
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **Call statistics**
+- **Speaking while muted** detection
+
 ## **What is Stream?**
 
 Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
