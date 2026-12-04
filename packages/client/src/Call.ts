@@ -1271,9 +1271,15 @@ export class Call {
   ): Promise<RejectCallResponse> => {
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
-      return this.streamClient.post<RejectCallResponse, RejectCallRequest>(
+      // An authenticated reject can run before the WebSocket connects.
+      return this.streamClient.doAxiosRequest<
+        RejectCallResponse,
+        RejectCallRequest
+      >(
+        'post',
         `${this.streamClientBasePath}/reject`,
         { reason },
+        { skipConnectionIdWait: true },
       );
     });
   };
