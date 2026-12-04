@@ -13,8 +13,10 @@ import { ComponentTestIds } from '../../../constants/TestIds';
  */
 export const BadgeCountIndicator = ({
   count,
+  countTestID,
 }: {
   count: number | undefined;
+  countTestID?: string;
 }) => {
   const {
     theme: { colors, typefaces },
@@ -32,6 +34,7 @@ export const BadgeCountIndicator = ({
       style={[styles.badge, { backgroundColor: colors.iconSuccess }]}
     >
       <Text
+        testID={countTestID}
         style={[
           styles.badgeText,
           { color: colors.sheetPrimary },

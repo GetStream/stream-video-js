@@ -18,6 +18,7 @@ import { appTheme } from '../../theme';
 import { Button } from '../../components/Button';
 import { TextInput } from '../../components/TextInput';
 import { useI18n } from '@stream-io/video-react-native-sdk';
+import { ButtonTestIds, InputTestIds } from '../../constants/TestIds';
 import { KnownUsers } from '../../constants/KnownUsers';
 import { useOrientation } from '../../hooks/useOrientation';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -119,6 +120,7 @@ const LoginScreen = () => {
           </View>
           <View style={styles.textBoxContainer}>
             <TextInput
+              testID={InputTestIds.LOGIN_USER_NAME}
               placeholder={t('Enter your name')}
               onChangeText={(text) => {
                 setLocalUserId(text);
@@ -127,6 +129,7 @@ const LoginScreen = () => {
               autoCorrect={false}
             />
             <Button
+              testID={ButtonTestIds.LOGIN}
               title={t('Login')}
               disabled={!localUserId}
               onPress={loginHandler}

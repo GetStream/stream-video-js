@@ -15,6 +15,7 @@ import { useCustomTheme } from '../theme';
 import axios, { AxiosResponseTransformer } from 'axios';
 import { Alert } from 'react-native';
 import { useRegisterNonRingingPushToken } from '../hooks/useRegisterNonRingingPushToken';
+import { ignoreRingEventsFromWebSocketForE2EUser } from '../utils/ignoreRingEventsFromWebSocket';
 import { useEncryptedDeepLinkEffect } from '../hooks/useDeepLinkEffect';
 
 export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
@@ -90,6 +91,7 @@ export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
         },
       });
 
+      ignoreRingEventsFromWebSocketForE2EUser(_videoClient, user.id);
       unsubscribeCallRejected = _videoClient?.on(
         'call.rejected',
         async (event) => {

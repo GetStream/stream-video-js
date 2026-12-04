@@ -1,6 +1,7 @@
 import React from 'react';
 import { useCallStateHooks } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts';
+import { ButtonTestIds } from '../../../constants/TestIds';
 import { CallControlsButton } from './CallControlsButton';
 import { IconWrapper, Video, VideoSlash } from '../../../icons';
 
@@ -46,6 +47,11 @@ export const ToggleVideoPreviewButton = ({
 
   return (
     <CallControlsButton
+      testID={
+        optimisticIsMute
+          ? ButtonTestIds.CAMERA_DISABLED
+          : ButtonTestIds.CAMERA_ENABLED
+      }
       onPress={onPress}
       color={!optimisticIsMute ? colors.buttonSecondary : colors.buttonWarning}
       size={buttonSizes.md}

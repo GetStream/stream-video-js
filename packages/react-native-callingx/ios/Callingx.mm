@@ -237,6 +237,19 @@ RCT_EXPORT_METHOD(stopService:(RCTPromiseResolveBlock)resolve
 }
 #endif
 
+#pragma mark - terminateClient
+
+#ifdef RCT_NEW_ARCH_ENABLED
+- (void)terminateClient:(RCTPromiseResolveBlock)resolve
+                 reject:(RCTPromiseRejectBlock)reject {
+#else
+RCT_EXPORT_METHOD(terminateClient:(RCTPromiseResolveBlock)resolve
+                           reject:(RCTPromiseRejectBlock)reject) {
+#endif
+  // CallingxClient is Android-only. Keep CallKit configured on iOS.
+  resolve(nil);
+}
+
 #pragma mark - setShouldRejectCallWhenBusy
 
 #ifdef RCT_NEW_ARCH_ENABLED

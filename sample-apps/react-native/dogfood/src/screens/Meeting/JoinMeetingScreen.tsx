@@ -16,6 +16,7 @@ import { randomId } from '../../modules/helpers/randomId';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { MeetingStackParamList } from '../../../types';
 import { appTheme } from '../../theme';
+import { InputTestIds } from '../../constants/TestIds';
 import { TextInput } from '../../components/TextInput';
 import { Button } from '../../components/Button';
 import { deeplinkCall$ } from '../../hooks/useDeepLinkEffect';
@@ -115,6 +116,7 @@ const JoinMeetingScreen = (props: JoinMeetingScreenProps) => {
       <View style={styles.bottomContainer}>
         <View style={styles.createCall}>
           <TextInput
+            testID={InputTestIds.CALL_ID}
             placeholder={t('Type your Call ID')}
             value={callId}
             autoCapitalize="none"

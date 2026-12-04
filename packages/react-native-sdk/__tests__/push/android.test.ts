@@ -104,4 +104,28 @@ describe('onRingNotificationReceived — abandoning a push', () => {
   });
 });
 
+describe('onRingNotificationReceived — failing to fetch the ringing call', () => {
+  afterEach(() => {
+    jest.resetModules();
+  });
+
+  it('abandons the push when onRingingCall throws in the background', async () => {
+    const client = {
+      onRingingCall: jest.fn().mockRejectedValue(new Error('boom')),
+    };
+    const { handler, calls, callingx, subscriptions } = setup(
+      jest.fn().mockResolvedValue(client),
+    );
+
+    await handler(RING_DATA);
+    // the background watcher runs detached from the handler
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+
+    // nothing in JS tracks the call any more, so it must not stay ringing in Telecom
+    expect(calls).toEqual(['release', 'end', 'stop']);
+    expect(callingx.endCallWithReason).toHaveBeenCalledWith(CALL_CID, 'error');
+    expect(subscriptions.has(CALL_CID)).toBe(false);
+  });
+});
+
 export {};

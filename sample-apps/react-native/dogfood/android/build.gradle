@@ -22,4 +22,15 @@ buildscript {
     }
 }
 
+allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven { url "$rootDir/../node_modules/detox/Detox-android" }
+            }
+            filter { includeModule("com.wix", "detox") }
+        }
+    }
+}
+
 apply plugin: "com.facebook.react.rootproject"

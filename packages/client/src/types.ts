@@ -462,6 +462,8 @@ type StreamRNVideoSDKEndCallReason =
   | 'unknown';
 
 type StreamRNVideoSDKCallingX = {
+  /** Releases native calling resources after the client disconnects. */
+  terminateClient?: () => Promise<void>;
   /**
    * @param isCancelled - polled around the bridge's waits: registration is
    *   skipped, or undone, when it returns true. Supplied by the join attempt

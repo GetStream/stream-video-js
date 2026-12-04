@@ -20,6 +20,10 @@ import io.getstream.rn.callingx.notifications.NotificationChannelsManager
 import io.getstream.rn.callingx.notifications.NotificationsConfig
 import io.getstream.rn.callingx.utils.LifecycleListener
 import io.getstream.rn.callingx.utils.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class CallingxModuleImpl(
         private val reactApplicationContext: ReactApplicationContext,
@@ -34,6 +38,7 @@ class CallingxModuleImpl(
         const val EXTRA_MUTED = "is_muted"
         const val EXTRA_ON_HOLD = "hold"
         const val EXTRA_DISCONNECT_CAUSE = "disconnect_cause"
+        const val EXTRA_ALREADY_DISCONNECTED = "alreadyDisconnected"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_ACTION = "action_name"
 
@@ -59,6 +64,19 @@ class CallingxModuleImpl(
     private var canSendEvents = false
 
     private val notificationChannelsManager = NotificationChannelsManager(reactApplicationContext)
+    // A session termination must finish even if React invalidates this module during logout.
+    private val terminationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    fun terminateClient(promise: Promise) {
+        terminationScope.launch {
+            try {
+                CallingxClient.terminateExisting()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("TERMINATE_CLIENT_ERROR", e)
+            }
+        }
+    }
 
     init {
         CallEventBus.subscribe(this)
@@ -76,23 +94,15 @@ class CallingxModuleImpl(
         CallRegistrationStore.clearPendingPromises()
         AudioEndpointStore.clearAll()
         CallEventBus.unsubscribe(this)
-
         isModuleInitialized = false
 
-        // The JS runtime is going away, so any keep-alive owner it held is gone with it. A React
-        // context teardown does not finish in-flight headless tasks, so the service would never
-        // otherwise be told to re-check whether it still has a reason to run. Native calls survive
-        // this — both registered ones and those still resolving Telecom endpoints — and veto the
-        // stop inside CallService, which is why the tracked ids above are left intact.
-        if (CallService.isRunning) {
-            try {
-                Intent(reactApplicationContext, CallService::class.java)
-                        .apply { action = CallService.ACTION_STOP_SERVICE }
-                        .also { reactApplicationContext.startService(it) }
-            } catch (e: Exception) {
-                Log.e(TAG, "[module] invalidate: Failed to sweep the call service: ${e.message}", e)
-            }
+        // Ideally, invalidation should only end all calls, with client termination optional.
+        // For now, terminate the client as a safety net to clean up shared native state.
+        // A future refactor may retain the client after ending its calls.
+        terminationScope.launch {
+            CallingxClient.terminateExisting()
         }
+        stopService()
     }
 
     fun setShouldRejectCallWhenBusy(shouldReject: Boolean) {
@@ -137,14 +147,14 @@ class CallingxModuleImpl(
         return notificationChannelsManager.getNotificationStatus().canPost
     }
 
-    fun stopService(promise: Promise) {
+    fun stopService(promise: Promise? = null) {
         debugLog(TAG, "[module] stopService: Stopping CallService explicitly from JS")
 
         if (!CallService.isRunning) {
             // Starting the service just to stop it would construct (and immediately release) a
             // whole CallRepository, and `startService` from the background can throw on API 26+.
             debugLog(TAG, "[module] stopService: Service is not running, nothing to stop")
-            promise.resolve(true)
+            promise?.resolve(true)
             return
         }
 
@@ -153,10 +163,10 @@ class CallingxModuleImpl(
                     .apply { action = CallService.ACTION_STOP_SERVICE }
                     .also { reactApplicationContext.startService(it) }
 
-            promise.resolve(true)
+            promise?.resolve(true)
         } catch (e: Exception) {
             Log.e(TAG, "[module] stopService: Failed to stop service: ${e.message}", e)
-            promise.reject("STOP_SERVICE_ERROR", e.message, e)
+            promise?.reject("STOP_SERVICE_ERROR", e.message, e)
         }
     }
 
@@ -292,17 +302,22 @@ class CallingxModuleImpl(
     }
 
     fun endCallWithReason(callId: String, reason: Double, promise: Promise) {
+        try {
+            endCallWithReason(callId, reason)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("END_CALL_ERROR", e)
+        }
+    }
+
+    private fun endCallWithReason(callId: String, reason: Double) {
         debugLog(TAG, "[module] endCallWithReason: Ending call: $callId, $reason")
+        CallingxClient.getOrNull()?.callEndCoordinator?.leave(callId, DisconnectCause(reason.toInt()))
         CallRegistrationStore.removeTrackedCall(callId)
-        val action = CallAction.Disconnect(DisconnectCause(reason.toInt()))
-        executeServiceAction(callId, action, promise)
     }
 
     fun endCall(callId: String, promise: Promise) {
-        debugLog(TAG, "[module] endCall: Ending call: $callId")
-        CallRegistrationStore.removeTrackedCall(callId)
-        val action = CallAction.Disconnect(DisconnectCause(DisconnectCause.LOCAL))
-        executeServiceAction(callId, action, promise)
+        endCallWithReason(callId, DisconnectCause.LOCAL.toDouble(), promise)
     }
 
     fun isCallTracked(callId: String): Boolean {
@@ -389,11 +404,17 @@ class CallingxModuleImpl(
     }
 
     fun fulfillAnswerCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS accept failed, end the call in Telecom so it doesn't stay answered with no media.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillAnswerCallAction: Accept failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.ERROR.toDouble())
     }
 
     fun fulfillEndCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS decline failed, end the call in Telecom so it doesn't keep ringing.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillEndCallAction: Decline failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.REJECTED.toDouble())
     }
 
     fun log(message: String, level: String) {

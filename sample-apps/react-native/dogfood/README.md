@@ -1,6 +1,7 @@
 # React Native Video Example
 
 ## Setup the environment for React Native
+
 ​
 First things first, make sure you have set up the development environment for React Native. You can find the official guide [here](https://reactnative.dev/docs/environment-setup).
 
@@ -65,11 +66,6 @@ React Native Testing Library. Keep native and SDK mocks local to the tests that
 need them. The repository's `yarn test:ci:all` command runs `test-ci` automatically;
 these JavaScript tests do not require a simulator or device.
 
-<!-- ## Running the E2E tests
+## Android device tests
 
-The following are the steps to run the E2E tests:
-
-- Install [maestro](https://github.com/mobile-dev-inc/maestro) CLI tool.
-- Install [stream-video-buddy](https://github.com/GetStream/stream-video-buddy) CLI tool.
-- Launch the simulator and install the test app by following the instructions above.
-- Start the test flow by running `yarn test-e2e:ios or yarn test-e2e:android` from the root of this project(`/sample-apps/react-native/dogfood`) to run the tests for iOS and Android, respectively. This will run the tests on a device of your choice. -->
+The dogfood app includes Detox tests for repeated incoming calls, logout, and React Native reloads. [Build and run the ringing suites](e2e/README.md).

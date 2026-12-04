@@ -23,6 +23,11 @@ import { appTheme } from '../../theme';
 import { Button } from '../../components/Button';
 import { TextInput } from '../../components/TextInput';
 import { KnownUsers } from '../../constants/KnownUsers';
+import {
+  ButtonTestIds,
+  ComponentTestIds,
+  InputTestIds,
+} from '../../constants/TestIds';
 import { randomId } from '../../modules/helpers/randomId';
 import { useOrientation } from '../../hooks/useOrientation';
 import { getE2EESettingsOverride, isE2EEEnvironment } from '../../utils/e2ee';
@@ -128,6 +133,7 @@ const JoinCallScreen = () => {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
     >
       <ScrollView
+        testID={ComponentTestIds.RINGING_CALL_FORM}
         contentContainerStyle={[styles.scrollContent, landscapeStyles]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={true}
@@ -162,6 +168,7 @@ const JoinCallScreen = () => {
             autoCapitalize="none"
             autoCorrect={false}
             placeholder={t('Enter comma separated User ids')}
+            testID={InputTestIds.RING_USER_IDS}
             value={ringingUserIdsText}
             onChangeText={(value) => {
               setRingingUserIdsText(value);
@@ -169,6 +176,7 @@ const JoinCallScreen = () => {
             style={styles.textInputStyle}
           />
           <Button
+            testID={ButtonTestIds.START_RINGING_CALL}
             title={isLoading ? t('Calling...') : t('Start a New Call')}
             disabled={startCallDisabled}
             onPress={startCallHandler}

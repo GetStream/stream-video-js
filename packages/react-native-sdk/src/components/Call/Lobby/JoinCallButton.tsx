@@ -3,6 +3,7 @@ import { type LobbyProps } from './Lobby';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { useCall, useI18n } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
+import { ButtonTestIds } from '../../../constants/TestIds';
 import { videoLoggerSystem } from '@stream-io/video-client';
 
 /**
@@ -52,6 +53,7 @@ export const JoinCallButton = ({
 
   return (
     <Pressable
+      testID={ButtonTestIds.JOIN_CALL}
       style={[styles.container, { backgroundColor }, joinCallButton.container]}
       onPress={onPress}
       disabled={isLoading}

@@ -31,7 +31,11 @@ import {
   UserWithId,
 } from './coordinator/connection/types';
 import type { StreamVideoClientOptions } from './types';
-import { retryInterval, sleep } from './coordinator/connection/utils';
+import {
+  retryInterval,
+  sleep,
+  timeboxed,
+} from './coordinator/connection/utils';
 import {
   createCoordinatorClient,
   createTokenOrProvider,
@@ -43,6 +47,9 @@ import { withoutConcurrency } from './helpers/concurrency';
 import { enableTimerWorker } from './timers';
 import { ClientEventReporter } from './reporting';
 import { reconcileRingState } from './ringing';
+
+// Android's internal cleanup has a 2s grace period; allow an extra 300ms here.
+const NATIVE_CLIENT_TERMINATION_TIMEOUT_MS = 2_300;
 
 /**
  * A `StreamVideoClient` instance lets you communicate with our API, and authenticate users.
@@ -104,7 +111,10 @@ export class StreamVideoClient {
       enabled: clientOptions?.clientEventsReportingEnabled ?? true,
     });
 
-    this.writeableStateStore = new StreamVideoWriteableStateStore();
+    // disconnectUser awaits the leaves before closing the coordinator connection.
+    this.writeableStateStore = new StreamVideoWriteableStateStore({
+      leaveCallsOnDisconnect: false,
+    });
     this.readOnlyStateStore = new StreamVideoReadOnlyStateStore(
       this.writeableStateStore,
     );
@@ -398,6 +408,7 @@ export class StreamVideoClient {
       const { user, key } = this.streamClient;
       if (!user) return;
 
+      await this.writeableStateStore.leaveAllCalls();
       await this.streamClient.disconnectUser(timeout);
 
       if (user.id) {
@@ -407,6 +418,23 @@ export class StreamVideoClient {
       this.eventHandlersToUnregister = [];
       this.effectsRegistered = false;
       this.writeableStateStore.setConnectedUser(undefined);
+
+      try {
+        // Native termination must not indefinitely block the connection queue.
+        await timeboxed(
+          [
+            Promise.resolve(
+              globalThis.streamRNVideoSDK?.callingX?.terminateClient?.(),
+            ),
+          ],
+          NATIVE_CLIENT_TERMINATION_TIMEOUT_MS,
+        );
+      } catch (error) {
+        this.logger.error(
+          'Failed to terminate the native calling client',
+          error,
+        );
+      }
     });
   };
 

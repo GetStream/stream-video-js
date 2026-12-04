@@ -174,6 +174,7 @@ export interface Spec extends TurboModule {
   registerVoipToken(): void;
 
   stopService(): Promise<void>;
+  terminateClient(): Promise<void>;
 
   readonly onNewEvent: EventEmitter<{
     eventName: string;
