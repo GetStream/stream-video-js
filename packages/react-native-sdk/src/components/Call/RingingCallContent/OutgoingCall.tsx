@@ -34,12 +34,6 @@ export type OutgoingCallProps = OutgoingCallControlsProps & {
    * Component to customize the controls of the outgoing call.
    */
   CallControls?: React.ComponentType<CallControlProps> | null;
-  /**
-   * Check if device is in landscape mode.
-   * This will apply the landscape mode styles to the component.
-   */
-  landscape?: boolean;
-
   style?: StyleProp<ViewStyle>;
 };
 

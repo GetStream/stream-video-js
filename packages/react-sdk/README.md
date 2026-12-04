@@ -10,6 +10,22 @@
 - [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://getstream.io/video/demos/)
 
+## Current Version
+
+**v1** is the current major version of `@stream-io/video-react-sdk`; v2 is in beta. Read the [documentation](https://getstream.io/video/docs/react/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-js/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**, including Document Picture-in-Picture
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls**
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **Call statistics**
+- **Speaking while muted** detection
+
 ## What is Stream?
 
 Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
