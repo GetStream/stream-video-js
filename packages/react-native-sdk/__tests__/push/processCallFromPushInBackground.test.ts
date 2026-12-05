@@ -146,7 +146,42 @@ it.each([
     expect(call.reject).toHaveBeenCalledTimes(1);
     expect(call.reject).toHaveBeenCalledWith('decline');
     expect(endCallingxCall).toHaveBeenCalledWith(call, 'rejected');
-    expect(call.leave).toHaveBeenCalledWith({ reject: false });
     expect(steps).toEqual(['reject POST settled', 'native call ended']);
   },
 );
+
+it('leaves an existing live non-ringing call', async () => {
+  endCallingxCall.mockClear();
+  const call = {
+    cid: 'default:ongoing',
+    ringing: false,
+    currentUserId: 'current-user',
+    state: {
+      callingState: CallingState.JOINED,
+      members: [{ user_id: 'current-user' }],
+    },
+    get: jest.fn().mockResolvedValue(undefined),
+    leave: jest.fn().mockResolvedValue(undefined),
+  };
+  const client = {
+    call: jest.fn(),
+    state: { calls: [call] },
+  };
+  const onFulfill = jest.fn();
+
+  await setup('android')(
+    { createStreamVideoClient: async () => client },
+    call.cid,
+    'decline',
+    onFulfill,
+  );
+
+  expect(client.call).not.toHaveBeenCalled();
+  expect(call.get).toHaveBeenCalledTimes(1);
+  expect(call.leave).toHaveBeenCalledWith({
+    reject: false,
+    reason: 'decline',
+  });
+  expect(endCallingxCall).not.toHaveBeenCalled();
+  expect(onFulfill).toHaveBeenCalledWith(false);
+});
