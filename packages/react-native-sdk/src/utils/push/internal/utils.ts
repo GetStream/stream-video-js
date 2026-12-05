@@ -8,6 +8,7 @@ import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { AppState, Platform } from 'react-native';
 import type { EndCallReason } from '@stream-io/react-native-callingx';
+import { endCallingxCall } from '../../internal/callingx/callingx';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
@@ -143,22 +144,34 @@ export const processCallFromPushInBackground = async (
     let existingCall = videoClient.state.calls.find(
       (c) => c.cid === call_cid && c.ringing,
     );
+    logger.debug(
+      `processCallFromPushInBackground existingCall: cid=${existingCall?.cid ?? 'not found'}, ringing=${existingCall?.ringing ?? false}`,
+    );
     if (!existingCall) {
-      try {
-        const [_callType, _callId] = call_cid.split(':');
-        if (!_callType || !_callId)
-          throw new Error('call_cid $call_cid is undefined');
-
-        existingCall = videoClient.call(_callType, _callId);
-        await existingCall.reject('decline');
-        onIOSActionCanBeFulfilled(false);
-      } catch (e) {
+      const [callType, callId] = call_cid.split(':');
+      if (!callType || !callId) {
         logger.error(
-          'processCallFromPushInBackground: failed to fetch call from push notification',
-          e,
+          `processCallFromPushInBackground: invalid call_cid: ${call_cid}`,
         );
         onIOSActionCanBeFulfilled(true);
+        return;
       }
+
+      existingCall = videoClient.call(callType, callId);
+
+      let didFail = false;
+      try {
+        await existingCall.reject('decline');
+      } catch (e) {
+        didFail = true;
+        logger.warn(
+          'processCallFromPushInBackground: failed to reject call from push notification',
+          e,
+        );
+      }
+
+      await endCallingxCall(existingCall, 'rejected');
+      onIOSActionCanBeFulfilled(didFail);
       return;
     }
     let callFromPush: Call;
