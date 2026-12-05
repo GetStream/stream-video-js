@@ -141,8 +141,9 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
     }
   } else if (action === 'decline') {
+    // Callingx uses this action for both incoming declines and ongoing-call notification ends.
     let existingCall = videoClient.state.calls.find(
-      (c) => c.cid === call_cid && c.ringing,
+      (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
     );
     logger.debug(
       `processCallFromPushInBackground existingCall: cid=${existingCall?.cid ?? 'not found'}, ringing=${existingCall?.ringing ?? false}`,
