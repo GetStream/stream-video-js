@@ -150,6 +150,48 @@ it.each([
   },
 );
 
+it.each([
+  { callingState: CallingState.IDLE, leaveFails: false },
+  { callingState: CallingState.RINGING, leaveFails: false },
+  { callingState: CallingState.RINGING, leaveFails: true },
+])(
+  'handles an initialized $callingState call while the reject request is in flight (leaveFails: $leaveFails)',
+  async ({ callingState, leaveFails }) => {
+    endCallingxCall.mockClear();
+    const initializedCall = {
+      cid: 'default:incoming',
+      state: { callingState },
+      leave: jest.fn().mockImplementation(async () => {
+        if (leaveFails) throw new Error('cleanup failed');
+      }),
+    };
+    const client = {
+      call: jest.fn(),
+      state: { calls: [] as (typeof initializedCall)[] },
+    };
+    const temporaryCall = {
+      reject: jest.fn().mockImplementation(async () => {
+        client.state.calls.push(initializedCall);
+      }),
+      leave: jest.fn(),
+    };
+    client.call.mockReturnValue(temporaryCall);
+    const onFulfill = jest.fn();
+
+    await setup('android')(
+      { createStreamVideoClient: async () => client },
+      initializedCall.cid,
+      'decline',
+      onFulfill,
+    );
+
+    expect(endCallingxCall).toHaveBeenCalledWith(temporaryCall, 'rejected');
+    expect(initializedCall.leave).toHaveBeenCalledWith({ reject: false });
+    expect(temporaryCall.leave).not.toHaveBeenCalled();
+    expect(onFulfill).toHaveBeenCalledWith(leaveFails);
+  },
+);
+
 it('leaves an existing live non-ringing call', async () => {
   endCallingxCall.mockClear();
   const call = {

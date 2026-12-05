@@ -142,9 +142,11 @@ export const processCallFromPushInBackground = async (
     }
   } else if (action === 'decline') {
     // Callingx uses this action for both incoming declines and ongoing-call notification ends.
-    let existingCall = videoClient.state.calls.find(
-      (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
-    );
+    const findCallForPushDecline = () =>
+      videoClient.state.calls.find(
+        (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
+      );
+    let existingCall = findCallForPushDecline();
     logger.debug(
       `processCallFromPushInBackground existingCall: cid=${existingCall?.cid ?? 'not found'}, ringing=${existingCall?.ringing ?? false}`,
     );
@@ -172,6 +174,24 @@ export const processCallFromPushInBackground = async (
       }
 
       await endCallingxCall(existingCall, 'rejected');
+
+      // The ringing flow can initialize the real call while the reject request is in flight.
+      const initializedCall = findCallForPushDecline();
+      if (
+        initializedCall &&
+        (initializedCall.state.callingState === CallingState.IDLE ||
+          initializedCall.state.callingState === CallingState.RINGING)
+      ) {
+        try {
+          await initializedCall.leave({ reject: false });
+        } catch (e) {
+          didFail = true;
+          logger.warn(
+            'processCallFromPushInBackground: failed to clean up initialized call',
+            e,
+          );
+        }
+      }
       onIOSActionCanBeFulfilled(didFail);
       return;
     }
