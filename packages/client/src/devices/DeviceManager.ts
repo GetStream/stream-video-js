@@ -533,23 +533,33 @@ export abstract class DeviceManager<
     this.currentStreamCleanups = [];
   };
 
+  /**
+   * Restarts the stream so it picks up the current settings (device,
+   * constraints, filters). A restart doesn't change the status: the device
+   * stays enabled while its stream is replaced, and reads as disabled only
+   * when the new stream can't be started.
+   */
   protected async applySettingsToStream() {
+    // Queuing a restart cancels a status change that hasn't started yet.
+    // A pending disable() makes the restart moot, and the next enable()
+    // starts the stream with the current settings.
+    if (this.state.optimisticStatus === 'disabled') return;
+
     await withCancellation(this.statusChangeConcurrencyTag, async (signal) => {
-      if (this.enabled) {
+      if (!this.enabled) return;
+      try {
+        await this.muteStream();
+        // the queued status change takes over from the stopped stream
+        if (signal.aborted) return;
         try {
-          await this.muteStream();
-          this.state.setStatus('disabled');
-
-          if (signal.aborted) {
-            return;
-          }
-
           await this.unmuteStream();
-          this.state.setStatus('enabled');
-        } finally {
-          if (!signal.aborted) {
-            this.state.setPendingStatus(this.state.status);
-          }
+        } catch (err) {
+          this.state.setStatus('disabled');
+          throw err;
+        }
+      } finally {
+        if (!signal.aborted) {
+          this.state.setPendingStatus(this.state.status);
         }
       }
     });
@@ -660,7 +670,10 @@ export abstract class DeviceManager<
     const target = this.state.optimisticStatus;
     await withCancellation(this.statusChangeConcurrencyTag, async (signal) => {
       try {
-        if (target === 'enabled' && this.state.status !== 'enabled') {
+        if (
+          target === 'enabled' &&
+          (this.state.status !== 'enabled' || !this.state.mediaStream)
+        ) {
           await this.unmuteStream();
           if (!signal.aborted) this.state.setStatus('enabled');
         } else if (target === 'disabled' && this.state.status === 'enabled') {
