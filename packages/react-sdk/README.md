@@ -28,9 +28,9 @@ Newer features include:
 
 ## What is Stream?
 
-Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app. The SDKs include UI components and call state handling, and calls run on Stream's global edge network.
+Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app.
 
-With Stream's video components, you can use their SDK to build in-app video calling, audio rooms, audio calls, or live streaming. The best place to get started is with their tutorials:
+The best place to get started is with the tutorials:
 
 - [Video & Audio Calling Tutorial](https://getstream.io/video/sdk/react/tutorial/video-calling/)
 - [Audio Rooms Tutorial](https://getstream.io/video/sdk/react/tutorial/audio-room/)
