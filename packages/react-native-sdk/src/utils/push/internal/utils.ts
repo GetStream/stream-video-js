@@ -141,10 +141,16 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
     }
   } else if (action === 'decline') {
-    // Callingx uses this action for both incoming declines and ongoing-call notification ends.
+    /**
+     * Callingx uses this action for both incoming declines and ongoing-call notification ends.
+     * Only match ringing calls; non-ringing Telecom events after RN runtime recreation are intentionally out of scope.
+     */
     const findCallForPushDecline = () =>
       videoClient.state.calls.find(
-        (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
+        (c) =>
+          c.cid === call_cid &&
+          c.state.callingState !== CallingState.LEFT &&
+          c.ringing,
       );
     let existingCall = findCallForPushDecline();
     logger.debug(
@@ -175,7 +181,8 @@ export const processCallFromPushInBackground = async (
 
       await endCallingxCall(existingCall, 'rejected');
 
-      // The ringing flow can initialize the real call while the reject request is in flight.
+      // The WebSocket event may initialize the call while the reject request is in flight,
+      // but its delivery is not guaranteed if the connection drops or Android terminates it.
       const initializedCall = findCallForPushDecline();
       if (initializedCall) {
         try {

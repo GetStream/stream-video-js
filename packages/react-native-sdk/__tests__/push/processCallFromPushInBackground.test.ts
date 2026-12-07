@@ -162,6 +162,7 @@ it.each([
     endCallingxCall.mockClear();
     const initializedCall = {
       cid: 'default:incoming',
+      ringing: true,
       state: { callingState },
       leave: jest.fn().mockImplementation(async () => {
         if (leaveFails) throw new Error('cleanup failed');
@@ -194,14 +195,14 @@ it.each([
   },
 );
 
-it('leaves an existing live non-ringing call', async () => {
+it('rejects an existing ringing call', async () => {
   endCallingxCall.mockClear();
   const call = {
-    cid: 'default:ongoing',
-    ringing: false,
+    cid: 'default:incoming',
+    ringing: true,
     currentUserId: 'current-user',
     state: {
-      callingState: CallingState.JOINED,
+      callingState: CallingState.RINGING,
       members: [{ user_id: 'current-user' }],
     },
     get: jest.fn().mockResolvedValue(undefined),
@@ -223,7 +224,7 @@ it('leaves an existing live non-ringing call', async () => {
   expect(client.call).not.toHaveBeenCalled();
   expect(call.get).toHaveBeenCalledTimes(1);
   expect(call.leave).toHaveBeenCalledWith({
-    reject: false,
+    reject: true,
     reason: 'decline',
   });
   expect(endCallingxCall).not.toHaveBeenCalled();
