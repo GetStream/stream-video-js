@@ -60,6 +60,7 @@ type SetupOpts = {
   state?: FakeMediaState;
   isBlocked?: () => boolean;
   isInterrupted?: () => boolean;
+  rearmDelay?: number;
   onGiveUp?: () => void;
   onPlayBlocked?: () => void;
 };
@@ -81,6 +82,7 @@ describe('MediaPlaybackWatchdog', () => {
       tracer,
       isBlocked: opts.isBlocked,
       isInterrupted: opts.isInterrupted,
+      rearmDelay: opts.rearmDelay,
       onGiveUp: opts.onGiveUp,
       onPlayBlocked: opts.onPlayBlocked,
     });
@@ -758,6 +760,49 @@ describe('MediaPlaybackWatchdog', () => {
       expect(play).not.toHaveBeenCalled();
       expect(onPlayBlocked).not.toHaveBeenCalled();
     });
+
+    it('ignores a timeout after a gesture has started playback', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+      play.mockImplementationOnce(() => new Promise(() => {}));
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(500);
+
+      play.mockImplementationOnce(async () => {
+        setPaused(el, false);
+        el.dispatchEvent(new Event('playing'));
+      });
+      watchdog.playOnGesture();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(onPlayBlocked).not.toHaveBeenCalled();
+    });
+
+    it('checks playback when a gesture takes over the grace timer', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+      el.dispatchEvent(new Event('canplay'));
+      watchdog.playOnGesture();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(onPlayBlocked).toHaveBeenCalledOnce();
+    });
+
+    it.each([true, false])(
+      'checks playback on a foreground retry (canplay first: %s)',
+      async (canPlayFirst) => {
+        const onPlayBlocked = vi.fn();
+        setup({ onPlayBlocked, rearmDelay: 1000 });
+        if (canPlayFirst) el.dispatchEvent(new Event('canplay'));
+        watchdog.rearm();
+        if (!canPlayFirst) el.dispatchEvent(new Event('canplay'));
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(play).toHaveBeenCalledTimes(1);
+        expect(onPlayBlocked).toHaveBeenCalledOnce();
+      },
+    );
 
     it('lets a user gesture play immediately during the grace period without double-playing', async () => {
       const onPlayBlocked = vi.fn();

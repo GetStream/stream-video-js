@@ -55,6 +55,7 @@ export class MediaPlaybackWatchdog {
   private controller = new AbortController();
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
   private canPlayTimer: ReturnType<typeof setTimeout> | undefined;
+  private verifyPlaybackAfterCanPlay = false;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private attempt = 0;
   private reloads = 0;
@@ -129,6 +130,7 @@ export class MediaPlaybackWatchdog {
     this.clearTimers();
     this.attempt = 0;
     this.stopped = false;
+    this.verifyPlaybackAfterCanPlay = false;
     this.detachedSource = srcObject;
     this.element.srcObject = null;
     return true;
@@ -208,8 +210,6 @@ export class MediaPlaybackWatchdog {
     if (this.disposed || this.pendingTimer) return;
     const { paused, srcObject, ended } = this.element;
     if (!paused || !srcObject || ended) return;
-    if (this.canPlayTimer) clearTimeout(this.canPlayTimer);
-    this.canPlayTimer = undefined;
     void this.attemptPlay();
   };
 
@@ -277,6 +277,7 @@ export class MediaPlaybackWatchdog {
   };
 
   private onPlaying = () => {
+    this.verifyPlaybackAfterCanPlay = false;
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.pendingTimer = undefined;
     if (this.canPlayTimer) clearTimeout(this.canPlayTimer);
@@ -385,15 +386,9 @@ export class MediaPlaybackWatchdog {
    * user gesture resumes it.
    */
   private onCanPlay = () => {
-    if (
-      this.disposed ||
-      this.stopped ||
-      this.pendingTimer ||
-      this.canPlayTimer
-    ) {
-      return;
-    }
-    if (this.computeSkipReason()) return;
+    if (this.stopped || this.computeSkipReason()) return;
+    this.verifyPlaybackAfterCanPlay = true;
+    if (this.pendingTimer || this.canPlayTimer) return;
     this.canPlayTimer = setTimeout(
       this.onPausedAfterCanPlay,
       CANPLAY_PAUSED_DELAY_MS,
@@ -410,12 +405,10 @@ export class MediaPlaybackWatchdog {
     });
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.settleTimer = undefined;
-    await this.attemptPlay({ markBlockedIfStillPaused: true });
+    await this.attemptPlay();
   };
 
-  private attemptPlay = async (
-    options: { markBlockedIfStillPaused?: boolean } = {},
-  ) => {
+  private attemptPlay = async () => {
     this.pendingTimer = undefined;
     if (this.disposed) return;
     if (this.isInterrupted()) {
@@ -425,6 +418,10 @@ export class MediaPlaybackWatchdog {
       });
       return;
     }
+    const verifyPlayback = this.verifyPlaybackAfterCanPlay;
+    this.verifyPlaybackAfterCanPlay = false;
+    clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     this.attempt += 1;
     this.tracer.trace('mediaPlayback.recover.attempt', {
       ...this.traceInfo,
@@ -432,32 +429,21 @@ export class MediaPlaybackWatchdog {
     });
     try {
       await timeboxed([this.element.play()], 2000);
-      if (
-        options.markBlockedIfStillPaused &&
-        !this.disposed &&
-        this.kind === 'audio' &&
-        this.element.paused &&
-        !this.isInterrupted() &&
-        this.element.srcObject &&
-        !this.element.ended
-      ) {
-        this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
-        this.onPlayBlocked();
-      }
+      if (!verifyPlayback) return;
     } catch (err) {
       if (this.disposed) return;
       this.logger.warn(`Failed to recover ${this.kind} playback`, err);
-      if (
+      const policyBlocked =
         this.kind === 'audio' &&
-        ((err as Error | undefined)?.name === 'NotAllowedError' ||
-          options.markBlockedIfStillPaused)
-      ) {
-        this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
-        this.onPlayBlocked();
+        (err as Error | undefined)?.name === 'NotAllowedError';
+      if (!policyBlocked && !verifyPlayback) {
+        this.scheduleRecovery();
         return;
       }
-      this.scheduleRecovery();
     }
+    if (verifyPlayback && this.computeSkipReason()) return;
+    this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
+    this.onPlayBlocked();
   };
 }
 
