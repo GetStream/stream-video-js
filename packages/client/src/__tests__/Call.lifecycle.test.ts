@@ -16,9 +16,11 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import type { GetCallResponse, JoinCallResponse } from '../gen/coordinator';
 import {
+  ErrorCode,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
+import { SfuJoinError } from '../errors';
 import { SfuEvent } from '../gen/video/sfu/event/events';
 import type { DispatchableMessage } from '../rtc/Dispatcher';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
@@ -1029,6 +1031,104 @@ describe('Call lifecycle wiring', () => {
 
     await expect(call.join({ maxJoinRetries: 3 })).resolves.toBeUndefined();
     expect(doJoin).toHaveBeenCalledTimes(2);
+  });
+
+  describe('call.join() retries: SFU failure attribution', () => {
+    const credentialsFor = (edge_name: string) => ({
+      server: {
+        url: 'https://getstream.io/',
+        ws_endpoint: 'https://getstream.io/ws',
+        edge_name,
+      },
+      token: 'token',
+      ice_servers: [],
+    });
+    const noServerAvailable = () =>
+      new ErrorFromResponse({
+        message: 'Stream error code 101: could not find any available server',
+        code: 101,
+        status: 500,
+        response: {} as never,
+        unrecoverable: null,
+      });
+    const sfuFull = () =>
+      new SfuJoinError({
+        error: { code: ErrorCode.SFU_FULL, message: 'SFU is full' },
+        reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+      } as never);
+    // `performJoin` sets the credentials once JoinCall returns: a stub that
+    // assigns them and then throws stands for a failure at that SFU
+    const failAtSfu = (edgeName: string, error: Error) => {
+      (call as unknown as { credentials: unknown }).credentials =
+        credentialsFor(edgeName);
+      throw error;
+    };
+    const recordJoins = (steps: Array<() => never>) => {
+      const sent: Array<{ migrating_from_list?: string[] }> = [];
+      sleepControl.onSleep = () => Promise.resolve();
+      mockJoin().mockImplementation(async (data) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        steps[sent.length - 1]?.();
+      });
+      return sent;
+    };
+
+    it('does not count a network error against the SFU of an earlier attempt', async () => {
+      const sent = recordJoins([
+        () => failAtSfu('sfu-a', new Error('ws join timeout')),
+        () => {
+          throw new TypeError('Network Error');
+        },
+      ]);
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('drops the exclusion list when the coordinator returns 101 for it', async () => {
+      const sent = recordJoins([
+        () => failAtSfu('sfu-a', sfuFull()),
+        () => {
+          throw noServerAvailable();
+        },
+      ]);
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        ['sfu-a'],
+        undefined,
+      ]);
+    });
+
+    it('allows one extra attempt when that 101 answers the last retry', async () => {
+      const sent = recordJoins([
+        () => failAtSfu('sfu-a', sfuFull()),
+        () => {
+          throw noServerAvailable();
+        },
+        () => {
+          throw noServerAvailable();
+        },
+      ]);
+
+      await expect(call.join({ maxJoinRetries: 2 })).rejects.toThrow(
+        'could not find any available server',
+      );
+
+      // 2 retries + 1 without the list; a 101 without a list is final
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        ['sfu-a'],
+        undefined,
+      ]);
+    });
   });
 
   it('call.join() rejects and ends the call once retries are exhausted', async () => {

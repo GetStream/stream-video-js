@@ -24,6 +24,7 @@ import { Dispatcher } from '../Dispatcher';
 import { StreamSfuClient } from '../../StreamSfuClient';
 import { IceTrickleBuffer } from '../IceTrickleBuffer';
 import { SfuJoinError } from '../../errors';
+import { ErrorFromResponse } from '../../coordinator/connection/types';
 import { FastReconnectRejectedError } from '../../errors/FastReconnectRejectedError';
 import { settled } from '../../helpers/concurrency';
 import { promiseWithResolvers } from '../../helpers/promise';
@@ -520,6 +521,8 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       )
       .mockImplementation(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
+        // JoinCall placed us on sfu-1, then the SFU join failed
+        call['credentials'] = { ...credentials };
         throw new Error('rejoin failed');
       });
 
@@ -555,6 +558,8 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       )
       .mockImplementationOnce(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
+        // JoinCall placed us on sfu-1, which then refused the join
+        call['credentials'] = { ...credentials };
         throw sfuFullError;
       })
       .mockImplementation(async (data?: unknown) => {
@@ -622,6 +627,172 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       }
     }
     expect(call['joinCallData']).toEqual({ create: true });
+  });
+
+  describe('failure attribution', () => {
+    type SentJoin = { migrating_from?: string; migrating_from_list?: string[] };
+    const credentialsFor = (edge_name: string) => ({
+      ...credentials,
+      server: { ...credentials.server, edge_name },
+    });
+    const networkError = () => new TypeError('Network Error');
+    // what the coordinator returns when no SFU is left to pick
+    const noServerAvailable = () =>
+      new ErrorFromResponse({
+        message:
+          'Stream error code 101: JoinCall failed with error: "could not find any available server for this call, try again"',
+        code: 101,
+        status: 500,
+        response: {} as never,
+        unrecoverable: null,
+      });
+    // `performJoin` sets the credentials once JoinCall returns. A stub that
+    // assigns them and then throws stands for a failure at that SFU.
+    const failAtSfu = (edgeName: string, error: Error) => {
+      call['credentials'] = credentialsFor(edgeName);
+      throw error;
+    };
+
+    /**
+     * Scripts one `doJoinRequest` outcome per REJOIN attempt and records the
+     * JoinCall body each attempt sent. The attempt after the script succeeds.
+     */
+    const scriptRejoins = (script: Array<() => never>) => {
+      const sent: SentJoin[] = [];
+      vi.spyOn(
+        call as unknown as {
+          doJoinRequest: (data?: unknown) => Promise<unknown>;
+        },
+        'doJoinRequest',
+      ).mockImplementation(async (data?: unknown) => {
+        const req: SentJoin = JSON.parse(JSON.stringify(data ?? {}));
+        sent.push(req);
+        return script[sent.length - 1]();
+      });
+      // Past the end of the script the rejoin succeeds. The stubs can't build
+      // a real SFU client, so record the request and mark the call joined.
+      const internal = call as unknown as {
+        reconnectRejoin: () => Promise<void>;
+      };
+      const realRejoin = internal.reconnectRejoin;
+      vi.spyOn(internal, 'reconnectRejoin').mockImplementation(async () => {
+        if (sent.length < script.length) return realRejoin();
+        sent.push(JSON.parse(JSON.stringify(call['joinCallData'] ?? {})));
+        call.state.setCallingState(CallingState.JOINED);
+      });
+      return sent;
+    };
+
+    it('does not blame an SFU for network errors and coordinator 101s (the hands-free loop)', async () => {
+      // raised budget, as an app calling setRejoinAttemptLimit would have
+      call.setRejoinAttemptLimit(1000, 3600);
+      call['credentials'] = credentialsFor('sfu-a');
+      const sent = scriptRejoins([
+        // JoinCall never reached the coordinator, twice
+        () => {
+          throw networkError();
+        },
+        () => {
+          throw networkError();
+        },
+        // the coordinator placed us on sfu-b, whose WS join failed
+        () => failAtSfu('sfu-b', new Error('CALL_NOT_FOUND')),
+        // from here on the coordinator has no server to offer
+        ...Array.from({ length: 6 }, () => () => {
+          throw noServerAvailable();
+        }),
+      ]);
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(sent).toHaveLength(10);
+      // sfu-a never failed in this reconnect, so it is never excluded, and
+      // a single failure at sfu-b is not enough to exclude it either
+      for (const req of sent) {
+        expect(req.migrating_from_list).toBeUndefined();
+        expect(req.migrating_from).toBeUndefined();
+      }
+      expect(call.leave).not.toHaveBeenCalled();
+      expect(call['joinCallData']).toEqual({ create: true });
+    });
+
+    it('drops the exclusion list when the coordinator returns 101 for it', async () => {
+      call.setRejoinAttemptLimit(1000, 3600);
+      const sfuFull = new SfuJoinError({
+        error: { code: ErrorCode.SFU_FULL, message: 'SFU is full' },
+        reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+      } as never);
+      const sent = scriptRejoins([
+        // an SFU join error excludes sfu-b straight away
+        () => failAtSfu('sfu-b', sfuFull),
+        // nothing but sfu-b is left in the geofence
+        () => {
+          throw noServerAvailable();
+        },
+        () => failAtSfu('sfu-b', sfuFull),
+        () => {
+          throw noServerAvailable();
+        },
+      ]);
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        ['sfu-b'],
+        // the 101 cleared the list: the next attempt asks without it
+        undefined,
+        ['sfu-b'],
+        undefined,
+      ]);
+      expect(call['joinCallData']).toEqual({ create: true });
+    });
+
+    it('keeps the list through a network error', async () => {
+      call.setRejoinAttemptLimit(1000, 3600);
+      const sent = scriptRejoins([
+        () => failAtSfu('sfu-b', new Error('ws join timeout')),
+        () => failAtSfu('sfu-b', new Error('ws join timeout')),
+        () => {
+          throw networkError();
+        },
+      ]);
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      // two failures at sfu-b exclude it; the network error that followed
+      // neither clears the list nor counts against anything
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        undefined,
+        ['sfu-b'],
+        ['sfu-b'],
+      ]);
+    });
+
+    it('still ends the call after 10 rejoins in 120 s with the default limits', async () => {
+      const fresh = makeCall();
+      fresh['credentials'] = credentialsFor('sfu-a');
+      fresh['joinCallData'] = { create: true };
+      primeForReconnect(fresh);
+      vi.spyOn(fresh, 'leave').mockResolvedValue(undefined);
+      vi.spyOn(fresh, 'get').mockResolvedValue({} as never);
+      const doJoinRequest = vi
+        .spyOn(
+          fresh as unknown as {
+            doJoinRequest: (data?: unknown) => Promise<unknown>;
+          },
+          'doJoinRequest',
+        )
+        .mockRejectedValue(noServerAvailable());
+
+      await fresh['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(doJoinRequest).toHaveBeenCalledTimes(10);
+      expect(fresh.leave).toHaveBeenCalledWith({
+        message: 'rejoin_attempt_limit_exceeded',
+      });
+    });
   });
 });
 
