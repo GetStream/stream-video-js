@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.48.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.48.0...@stream-io/video-react-native-sdk-1.48.1) (2026-12-07)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.68.1`
+- `@stream-io/video-react-bindings` updated to version `1.23.1`
+
+### Bug Fixes
+
+- **client:** skip the WebSocket connection ID wait for call rejection ([#2682](https://github.com/GetStream/stream-video-js/issues/2682)) ([f68292c](https://github.com/GetStream/stream-video-js/commit/f68292c40195cf3a953bd93f580088e6f391205c))
+
 ## [1.48.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.47.4...@stream-io/video-react-native-sdk-1.48.0) (2026-12-04)
 
 ### Dependency Updates
