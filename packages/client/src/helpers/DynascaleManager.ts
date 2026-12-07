@@ -115,9 +115,10 @@ export class DynascaleManager {
   /**
    * Keeps a silent audio element playing on iOS, so remote audio can autoplay
    * later without another user gesture, and recovers remote audio after
-   * audio interruptions. On iOS and desktop Safari, the next tap plays any
-   * paused remote audio. Call it from a user gesture or while audio is
-   * playing. On every platform it traces the shared audio context.
+   * audio interruptions. On WebKit (iOS, desktop Safari, WKWebView), the next
+   * gesture plays any paused remote audio. Call it from a user gesture or
+   * while audio is playing. On every platform it traces the shared audio
+   * context.
    */
   keepAudioPlaybackUnlocked = () => {
     this.stopTracingAudioContext ??= sharedAudioContext.addTracer(this.tracer);
@@ -130,7 +131,7 @@ export class DynascaleManager {
         sharedAudioContext.watchInterruptions(this.onAudioInterruptionChange);
       this.watchPageVisibility();
     }
-    if (isIOS() || isSafari()) this.watchGestures();
+    if (isWebKit()) this.watchGestures();
   };
 
   /**
