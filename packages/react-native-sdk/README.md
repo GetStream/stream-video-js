@@ -32,7 +32,7 @@ Newer features include:
 
 ## **What is Stream?**
 
-Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
+Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app. The SDKs include UI components and call state handling, and calls run on Stream's global edge network.
 
 With Stream's video components, you can use their SDK to build in-app video calling, audio rooms, audio calls, or live streaming. The best place to get started is with their tutorials:
 
@@ -55,8 +55,8 @@ Here are some of the features we support:
 - Chat: Stored chat, reactions, threads, typing indicators, URL previews etc
 - Security & Privacy: Based in USA and EU, Soc2 certified, GDPR compliant
 - Dynascale: Automatically switch resolutions, fps, bitrate, codecs and paginate video on large calls
-- Screen sharing (To be implemented)
-- Picture-in-picture support (To be implemented)
+- [Screen sharing](https://getstream.io/video/docs/react-native/guides/screensharing/overview/)
+- [Picture-in-picture support](https://getstream.io/video/docs/react-native/ui-cookbook/picture-in-picture/)
 - Active speaker
 - Custom events
 - Geofencing
@@ -70,7 +70,7 @@ Here are some of the features we support:
 - Flipping, Enabling and disabling camera in calls
 - Enabling and disabling speakerphone in calls
 - Push notification providers support
-- Call recording (To be implemented)
+- [Call recording](https://getstream.io/video/docs/react-native/advanced/recording/)
 - Broadcasting to HLS
 
 ## **Repo Overview** 😎
@@ -95,7 +95,7 @@ The monorepo consists of multiple folders, the most important of which are `pack
 ## **Requirements** 🛠
 
 Before running this project please ensure you have set up your [development environment for React Native](https://reactnative.dev/docs/environment-setup).
-The Stream Video React Native SDK supports apps created with the React Native CLI.
+The Stream Video React Native SDK supports apps created with the React Native CLI and Expo apps. Expo apps use the SDK's config plugin with a development build, since Expo Go can't load the SDK's native modules; see the [Expo installation guide](https://getstream.io/video/docs/react-native/setup/installation/expo/).
 
 ### Optional native add-ons
 
