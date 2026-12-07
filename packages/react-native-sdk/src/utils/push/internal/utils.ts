@@ -177,11 +177,7 @@ export const processCallFromPushInBackground = async (
 
       // The ringing flow can initialize the real call while the reject request is in flight.
       const initializedCall = findCallForPushDecline();
-      if (
-        initializedCall &&
-        (initializedCall.state.callingState === CallingState.IDLE ||
-          initializedCall.state.callingState === CallingState.RINGING)
-      ) {
+      if (initializedCall) {
         try {
           await initializedCall.leave({ reject: false });
         } catch (e) {

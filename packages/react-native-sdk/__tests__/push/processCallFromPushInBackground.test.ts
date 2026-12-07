@@ -153,6 +153,8 @@ it.each([
 it.each([
   { callingState: CallingState.IDLE, leaveFails: false },
   { callingState: CallingState.RINGING, leaveFails: false },
+  { callingState: CallingState.JOINING, leaveFails: false },
+  { callingState: CallingState.JOINED, leaveFails: false },
   { callingState: CallingState.RINGING, leaveFails: true },
 ])(
   'handles an initialized $callingState call while the reject request is in flight (leaveFails: $leaveFails)',
