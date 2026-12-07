@@ -2735,16 +2735,19 @@ export class Call {
             (Date.now() - reconnectStartTime) / 1000 >
             this.fastReconnectDeadlineSeconds;
 
-          // don't immediately switch to the REJOIN strategy, but instead attempt
-          // to reconnect with the FAST strategy for a few times before switching.
-          // in some cases, we immediately switch to the REJOIN strategy.
+          // Keep retrying FAST as long as media peer connections are still
+          // healthy and we are within the SFU's fastReconnectDeadlineSeconds
+          // (e.g. a signaling-only TCP split while UDP SRTP continues to flow).
+          // Escalate to REJOIN immediately if the SFU evicted the session, the
+          // deadline expired, a migration failed, or either media PC is unhealthy.
+          const mediaIsHealthy =
+            (this.publisher?.isHealthy() ?? true) &&
+            (this.subscriber?.isHealthy() ?? true);
           const shouldRejoin =
             sfuRequestedRejoin || // SFU evicted the session and requested REJOIN
             mustPerformRejoin || // if we are past the fast reconnect deadline
             wasMigrating || // if we were migrating, but the migration failed
-            attempt >= 3 || // after 3 failed attempts
-            !(this.publisher?.isHealthy() ?? true) || // if the publisher is not healthy
-            !(this.subscriber?.isHealthy() ?? true); // if the subscriber is not healthy
+            !mediaIsHealthy; // media peer connections are unhealthy -> rebuild via REJOIN
 
           attempt++;
 

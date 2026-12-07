@@ -1085,4 +1085,48 @@ describe('Call.reconnect immediate FAST -> REJOIN escalation on PARTICIPANT_NOT_
     expect(sleepSpy).not.toHaveBeenCalled();
     expect(call.state.callingState).toBe(CallingState.JOINED);
   });
+
+  it('keeps retrying FAST past 3 failures during signaling-only outage while media PCs remain healthy', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    (
+      call as unknown as { fastReconnectDeadlineSeconds: number }
+    ).fastReconnectDeadlineSeconds = 60;
+
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    let fastCalls = 0;
+    const reconnectFastSpy = vi
+      .spyOn(
+        call as unknown as { reconnectFast: () => Promise<void> },
+        'reconnectFast',
+      )
+      .mockImplementation(async () => {
+        fastCalls++;
+        if (fastCalls < 5) {
+          throw new Error('signaling TCP blocked');
+        }
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    const reconnectRejoinSpy = vi
+      .spyOn(
+        call as unknown as { reconnectRejoin: () => Promise<void> },
+        'reconnectRejoin',
+      )
+      .mockImplementation(async () => {
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.FAST,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(reconnectFastSpy).toHaveBeenCalledTimes(5);
+    expect(reconnectRejoinSpy).not.toHaveBeenCalled();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
 });
