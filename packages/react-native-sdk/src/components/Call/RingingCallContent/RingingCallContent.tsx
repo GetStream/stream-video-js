@@ -106,9 +106,7 @@ const RingingCallPanel = ({
 
   if (isPreJoin) {
     return isCallCreatedByMe
-      ? OutgoingCall && (
-          <OutgoingCall landscape={landscape} style={insetStyle} />
-        )
+      ? OutgoingCall && <OutgoingCall style={insetStyle} />
       : IncomingCall && (
           <IncomingCall
             landscape={landscape}

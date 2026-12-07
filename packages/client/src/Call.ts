@@ -125,6 +125,7 @@ import { MuteStateSync } from './helpers/MuteStateSync';
 import { DynascaleManager } from './helpers/DynascaleManager';
 import { createFirstVideoFrameDetector } from './helpers/firstVideoFrame';
 import { createInboundAudioStallDetector } from './helpers/inboundAudioStallDetector';
+import { isAndroidChromium } from './helpers/browsers';
 import { ViewportTracker } from './helpers/ViewportTracker';
 import { tracePageLifecycle } from './helpers/pageLifecycle';
 import {
@@ -534,6 +535,17 @@ export class Call {
       createSubscription(this.state.settings$, (settings) => {
         if (!settings) return;
         this.permissionsContext.setCallSettings(settings);
+      }),
+    );
+
+    let hadMicrophoneStream = false;
+    this.leaveCallHooks.add(
+      // on iOS, a released mic restarts the silent audio element
+      createSubscription(this.microphone.state.mediaStream$, (stream) => {
+        if (hadMicrophoneStream && !stream) {
+          this.dynascaleManager?.onMicrophoneReleased();
+        }
+        hadMicrophoneStream = !!stream;
       }),
     );
 
@@ -2056,12 +2068,28 @@ export class Call {
     }
 
     this.stopInboundAudioStallDetector?.();
+    const dynascaleManager = this.dynascaleManager;
+    const recoverStalledAudio = isAndroidChromium()
+      ? dynascaleManager?.recoverStalledAudio
+      : undefined;
     this.stopInboundAudioStallDetector =
-      enableTracing && this.subscriber
+      this.subscriber && (enableTracing || recoverStalledAudio)
         ? createInboundAudioStallDetector({
             state: this.state,
             subscriber: this.subscriber,
             tracer: this.tracer,
+            onPlayoutStalled: recoverStalledAudio,
+            // the recovery detaches the audio elements for a while: judge
+            // a stall only on the stats read once they play again
+            ...(recoverStalledAudio && {
+              canPlayOut: dynascaleManager?.hasPlayingAudioElements,
+            }),
+            // without tracing, it only recovers playback, so poll less
+            // often and only while there is audio to recover
+            ...(!enableTracing && {
+              pollingIntervalMs: 5000,
+              shouldCheck: dynascaleManager?.hasPlayingAudioElements,
+            }),
           })
         : undefined;
 

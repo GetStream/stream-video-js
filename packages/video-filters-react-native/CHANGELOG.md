@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.0-beta.5](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-filters-react-native-1.0.0-beta.4...@stream-io/video-filters-react-native-1.0.0-beta.5) (2026-12-07)
+
+### Features
+
+- **react-native:** support @stream-io/react-native-webrtc 156 ([#2651](https://github.com/GetStream/stream-video-js/issues/2651)) ([5b61845](https://github.com/GetStream/stream-video-js/commit/5b61845955bc5b4a255eeb99294e451d9540274c))
+
 ## [1.0.0-beta.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-filters-react-native-1.0.0-beta.3...@stream-io/video-filters-react-native-1.0.0-beta.4) (2026-11-05)
 
 ### Bug Fixes

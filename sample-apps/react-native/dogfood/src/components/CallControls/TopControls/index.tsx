@@ -40,9 +40,7 @@ export const TopControls = ({ onHangupCallHandler }: TopControlsProps) => {
         <View style={styles.leftElement}>
           <View style={styles.leftContent}>
             <LayoutSwitcherButton />
-            <ToggleCameraFaceButton
-              backgroundColor={semantics.backgroundCoreApp}
-            />
+            <ToggleCameraFaceButton />
           </View>
         </View>
         <View style={styles.centerElement}>

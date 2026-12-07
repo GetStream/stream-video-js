@@ -14,6 +14,8 @@ import android.os.IBinder
 import android.telecom.DisconnectCause
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.streamvideo.reactnative.keepalive.HeadlessTaskManager
+import com.streamvideo.reactnative.keepalive.KeepAliveTask
 import androidx.core.content.IntentCompat
 import io.getstream.rn.callingx.model.CallAction
 import io.getstream.rn.callingx.notifications.CallNotificationManager
@@ -51,6 +53,7 @@ class CallService : Service() {
 
     companion object {
         private const val TAG = "[Callingx] CallService"
+        private const val HEADLESS_TASK_LOG_TAG = "[Callingx] HeadlessTaskManager"
 
         internal const val DEFAULT_DISPLAY_NAME = "Unknown Caller"
 
@@ -242,12 +245,6 @@ class CallService : Service() {
                                     CallNotificationManager.OptimisticState.REJECTING
                             )
                             notificationManager.updateCallNotification(callId, call)
-                            // Request Telecom disconnection here while JavaScript handles the
-                            // server rejection asynchronously from the same broadcast.
-                            processAction(
-                                    callId,
-                                    CallAction.Disconnect(DisconnectCause(DisconnectCause.REJECTED))
-                            )
                         }
                     }
                 }
@@ -260,7 +257,9 @@ class CallService : Service() {
         client = CallingxClient.getOrCreate(applicationContext)
         // The task-completion callback reads the client's repository during the idle check.
         headlessJSManager =
-                HeadlessTaskManager(applicationContext) { stopServiceIfIdle(lastStartId) }
+                HeadlessTaskManager(applicationContext, HEADLESS_TASK_LOG_TAG) {
+                    stopServiceIfIdle(lastStartId)
+                }
         client.attachService(this)
 
         val filter =
@@ -319,7 +318,10 @@ class CallService : Service() {
         when (intent.action) {
             ACTION_INCOMING_CALL -> {
                 registerCall(intent, true)
-                headlessJSManager.ensureReactContext()
+                headlessJSManager.ensureReactContext(
+                        KeepAliveTask.NAME,
+                        KeepAliveTask.data(KeepAliveTask.BACKEND_CALLINGX)
+                )
             }
             ACTION_OUTGOING_CALL -> {
                 registerCall(intent, false)
@@ -385,7 +387,8 @@ class CallService : Service() {
         val taskName = intent.getStringExtra(EXTRA_TASK_NAME)!!
         val data = intent.getBundleExtra(EXTRA_TASK_DATA)!!
         val timeout = intent.getLongExtra(EXTRA_TASK_TIMEOUT, 0)
-        headlessJSManager.startHeadlessTask(taskName, data, timeout)
+        val started = headlessJSManager.startHeadlessTask(taskName, data, timeout)
+        debugLog(TAG, "[keepalive] startBackgroundTask: started=$started")
     }
 
     private fun registerCall(intent: Intent, incoming: Boolean) {
@@ -450,6 +453,7 @@ class CallService : Service() {
             return
         }
 
+        debugLog(TAG, "[keepalive] stopServiceIfIdle: idle, stopping service (startId=$startId)")
         if (!stopSelfResult(startId)) {
             Log.w(
                     TAG,

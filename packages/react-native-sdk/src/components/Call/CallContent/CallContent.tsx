@@ -310,10 +310,7 @@ export const CallContent = ({
       </View>
 
       {!isInPiPMode && CallControls && (
-        <CallControls
-          landscape={landscape}
-          onControlsHeightChange={onControlsHeightChange}
-        />
+        <CallControls onControlsHeightChange={onControlsHeightChange} />
       )}
     </View>
   );

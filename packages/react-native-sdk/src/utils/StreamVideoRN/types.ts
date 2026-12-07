@@ -255,10 +255,6 @@ export type StreamVideoConfig = {
        * The texts shown in the notification to keep call alive in the background
        */
       notificationTexts: KeepAliveAndroidNotificationTexts;
-      /**
-       * The task to run in the foreground service.
-       */
-      taskToRun: (call: Call) => Promise<void>;
     };
   };
 };
