@@ -4,6 +4,7 @@ import {
   useCameraState,
   useLocalParticipant,
   useCallSettings,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
@@ -15,7 +16,6 @@ import {
   CameraUnavailableNotification,
   PermissionNotification,
 } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
