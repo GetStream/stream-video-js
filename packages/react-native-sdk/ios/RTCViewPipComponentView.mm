@@ -5,16 +5,13 @@
 #import <react/renderer/components/StreamVideoReactNativeSpec/Props.h>
 #import <react/renderer/components/StreamVideoReactNativeSpec/RCTComponentViewHelpers.h>
 
+#import "RTCViewPipAPI.h"
 #import "StreamVideoReactNativeModule.h"
 
-// Compiled without modules, so the Swift header's @imports are skipped; import its dependencies first.
-#import <WebRTC/WebRTC.h>
-
-#if __has_include("stream_video_react_native-Swift.h")
-#import "stream_video_react_native-Swift.h"
-#else
-#import <stream_video_react_native/stream_video_react_native-Swift.h>
-#endif
+// Swift classes, declared through their protocols instead of the generated Swift header (which
+// Swift Package Manager builds of this target cannot see); resolved at link time.
+@interface RTCViewPip : UIView <RTCViewPipAPI>
+@end
 
 using namespace facebook::react;
 

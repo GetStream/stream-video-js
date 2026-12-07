@@ -3101,7 +3101,7 @@ SPEC CHECKSUMS:
   stream-io-noise-cancellation-react-native: aa283f29f6bc6511d1433cb3227e3c14d922a2dd
   stream-io-video-filters-react-native: 669ef657118be6817f346b467a20d31182fca163
   stream-react-native-webrtc: 638a5aa8d0fc5caae2e054acf1c03684746c12ba
-  stream-video-react-native: 1b8270fc6cb5b7f4a782e665e98e7d59ab1a1185
+  stream-video-react-native: 0a8955f16800180a6a53823a1c69cfeee009c629
   StreamVideoNoiseCancellation: 41f5a712aba288f9636b64b17ebfbdff52c61490
   Teleport: bc331d3a973b032ebee62a706e42bfce613f0200
   VisionCamera: 68d40255fa8866e815cbbb063730102d3da276fd

@@ -5,6 +5,9 @@ import AVFoundation
 import stream_react_native_webrtc
 import AVKit
 import MediaPlayer
+#if canImport(StreamVideoReactNativeInterfaces)
+import StreamVideoReactNativeInterfaces
+#endif
 
 enum CallAudioRole {
     case listener
@@ -43,14 +46,6 @@ private enum Constants {
     static let stereoRefreshDebounceSeconds: TimeInterval = 0.5
 }
 
-/// Implemented by the `StreamInCallManagerModule` TurboModule adapter, which forwards
-/// to the codegen `emitOn*` emitters.
-@objc public protocol StreamInCallManagerEventEmitter: AnyObject {
-    func emitAudioDeviceChanged(_ payload: [String: Any])
-    func emitAudioInterruption(_ payload: [String: Any])
-    func emitAudioSessionDiagnostic(_ payload: [String: Any])
-}
-
 /// Stable device-id scheme for the JS layer. The built-in speaker is synthetic; every
 /// other device is keyed by its `AVAudioSessionPortDescription.uid` (the
 /// built-in earpiece is the built-in mic input routed with `.none`).
@@ -58,10 +53,13 @@ private enum AudioDeviceId {
     static let speaker = "speaker"
 }
 
-@objc public class StreamInCallManagerImpl: NSObject {
+// Fixed Objective-C name: `StreamInCallManagerModule.mm` declares it through `StreamInCallManagerImplAPI`.
+@objc(StreamInCallManagerImpl) public class StreamInCallManagerImpl: NSObject {
 
-    /// The TurboModule adapter; events are dropped when it is gone.
-    @objc public weak var eventEmitter: StreamInCallManagerEventEmitter?
+    /// The TurboModule adapter; events are dropped when it is gone. Not public: its type
+    /// (`StreamVideoReactNativeEventEmitters.h`) comes from this module's Objective-C headers, which
+    /// the generated Swift header of the CocoaPods framework cannot import.
+    @objc weak var eventEmitter: StreamInCallManagerEventEmitter?
     /// Resolves the live `WebRTCModule` through the adapter's module registry.
     @objc public var webRTCModuleProvider: (() -> WebRTCModule?)?
 
@@ -1225,7 +1223,12 @@ private enum AudioDeviceId {
 
         // Follow the live call's ADM; fall back to the default only when no call factory is
         // active (bare-fork, or an in-call-manager op firing outside the join↔leave window).
-        return webrtcModule.currentAudioDeviceModuleOrNil()
+        // Sent by selector: `WebRTCModule.h` declares the return type (a Swift class) with `@class`,
+        // so with Swift Package Manager, where the Objective-C and Swift webrtc sources are separate
+        // modules, Swift does not import the method.
+        return webrtcModule
+            .perform(NSSelectorFromString("currentAudioDeviceModuleOrNil"))?
+            .takeUnretainedValue() as? AudioDeviceModule
     }
 
     private func getCurrentWindow() -> UIWindow? {

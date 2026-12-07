@@ -36,6 +36,7 @@
     "ios",
     "cpp",
     "stream-video-react-native.podspec",
+    "Package.swift",
     "package.json",
     "CHANGELOG.md",
     "app.plugin.js",
@@ -154,6 +155,12 @@
         "RTCViewPip": "RTCViewPipComponentView"
       }
     }
+  },
+  "swiftpmConfig": {
+    "name": "stream_video_react_native",
+    "dependencies": [
+      "@stream-io/react-native-webrtc"
+    ]
   },
   "react-native-builder-bob": {
     "source": "src",

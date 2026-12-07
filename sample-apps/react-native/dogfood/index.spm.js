@@ -9,6 +9,8 @@
  */
 import { useEffect } from 'react';
 import { AppRegistry, Text, TurboModuleRegistry, View } from 'react-native';
+// The codegen spec only (imports nothing but react-native), not the SDK entry point.
+import RTCViewPip from '@stream-io/video-react-native-sdk/src/native/RTCViewPipNativeComponent';
 import { name as appName } from './app.json';
 
 // Stream libraries linked through their Package.swift in the SPM build.
@@ -17,6 +19,7 @@ const LINKED_LIBS = new Set([
   '@stream-io/video-filters-react-native',
   '@stream-io/noise-cancellation-react-native',
   '@stream-io/react-native-callingx',
+  '@stream-io/video-react-native-sdk',
 ]);
 
 const CHECKS = [
@@ -76,6 +79,8 @@ const SmokeApp = () => {
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
       <Text>Stream SPM smoke test</Text>
+      {/* Mounts the RTCViewPip Fabric component (an unregistered one renders a red box). */}
+      <RTCViewPip style={{ width: 1, height: 1 }} />
     </View>
   );
 };

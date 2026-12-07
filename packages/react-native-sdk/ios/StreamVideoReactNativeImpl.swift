@@ -3,15 +3,9 @@ import UIKit
 import AVFoundation
 import React
 import stream_react_native_webrtc
-
-/// Implemented by the `StreamVideoReactNativeModule` TurboModule adapter, which forwards
-/// to the codegen `emitOn*` emitters.
-@objc public protocol StreamVideoReactNativeEventEmitter: AnyObject {
-    func emitScreenShareEvent(_ payload: [String: Any])
-    func emitLowPowerModeChanged(_ enabled: Bool)
-    func emitThermalStateChanged(_ state: String)
-    func emitChargingStateChanged(_ payload: [String: Any])
-}
+#if canImport(StreamVideoReactNativeInterfaces)
+import StreamVideoReactNativeInterfaces
+#endif
 
 // Do not change these consts, it is what is used react-native-webrtc
 private let kBroadcastStartedNotification = "iOS_BroadcastStarted"
@@ -23,10 +17,13 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     this.eventEmitter?.emitScreenShareEvent(["name": name.rawValue as String])
 }
 
-@objc public class StreamVideoReactNativeImpl: NSObject {
+// Fixed Objective-C name: `StreamVideoReactNativeModule.mm` declares it through `StreamVideoReactNativeImplAPI`.
+@objc(StreamVideoReactNativeImpl) public class StreamVideoReactNativeImpl: NSObject {
 
-    /// The TurboModule adapter; events are dropped when it is gone.
-    @objc public weak var eventEmitter: StreamVideoReactNativeEventEmitter?
+    /// The TurboModule adapter; events are dropped when it is gone. Not public: its type
+    /// (`StreamVideoReactNativeEventEmitters.h`) comes from this module's Objective-C headers, which
+    /// the generated Swift header of the CocoaPods framework cannot import.
+    @objc weak var eventEmitter: StreamVideoReactNativeEventEmitter?
     /// The view registry is assigned to the adapter after init, so it is resolved lazily.
     @objc public var viewRegistryProvider: (() -> RCTViewRegistry?)?
     /// The module registry is assigned to the adapter after init, so WebRTCModule is resolved lazily.
@@ -303,6 +300,13 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     // MARK: - Screen share audio mixing
 
+    /// `WebRTCModule.audioDeviceModule`, read by key: `WebRTCModule.h` declares its type (a Swift
+    /// class) with `@class`, so with Swift Package Manager, where the Objective-C and Swift webrtc
+    /// sources are separate modules, Swift does not import the property.
+    private func audioDeviceModule(of webRTCModule: WebRTCModule?) -> AudioDeviceModule? {
+        webRTCModule?.value(forKey: "audioDeviceModule") as? AudioDeviceModule
+    }
+
     @objc(startScreenShareAudioMixing:reject:)
     public func startScreenShareAudioMixing(
         resolve: @escaping RCTPromiseResolveBlock,
@@ -310,7 +314,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     ) {
         let webRTCModule = webRTCModuleProvider?()
         let options = WebRTCModuleOptions.sharedInstance()
-        let mixer = webRTCModule?.audioDeviceModule?.screenShareAudioMixer
+        let mixer = audioDeviceModule(of: webRTCModule)?.screenShareAudioMixer
 
         // Wire mixer as capturePostProcessingDelegate on the audio processing module.
         if let apm = options.audioProcessingModule as? RTCDefaultAudioProcessingModule {
@@ -352,7 +356,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
             capture.stop()
         }
 
-        webRTCModule?.audioDeviceModule?.screenShareAudioMixer.stopMixing()
+        audioDeviceModule(of: webRTCModule)?.screenShareAudioMixer.stopMixing()
 
         // Clear capturePostProcessingDelegate
         if let apm = options.audioProcessingModule as? RTCDefaultAudioProcessingModule {
