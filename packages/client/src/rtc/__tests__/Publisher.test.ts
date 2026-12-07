@@ -2502,4 +2502,68 @@ describe('Publisher', () => {
       expect(announcedKeys()).toEqual([`${TrackType.VIDEO}:1`]);
     });
   });
+
+  describe('single-layer video start bitrate cap', () => {
+    it('caps single-layer answer x-google-start-bitrate at 1200 kbps for immediate 720p', async () => {
+      const answerSdp = [
+        'v=0',
+        'o=- 0 2 IN IP4 127.0.0.1',
+        's=-',
+        't=0 0',
+        'm=video 9 UDP/TLS/RTP/SAVPF 96',
+        'a=mid:0',
+        'a=rtpmap:96 VP9/90000',
+        'a=fmtp:96 profile-id=0',
+        '',
+      ].join('\r\n');
+
+      const track = fromPartial<MediaStreamTrack>({
+        id: 'video-track-1',
+        kind: 'video',
+        readyState: 'live',
+        clone: vi.fn(),
+        stop: vi.fn(),
+        getSettings: vi.fn().mockReturnValue({ width: 1280, height: 720 }),
+      });
+      vi.mocked(track.clone).mockReturnValue(track);
+      const transceiver = fromPartial<RTCRtpTransceiver>({
+        mid: '0',
+        sender: fromPartial<RTCRtpSender>({
+          track,
+          getParameters: vi.fn().mockReturnValue({ encodings: [{}] }),
+          setParameters: vi.fn().mockResolvedValue(undefined),
+        }),
+      });
+      publisher['pc'].addTransceiver = vi.fn().mockReturnValue(transceiver);
+      publisher['pc'].getTransceivers = vi.fn().mockReturnValue([transceiver]);
+      publisher['pc'].createOffer = vi
+        .fn()
+        .mockResolvedValue({ type: 'offer', sdp: answerSdp });
+      publisher['pc'].setLocalDescription = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      const setRemoteDescription = vi.fn().mockResolvedValue(undefined);
+      publisher['pc'].setRemoteDescription = setRemoteDescription;
+      sfuClient.setPublisher = vi.fn().mockResolvedValue({
+        response: { sdp: answerSdp },
+      });
+
+      publisher['publishOptions'] = [
+        fromPartial({
+          trackType: TrackType.VIDEO,
+          codec: 'vp9',
+          bitrate: 2_500_000,
+          useSingleLayer: true,
+          videoDimension: { width: 1280, height: 720 },
+          fps: 30,
+        }),
+      ];
+
+      await publisher.publish(track, TrackType.VIDEO);
+
+      expect(setRemoteDescription).toHaveBeenCalledTimes(1);
+      const appliedAnswer = setRemoteDescription.mock.calls[0][0];
+      expect(appliedAnswer.sdp).toContain('x-google-start-bitrate=1200');
+    });
+  });
 });

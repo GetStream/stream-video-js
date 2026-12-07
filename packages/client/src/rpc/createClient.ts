@@ -1,6 +1,8 @@
 import {
+  Deferred,
   MethodInfo,
   NextUnaryFn,
+  RpcError,
   RpcInterceptor,
   RpcOptions,
   UnaryCall,
@@ -146,12 +148,141 @@ export const withRequestTracer = (trace: Trace): RpcInterceptor => {
 };
 
 /**
+ * TwirpFetchTransport variant for browser cross-origin SFU calls that uses a
+ * CORS-safelisted `Content-Type: text/plain` POST with no custom headers,
+ * moving `Authorization` and `X-Stream-Client` into a tiny JSON envelope
+ * (`{"_a":...,"_c":...,"_b":<twirp json>}`). This eliminates browser OPTIONS
+ * preflight round trips on FastJoin, SendAnswer, and UpdateSubscriptions
+ * without placing bearer tokens in URLs.
+ *
+ * If an older SFU rejects `text/plain` with HTTP 415, it transparently falls
+ * back to standard `application/json` TwirpFetchTransport for that call and
+ * all subsequent calls on this transport instance.
+ */
+class CorsSimpleTwirpTransport extends TwirpFetchTransport {
+  private fallbackToStandard = false;
+
+  override unary<I extends object, O extends object>(
+    method: MethodInfo<I, O>,
+    input: I,
+    options: RpcOptions,
+  ): UnaryCall<I, O> {
+    if (
+      this.fallbackToStandard ||
+      typeof window === 'undefined' ||
+      (options as TwirpOptions).sendJson === false
+    ) {
+      return super.unary(method, input, options);
+    }
+
+    const opt = options as TwirpOptions;
+    const baseUrl = (opt.baseUrl ?? '').replace(/\/+$/, '');
+    const pkg = method.service.typeName;
+    const url = `${baseUrl}/${pkg}/${method.name}`;
+    const meta = opt.meta ?? {};
+    const auth =
+      typeof meta.Authorization === 'string' ? meta.Authorization : '';
+    const client =
+      typeof meta['X-Stream-Client'] === 'string'
+        ? meta['X-Stream-Client']
+        : '';
+    const innerJson = method.I.toJsonString(input, opt.jsonOptions);
+    const body =
+      auth || client
+        ? `{"_a":${JSON.stringify(auth)},"_c":${JSON.stringify(client)},"_b":${innerJson}}`
+        : innerJson;
+
+    const defHeader = new Deferred<Record<string, string | string[]>>();
+    const defMessage = new Deferred<O>();
+    const defStatus = new Deferred<{ code: string; detail: string }>();
+    const defTrailer = new Deferred<Record<string, string | string[]>>();
+
+    const fetchInit = opt.fetchInit ?? {};
+    globalThis
+      .fetch(url, {
+        ...fetchInit,
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body,
+        signal: options.abort ?? null,
+      })
+      .then(
+        async (res) => {
+          if (res.status === 415) {
+            this.fallbackToStandard = true;
+            const std = super.unary(method, input, options);
+            defHeader.resolve(await std.headers);
+            return await std.response;
+          }
+          const headers: Record<string, string> = {};
+          res.headers.forEach((v, k) => {
+            headers[k] = v;
+          });
+          defHeader.resolve(headers);
+          if (!res.ok) {
+            let errMsg = `received HTTP ${res.status}`;
+            let errCode = 'internal';
+            try {
+              const errBody = await res.json();
+              if (errBody?.msg) errMsg = String(errBody.msg);
+              if (errBody?.code) errCode = String(errBody.code);
+            } catch {
+              // ignore non-JSON error body
+            }
+            throw new RpcError(errMsg, errCode);
+          }
+          const value = await res.json();
+          return method.O.fromJson(value, opt.jsonOptions);
+        },
+        (reason) => {
+          if (reason instanceof Error && reason.name === 'AbortError') {
+            throw new RpcError(reason.message, 'canceled');
+          }
+          throw new RpcError(
+            reason instanceof Error ? reason.message : String(reason),
+          );
+        },
+      )
+      .then((message) => {
+        defMessage.resolve(message);
+        defStatus.resolve({ code: 'OK', detail: '' });
+        defTrailer.resolve({});
+      })
+      .catch((reason) => {
+        const error =
+          reason instanceof RpcError
+            ? reason
+            : new RpcError(
+                reason instanceof Error ? reason.message : String(reason),
+                'internal',
+              );
+        error.methodName = method.name;
+        error.serviceName = method.service.typeName;
+        defHeader.rejectPending(error);
+        defMessage.rejectPending(error);
+        defStatus.rejectPending(error);
+        defTrailer.rejectPending(error);
+      });
+
+    return new UnaryCall<I, O>(
+      method,
+      meta,
+      input,
+      defHeader.promise,
+      defMessage.promise,
+      defStatus.promise,
+      defTrailer.promise,
+    );
+  }
+}
+
+/**
  * Creates new SignalServerClient instance.
  *
  * @param options the twirp options.
  */
 export const createSignalClient = (options?: TwirpOptions) => {
-  const transport = new TwirpFetchTransport({
+  const transport = new CorsSimpleTwirpTransport({
     ...defaultOptions,
     ...options,
   });
@@ -165,7 +296,7 @@ export const createSignalClient = (options?: TwirpOptions) => {
  * @param options the twirp options.
  */
 export const createFastJoinClient = (options?: TwirpOptions) => {
-  const transport = new TwirpFetchTransport({
+  const transport = new CorsSimpleTwirpTransport({
     ...defaultOptions,
     ...options,
   });

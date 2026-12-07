@@ -4,7 +4,12 @@ import { Dispatcher } from '../rtc';
 import { StreamClient } from '../coordinator/connection/client';
 import { getTimers } from '../timers';
 import { getSdkInfo, setSdkInfo } from '../helpers/client-details';
-import { SdkType } from '../gen/video/sfu/models/models';
+import {
+  ErrorCode,
+  SdkType,
+  WebsocketReconnectStrategy,
+} from '../gen/video/sfu/models/models';
+import { SfuJoinError } from '../errors';
 
 /**
  * Minimal `WebSocket` stub used to drive `StreamSfuClient.close()` while the
@@ -478,4 +483,102 @@ describe('StreamSfuClient RPC headers', () => {
       setSdkInfo(sdkInfo!);
     }
   });
+});
+
+describe('StreamSfuClient.join immediate error rejection', () => {
+  beforeEach(() => {
+    CapturingWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', CapturingWebSocket);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      label: 'PARTICIPANT_NOT_FOUND with REJOIN strategy',
+      event: {
+        error: {
+          code: ErrorCode.PARTICIPANT_NOT_FOUND,
+          message: 'participant not found',
+        },
+        reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+      },
+    },
+    {
+      label: 'REJOIN strategy without specific error code',
+      event: {
+        error: {
+          code: ErrorCode.UNSPECIFIED,
+          message: 'must rejoin',
+        },
+        reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+      },
+    },
+    {
+      label: 'DISCONNECT strategy',
+      event: {
+        error: {
+          code: ErrorCode.UNSPECIFIED,
+          message: 'call ended',
+        },
+        reconnectStrategy: WebsocketReconnectStrategy.DISCONNECT,
+      },
+    },
+  ])(
+    'rejects join() immediately with SfuJoinError on $label instead of timing out',
+    async ({ event }) => {
+      vi.useFakeTimers();
+      const dispatcher = new Dispatcher();
+      const streamClient = new StreamClient('test-key');
+      const sfuClient = new StreamSfuClient({
+        dispatcher,
+        sessionId: 'session-id-test',
+        streamClient,
+        cid: 'default:test',
+        credentials: {
+          server: {
+            url: 'https://test.invalid',
+            ws_endpoint: 'wss://test.invalid/ws',
+            edge_name: 'sfu-test',
+          },
+          token: 'token',
+          ice_servers: [],
+        },
+        tag: 'test-join',
+        enableTracing: false,
+      });
+      const sendSpy = vi.spyOn(sfuClient, 'send').mockResolvedValue(undefined);
+
+      const joinPromise = sfuClient.join({
+        publisherSdp: '',
+        subscriberSdp: '',
+        reconnectDetails: undefined,
+      } as never);
+
+      // Simulate the underlying WebSocket opening so join() finishes awaiting
+      // signalReady and registers its dispatcher listeners.
+      const ws = CapturingWebSocket.instances.at(-1)!;
+      ws.readyState = CapturingWebSocket.OPEN;
+      ws.emit('open', {});
+      await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+
+      dispatcher.dispatch(
+        {
+          eventPayload: {
+            oneofKind: 'error',
+            error: event,
+          },
+        },
+        'test-join',
+      );
+
+      await expect(joinPromise).rejects.toBeInstanceOf(SfuJoinError);
+      // Verify it rejected immediately without needing to advance past joinResponseTimeout
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 });

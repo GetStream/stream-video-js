@@ -6,7 +6,9 @@ import { SfuJoinError } from './errors';
 import {
   BasePeerConnectionOpts,
   type CallMediaEngine,
+  compactCapabilitySdp,
   Dispatcher,
+  getCachedDtlsCertificate,
   getCallMediaEngineProvider,
   getGenericSdp,
   isAudioTrackType,
@@ -94,8 +96,15 @@ import {
   type FastJoinCandidate,
   type FastJoinOutcome,
   FastJoinUnavailableError,
+  reportSfuProbeFeedback,
   requestFastJoin,
+  requestPinnedJoin,
 } from './helpers/fastJoin';
+import {
+  detectNetworkType,
+  evaluateMigrationDecision,
+  probeFastJoinCandidates,
+} from './helpers/sfuProber';
 import {
   ClientCapability,
   ClientDetails,
@@ -320,8 +329,19 @@ export class Call {
   private callManagerStarted = false;
   private leaveGeneration = 0;
   private credentials?: Credentials;
+  private sfuProbeAbortController?: AbortController;
+  private hasMigratedForBetterSfu = false;
+  private pendingMigrationTargetSfuId?: string;
+  private pendingFastJoinProbe?: {
+    candidates: FastJoinCandidate[];
+    connectedSfuId: string;
+    clientDetails: ClientDetails;
+  };
 
   private initialized = false;
+  private devicesDisposed = false;
+  private pendingFastJoinCoordWsRelease?: () => void;
+  private pendingDeferredPublisherInit?: () => void;
   private readonly acceptRejectConcurrencyTag = Symbol('acceptRejectTag');
   private readonly joinLeaveConcurrencyTag = Symbol('joinLeaveConcurrencyTag');
 
@@ -448,13 +468,15 @@ export class Call {
       this.registerEffects();
       this.registerReconnectHandlers();
 
-      // Set up the device managers again. Although this is already done
-      // in the DeviceManager's constructor, they'll need to be re-set up
-      // in the cases where a call instance is recycled (join -> leave -> join).
-      this.camera.setup();
-      this.microphone.setup();
-      this.screenShare.setup();
-      this.speaker.setup();
+      // Set up the device managers again only when a call instance is recycled
+      // (join -> leave -> join); fresh calls already set them up in the constructor.
+      if (this.devicesDisposed) {
+        this.camera.setup();
+        this.microphone.setup();
+        this.screenShare.setup();
+        this.speaker.setup();
+        this.devicesDisposed = false;
+      }
 
       if (this.state.callingState === CallingState.LEFT) {
         this.state.setCallingState(CallingState.IDLE);
@@ -695,6 +717,11 @@ export class Call {
       }
 
       this.leaveGeneration += 1;
+      this.sfuProbeAbortController?.abort();
+      this.sfuProbeAbortController = undefined;
+      this.hasMigratedForBetterSfu = false;
+      this.pendingMigrationTargetSfuId = undefined;
+      this.pendingFastJoinProbe = undefined;
 
       if (callingState === CallingState.JOINING) {
         const waitUntilCallJoined = () => {
@@ -757,6 +784,7 @@ export class Call {
 
       this.subscriber = undefined;
 
+      this.pendingDeferredPublisherInit = undefined;
       await this.publisher?.dispose();
       this.publisher = undefined;
 
@@ -812,6 +840,7 @@ export class Call {
       this.microphone.dispose();
       this.screenShare.dispose();
       this.speaker.dispose();
+      this.devicesDisposed = true;
       this.deviceSettingsAppliedOnce = false;
       this.callManagerStarted = false;
 
@@ -1132,6 +1161,10 @@ export class Call {
       // called to avoid registering the test call in the CallKit/Telecom
       this.allowOwnTracksLoopback = allowOwnTracksLoopback;
       this.fastJoinRequested = fastJoin;
+      const releaseCoordWs = fastJoin
+        ? this.streamClient.holdWsConnectionForFastJoin?.(600)
+        : undefined;
+      this.pendingFastJoinCoordWsRelease = releaseCoordWs;
 
       if (data?.ring) {
         this.ringingSubject.next(true);
@@ -1253,6 +1286,11 @@ export class Call {
         // Never rejects, so `error` is what the caller sees.
         await ringingLifecycle?.onJoinFailed(this);
         throw error;
+      } finally {
+        if (this.pendingFastJoinCoordWsRelease === releaseCoordWs) {
+          this.pendingFastJoinCoordWsRelease = undefined;
+          releaseCoordWs?.();
+        }
       }
     },
   );
@@ -1309,6 +1347,16 @@ export class Call {
           (Date.now() - connectStartTime) / 1000,
         );
         await this.finalizeJoin(supersededByLeave);
+        const pendingProbe = this.pendingFastJoinProbe;
+        this.pendingFastJoinProbe = undefined;
+        if (pendingProbe && !supersededByLeave()) {
+          void this.probeFastJoinCandidatesInBackground(
+            pendingProbe.candidates,
+            pendingProbe.connectedSfuId,
+            this.leaveGeneration,
+            pendingProbe.clientDetails,
+          );
+        }
         return;
       }
       // this attempt and the next ones use the regular join
@@ -1684,6 +1732,13 @@ export class Call {
     }
   };
 
+  private ensureDeferredPublisher = () => {
+    const init = this.pendingDeferredPublisherInit;
+    if (!init) return;
+    this.pendingDeferredPublisherInit = undefined;
+    init();
+  };
+
   /**
    * Initializes the Publisher and Subscriber Peer Connections.
    * @internal
@@ -1696,6 +1751,10 @@ export class Call {
     publishOptions: PublishOption[];
     closePreviousInstances: boolean;
     unifiedSessionId: string;
+    precreatedSubscriberPc?: RTCPeerConnection;
+    onSubscriberReady?: (subscriber: Subscriber) => Promise<void> | void;
+    deferStatsStart?: boolean;
+    deferPublisher?: boolean;
   }) => {
     const joinLeaveGeneration = this.leaveGeneration;
     const {
@@ -1706,6 +1765,10 @@ export class Call {
       publishOptions,
       closePreviousInstances,
       unifiedSessionId,
+      precreatedSubscriberPc,
+      onSubscriberReady,
+      deferStatsStart,
+      deferPublisher,
     } = opts;
     const {
       enable_rtc_stats: enableTracing,
@@ -1758,47 +1821,73 @@ export class Call {
       },
     };
 
-    this.subscriber = new Subscriber(basePeerConnectionOptions);
+    const subscriber = new Subscriber({
+      ...basePeerConnectionOptions,
+      precreatedPeerConnection: precreatedSubscriberPc,
+    });
+    this.subscriber = subscriber;
+    await onSubscriberReady?.(subscriber);
+    if (this.leaveGeneration !== joinLeaveGeneration) return;
 
     // anonymous users can't publish anything hence, there is no need
     // to create Publisher Peer Connection for them
     const isAnonymous = this.streamClient.user?.type === 'anonymous';
-    if (!isAnonymous) {
-      if (closePreviousInstances && this.publisher) {
-        await this.publisher.dispose();
-        if (this.leaveGeneration !== joinLeaveGeneration) return;
+    if (!isAnonymous && closePreviousInstances && this.publisher) {
+      await this.publisher.dispose();
+      this.publisher = undefined;
+      if (this.leaveGeneration !== joinLeaveGeneration) return;
+    }
+
+    const initPublisherAndStats = () => {
+      if (
+        this.leaveGeneration !== joinLeaveGeneration ||
+        this.sfuClient !== sfuClient ||
+        this.subscriber !== subscriber
+      ) {
+        return;
       }
-      this.publisher = new Publisher(
-        basePeerConnectionOptions,
-        publishOptions,
-        {
-          selfSubEnabled: this.allowOwnTracksLoopback,
-        },
-      );
-    }
+      if (!isAnonymous && !this.publisher) {
+        this.publisher = new Publisher(
+          basePeerConnectionOptions,
+          publishOptions,
+          {
+            selfSubEnabled: this.allowOwnTracksLoopback,
+          },
+        );
+      }
 
-    this.statsReporter?.stop();
-    if (this.statsReportingIntervalInMs > 0) {
-      this.statsReporter = createStatsReporter({
-        subscriber: this.subscriber,
-        publisher: this.publisher,
-        state: this.state,
-        datacenter: sfuClient.edgeName,
-        pollingIntervalInMs: this.statsReportingIntervalInMs,
-      });
-    }
+      this.statsReporter?.stop();
+      if (this.statsReportingIntervalInMs > 0) {
+        this.statsReporter = createStatsReporter({
+          subscriber,
+          publisher: this.publisher,
+          state: this.state,
+          datacenter: sfuClient.edgeName,
+          pollingIntervalInMs: this.statsReportingIntervalInMs,
+        });
+      }
 
-    this.tracer.setEnabled(enableTracing);
-    if (statsOptions?.reporting_interval_ms > 0) {
-      this.sfuStatsReporter = new SfuStatsReporter(sfuClient, {
-        clientDetails,
-        options: statsOptions,
-        subscriber: this.subscriber,
-        publisher: this.publisher,
-        tracer: this.tracer,
-        unifiedSessionId,
-      });
-      this.sfuStatsReporter.start();
+      this.tracer.setEnabled(enableTracing);
+      if (statsOptions?.reporting_interval_ms > 0) {
+        this.sfuStatsReporter = new SfuStatsReporter(sfuClient, {
+          clientDetails,
+          options: statsOptions,
+          subscriber,
+          publisher: this.publisher,
+          tracer: this.tracer,
+          unifiedSessionId,
+        });
+        if (!deferStatsStart) {
+          this.sfuStatsReporter.start();
+        }
+      }
+    };
+
+    if (deferPublisher) {
+      this.pendingDeferredPublisherInit = initPublisherAndStats;
+    } else {
+      this.pendingDeferredPublisherInit = undefined;
+      initPublisherAndStats();
     }
   };
 
@@ -1821,7 +1910,16 @@ export class Call {
       return;
     }
     const e2ee = !!this.e2eeManager;
-    const joinResponse = await this.api.join({ ...data, location, e2ee });
+    const targetSfuId = this.pendingMigrationTargetSfuId;
+    const joinResponse = targetSfuId
+      ? await requestPinnedJoin(
+          this.streamClient,
+          this.type,
+          this.id,
+          { ...data, location, e2ee },
+          targetSfuId,
+        )
+      : await this.api.join({ ...data, location, e2ee });
 
     if (this.leaveGeneration !== joinLeaveGeneration) {
       this.logger.debug(
@@ -1878,11 +1976,14 @@ export class Call {
     data: JoinCallData | undefined,
     supersededByLeave: () => boolean,
   ): Promise<boolean> => {
+    const tJoinStart =
+      typeof performance !== 'undefined' ? performance.now() : 0;
     const { dangerouslyForceCodec, subscriberFmtpLine } =
       this.clientPublishOptions || {};
     const localWork = Promise.all([
       getClientDetails(),
       getGenericSdp('recvonly', dangerouslyForceCodec, subscriberFmtpLine),
+      getCachedDtlsCertificate(),
     ]);
     const user = this.streamClient.user;
     const failedSfus: string[] = [];
@@ -1925,7 +2026,11 @@ export class Call {
         throw err;
       }
       if (!response || supersededByLeave()) return true;
-      const [clientDetails, subscriberSdp] = await localWork;
+      const tCoordDone =
+        typeof performance !== 'undefined' ? performance.now() : 0;
+      const [clientDetails, subscriberSdp, dtlsCert] = await localWork;
+      const tLocalDone =
+        typeof performance !== 'undefined' ? performance.now() : 0;
       if (supersededByLeave()) return true;
 
       const { candidates, stats_options: statsOptions } = response;
@@ -1942,20 +2047,26 @@ export class Call {
           enableTracing: statsOptions.enable_rtc_stats,
           joinResponseTimeout: this.joinResponseTimeout,
           rpcRequestTimeout: this.rpcRequestTimeout,
+          deferWebSocket: true,
           onSignalClose: (reason) =>
             this.handleSfuSignalClose(sfuClient, reason),
         });
         this.unifiedSessionId ??= sfuClient.sessionId;
         let result: FastJoinResponse | undefined;
         let outcome: FastJoinOutcome;
+        let precreatedSubPc: RTCPeerConnection | undefined;
+        let turnFallbackConfig: RTCConfiguration | undefined;
+        const tSfuStart =
+          typeof performance !== 'undefined' ? performance.now() : 0;
+        let pcPrecreateMs = 0;
         try {
-          result = await sfuClient.fastJoin(
+          const fastJoinPromise = sfuClient.fastJoin(
             {
               setupGrant: candidate.setup_grant,
               unifiedSessionId: this.unifiedSessionId,
               publisherSdp: '',
               tracks: [],
-              subscriberSdp,
+              subscriberSdp: compactCapabilitySdp(subscriberSdp),
               audioReceiveSlots: 0,
               clientDetails,
               capabilities: Array.from(this.clientCapabilities),
@@ -1967,23 +2078,83 @@ export class Call {
               ? (this.rpcRequestTimeout ?? 5000)
               : Call.FAST_JOIN_CANDIDATE_TIMEOUT_MS,
           );
+          // Pre-warm the subscriber RTCPeerConnection while POST /FastJoin is
+          // already on the wire. Use iceServers: [] initially with
+          // iceCandidatePoolSize=1 so Chrome pre-binds the local UDP host socket
+          // without triggering DNS/TCP/TLS/TURN Allocate storms to 4 TURN servers
+          // right alongside POST /FastJoin and direct-UDP ICE. If direct UDP
+          // doesn't connect within 250ms, Subscriber seamlessly falls back to
+          // the full TURN ice_servers via setConfiguration + restartIce.
+          if (typeof RTCPeerConnection !== 'undefined' && !this.e2eeManager) {
+            const tPc =
+              typeof performance !== 'undefined' ? performance.now() : 0;
+            try {
+              const fullRtcConfig = toRtcConfiguration(candidate.ice_servers);
+              const directRtcConfig: RTCConfiguration = {
+                ...fullRtcConfig,
+                iceServers: [],
+                iceCandidatePoolSize: 1,
+              };
+              if (dtlsCert) {
+                directRtcConfig.certificates = [dtlsCert];
+              }
+              precreatedSubPc = new RTCPeerConnection(directRtcConfig);
+              if (fullRtcConfig.iceServers?.length) {
+                // Never pass `certificates` to RTCPeerConnection.setConfiguration
+                // (browsers reject it with InvalidModificationError), and preserve
+                // `iceCandidatePoolSize` so it matches the pre-created PC.
+                const fallbackConfig: RTCConfiguration = { ...fullRtcConfig };
+                delete fallbackConfig.certificates;
+                turnFallbackConfig = {
+                  ...fallbackConfig,
+                  iceCandidatePoolSize: directRtcConfig.iceCandidatePoolSize,
+                };
+              }
+            } catch {
+              precreatedSubPc = undefined;
+            }
+            if (typeof performance !== 'undefined') {
+              pcPrecreateMs = performance.now() - tPc;
+            }
+          }
+          result = await fastJoinPromise;
           outcome = classifyFastJoinResponse(result);
         } catch (err) {
           outcome = classifyFastJoinError(err);
           this.logger.warn(`FastJoin to ${sfuClient.edgeName} failed`, err);
         }
         if (supersededByLeave()) {
+          precreatedSubPc?.close();
           sfuClient.close(StreamSfuClient.JOIN_FAILED, 'Join superseded');
           return true;
         }
         if (outcome === 'joined' && result) {
+          let sfuRpcMs: number | undefined;
+          if (typeof performance !== 'undefined') {
+            const tSfuDone = performance.now();
+            sfuRpcMs = tSfuDone - tSfuStart;
+            console.log(
+              `[fastjoin-timing] coord=${(tCoordDone - tJoinStart).toFixed(1)}ms local_wait=${(tLocalDone - tCoordDone).toFixed(1)}ms pc_precreate=${pcPrecreateMs.toFixed(1)}ms sfu=${sfuRpcMs.toFixed(1)}ms total_rpc=${(tSfuDone - tJoinStart).toFixed(1)}ms`,
+            );
+          }
           await this.applyFastJoin(sfuClient, candidate, result, {
             clientDetails,
             statsOptions,
+            precreatedSubscriberPc: precreatedSubPc,
+            turnFallbackConfig,
+            sfuRpcMs,
           });
+          if (candidates.length > 1) {
+            this.pendingFastJoinProbe = {
+              candidates,
+              connectedSfuId: candidate.server.edge_name,
+              clientDetails,
+            };
+          }
           return true;
         }
 
+        precreatedSubPc?.close();
         sfuClient.close(StreamSfuClient.JOIN_FAILED, `FastJoin ${outcome}`);
         if (result?.error) {
           this.logger.warn(
@@ -2000,10 +2171,100 @@ export class Call {
         }
         if (outcome === 'unavailable') unavailable++;
       }
+      // Report candidate probe feedback even when we could not connect to any
+      // offered candidate so coordinator still learns best SFU for this IP.
+      if (candidates.length > 0 && !supersededByLeave()) {
+        void this.probeFastJoinCandidatesInBackground(
+          candidates,
+          undefined,
+          this.leaveGeneration,
+          clientDetails,
+        );
+      }
       if (unavailable === candidates.length) return false;
       failedSfus.push(...candidates.map((c) => c.server.edge_name));
     }
     return false;
+  };
+
+  /**
+   * Probes all fast_join candidates in the background (without delaying join),
+   * always reports results to the coordinator for SFU selection model training,
+   * and triggers connection migration only if another SFU performs substantially
+   * better than the connected one.
+   */
+  private probeFastJoinCandidatesInBackground = async (
+    candidates: FastJoinCandidate[],
+    connectedSfuId: string | undefined,
+    probeLeaveGeneration: number,
+    clientDetails: ClientDetails,
+  ): Promise<void> => {
+    this.sfuProbeAbortController?.abort();
+    const controller = new AbortController();
+    this.sfuProbeAbortController = controller;
+
+    try {
+      const probes = await probeFastJoinCandidates(
+        candidates,
+        connectedSfuId,
+        {},
+        controller.signal,
+      );
+      if (
+        controller.signal.aborted ||
+        this.leaveGeneration !== probeLeaveGeneration
+      ) {
+        return;
+      }
+
+      const decision = evaluateMigrationDecision(probes, connectedSfuId);
+      const canMigrate =
+        decision.shouldMigrate &&
+        !!decision.targetSfuId &&
+        !this.hasMigratedForBetterSfu &&
+        this.state.callingState === CallingState.JOINED;
+
+      const migrationReason = canMigrate
+        ? decision.reason
+        : decision.shouldMigrate && this.hasMigratedForBetterSfu
+          ? 'already_migrated'
+          : decision.reason;
+
+      // Always report user + IP + best SFU feedback (even when not migrating or
+      // when connection failed). Fire-and-forget: never fail the call on telemetry error.
+      const sdkSignature = getSdkSignature(clientDetails);
+      void reportSfuProbeFeedback(this.streamClient, this.type, this.id, {
+        call_session_id: this.state.session?.id,
+        connected_sfu_id: connectedSfuId ?? '',
+        best_sfu_id: decision.bestSfuId ?? '',
+        migrated: canMigrate,
+        migration_reason: migrationReason,
+        sdk: sdkSignature.sdkName || 'stream-video-js',
+        sdk_version: sdkSignature.sdkVersion,
+        network_type: detectNetworkType(),
+        probes,
+      }).catch((err) => {
+        this.logger.debug('Failed to report SFU probe feedback', err);
+      });
+
+      if (canMigrate && decision.targetSfuId) {
+        this.hasMigratedForBetterSfu = true;
+        this.logger.info(
+          `[FastJoin] Probing found substantially better SFU (${decision.targetSfuId} over ${connectedSfuId}, reason=${decision.reason}); migrating`,
+        );
+        await this.reconnect(
+          WebsocketReconnectStrategy.MIGRATE,
+          ReconnectReason.BETTER_SFU,
+          decision.targetSfuId,
+        );
+      }
+    } catch (err) {
+      this.logger.debug('Background SFU candidate probing failed', err);
+    } finally {
+      if (this.sfuProbeAbortController === controller) {
+        this.sfuProbeAbortController = undefined;
+      }
+    }
   };
 
   /**
@@ -2014,9 +2275,21 @@ export class Call {
     sfuClient: StreamSfuClient,
     candidate: FastJoinCandidate,
     result: FastJoinResponse,
-    opts: { clientDetails: ClientDetails; statsOptions: StatsOptions },
+    opts: {
+      clientDetails: ClientDetails;
+      statsOptions: StatsOptions;
+      precreatedSubscriberPc?: RTCPeerConnection;
+      turnFallbackConfig?: RTCConfiguration;
+      sfuRpcMs?: number;
+    },
   ) => {
-    const { clientDetails, statsOptions } = opts;
+    const {
+      clientDetails,
+      statsOptions,
+      precreatedSubscriberPc,
+      turnFallbackConfig,
+      sfuRpcMs,
+    } = opts;
     const { server, token, ice_servers } = candidate;
     this.credentials = { server, token, ice_servers };
     this.lastStatsOptions = statsOptions;
@@ -2024,11 +2297,45 @@ export class Call {
     this.trackSubscriptionManager.setSfuClient(sfuClient);
     this.currentPublishOptions = result.publishOptions;
     this.fastReconnectDeadlineSeconds = result.fastReconnectDeadlineSeconds;
-    if (result.callState) {
-      this.state.updateFromSfuCallState(result.callState, sfuClient.sessionId);
-    }
-    this.state.setCallingState(CallingState.JOINED);
-    this.hasJoinedOnce = true;
+
+    const applyCallState = () => {
+      if (result.callState) {
+        this.state.updateFromSfuCallState(
+          result.callState,
+          sfuClient.sessionId,
+        );
+      }
+      this.state.setCallingState(CallingState.JOINED);
+      this.hasJoinedOnce = true;
+    };
+
+    const joinLeaveGeneration = this.leaveGeneration;
+    // Defer Publisher RTCPeerConnection creation, SFU signaling WebSocket
+    // attach, coordinator WS open, and telemetry reporter start until
+    // subscriber ICE connects (or fallback timeout) so none compete with the
+    // subscriber's ICE/DTLS handshake on Chrome's WebRTC thread.
+    const releaseCoordWs = this.pendingFastJoinCoordWsRelease;
+    this.pendingFastJoinCoordWsRelease = undefined;
+    let postIceBackgroundStarted = false;
+    const startPostIceBackground = () => {
+      if (postIceBackgroundStarted) return;
+      postIceBackgroundStarted = true;
+      releaseCoordWs?.();
+      if (
+        this.leaveGeneration !== joinLeaveGeneration ||
+        this.sfuClient !== sfuClient
+      ) {
+        return;
+      }
+      this.ensureDeferredPublisher();
+      sfuClient.attachFastJoin();
+      this.sfuStatsReporter?.start();
+    };
+
+    const turnFallbackDelayMs =
+      sfuRpcMs !== undefined
+        ? Math.min(1200, Math.max(600, Math.round(sfuRpcMs * 4)))
+        : 800;
 
     await this.initPublisherAndSubscriber({
       sfuClient,
@@ -2038,29 +2345,65 @@ export class Call {
       publishOptions: result.publishOptions,
       closePreviousInstances: true,
       unifiedSessionId: this.unifiedSessionId!,
-    });
-    if (result.subscriberSdp) {
-      this.dispatcher.dispatch(
-        {
-          eventPayload: {
-            oneofKind: 'subscriberOffer',
-            subscriberOffer: {
-              sdp: result.subscriberSdp,
-              negotiationId: result.subscriberNegotiationId,
-              iceRestart: false,
+      precreatedSubscriberPc,
+      deferStatsStart: true,
+      deferPublisher: Boolean(result.subscriberSdp),
+      onSubscriberReady: async (subscriber) => {
+        if (result.subscriberSdp) {
+          if (turnFallbackConfig) {
+            subscriber.scheduleTurnFallback(
+              turnFallbackConfig,
+              turnFallbackDelayMs,
+              startPostIceBackground,
+            );
+          }
+          const dispatched = new Promise<void>((resolve) => {
+            subscriber.setOnFirstAnswerDispatched(resolve);
+          });
+          // Kick off setRemoteDescription(offer) + createAnswer + SendAnswer +
+          // setLocalDescription first with zero main-thread DOM/RxJS contention;
+          // any ontrack fired during srd is buffered as an orphaned track and
+          // reconciled by applyCallState() immediately once sld finishes (still
+          // ~50-100ms before the first RTP packet arrives).
+          this.dispatcher.dispatch(
+            {
+              eventPayload: {
+                oneofKind: 'subscriberOffer',
+                subscriberOffer: {
+                  sdp: result.subscriberSdp,
+                  negotiationId: result.subscriberNegotiationId,
+                  iceRestart: false,
+                },
+              },
             },
-          },
-        },
-        sfuClient.tag,
-      );
+            sfuClient.tag,
+          );
+          await dispatched;
+          applyCallState();
+        } else {
+          // No initial subscriber offer (e.g. first participant joining an
+          // empty call): install TURN servers silently on the idle PC without
+          // arming a fallback ICE restart timer.
+          if (turnFallbackConfig) {
+            subscriber.applyTurnConfig(turnFallbackConfig);
+          }
+          applyCallState();
+        }
+      },
+    });
+    const sub = this.subscriber;
+    if (sub && result.subscriberSdp) {
+      void sub.waitForIceConnected(350).then(startPostIceBackground);
+    } else {
+      startPostIceBackground();
     }
 
     if (!this.watching) {
       // the coordinator websocket may connect after the fast join
-      const joinLeaveGeneration = this.leaveGeneration;
+      const watchLeaveGeneration = this.leaveGeneration;
       this.streamClient.connectionIdPromise
         ?.then(async () => {
-          if (this.leaveGeneration !== joinLeaveGeneration) return;
+          if (this.leaveGeneration !== watchLeaveGeneration) return;
           await this.api.get();
           this.watching = true;
           this.clientState.registerOrUpdateCall(this);
@@ -2136,7 +2479,9 @@ export class Call {
     if (sfuClient.isLeaving || sfuClient.isClosingClean) return;
 
     const strategy =
-      this.publisher?.isHealthy() && this.subscriber?.isHealthy()
+      (this.publisher?.isHealthy() ??
+        Boolean(this.pendingDeferredPublisherInit)) &&
+      this.subscriber?.isHealthy()
         ? WebsocketReconnectStrategy.FAST
         : WebsocketReconnectStrategy.REJOIN;
     this.reconnect(strategy, reason).catch((err) => {
@@ -2157,6 +2502,7 @@ export class Call {
   private reconnect = async (
     strategy: WebsocketReconnectStrategy,
     reason: ReconnectReason,
+    targetSfuId?: string,
   ): Promise<void> => {
     const { callingState } = this.state;
     if (
@@ -2301,7 +2647,7 @@ export class Call {
               break;
             }
             case WebsocketReconnectStrategy.MIGRATE:
-              await this.reconnectMigrate();
+              await this.reconnectMigrate(targetSfuId);
               break;
             default:
               ensureExhausted(
@@ -2356,9 +2702,32 @@ export class Call {
             }
           }
 
-          // exponential backoff with jitter, capped at 5 s
-          await sleep(retryInterval(attempt));
-          if (supersededByLeave()) return;
+          if (error instanceof SfuJoinError && error.unrecoverable) {
+            this.logger.warn(
+              `[Reconnect] SFU instructed disconnect during reconnect`,
+              error,
+            );
+            await markAsReconnectingFailed();
+            return;
+          }
+
+          const sfuRequestedRejoin =
+            error instanceof SfuJoinError &&
+            (error.errorEvent.error?.code === ErrorCode.PARTICIPANT_NOT_FOUND ||
+              error.errorEvent.reconnectStrategy ===
+                WebsocketReconnectStrategy.REJOIN);
+
+          // When the SFU explicitly tells a FAST reconnect to perform a full
+          // REJOIN (e.g. participant session evicted during a blackout),
+          // escalate immediately without sleeping on backoff.
+          if (!(
+            sfuRequestedRejoin &&
+            attemptedStrategy === WebsocketReconnectStrategy.FAST
+          )) {
+            // exponential backoff with jitter, capped at 5 s
+            await sleep(retryInterval(attempt));
+            if (supersededByLeave()) return;
+          }
 
           const wasMigrating =
             this.reconnectStrategy === WebsocketReconnectStrategy.MIGRATE;
@@ -2370,6 +2739,7 @@ export class Call {
           // to reconnect with the FAST strategy for a few times before switching.
           // in some cases, we immediately switch to the REJOIN strategy.
           const shouldRejoin =
+            sfuRequestedRejoin || // SFU evicted the session and requested REJOIN
             mustPerformRejoin || // if we are past the fast reconnect deadline
             wasMigrating || // if we were migrating, but the migration failed
             attempt >= 3 || // after 3 failed attempts
@@ -2448,7 +2818,7 @@ export class Call {
    * Initiates the reconnection flow with the "migrate" strategy.
    * @internal
    */
-  private reconnectMigrate = async () => {
+  private reconnectMigrate = async (targetSfuId?: string) => {
     const reconnectLeaveGeneration = this.leaveGeneration;
     const reconnectStartTime = Date.now();
     const currentSfuClient = this.sfuClient;
@@ -2469,6 +2839,7 @@ export class Call {
     try {
       try {
         const currentSfu = currentSfuClient.edgeName;
+        this.pendingMigrationTargetSfuId = targetSfuId;
         await this.clientEventReporter.withJoinLifecycle(
           this.cid,
           { joinReason: 'migration' },
@@ -2480,6 +2851,7 @@ export class Call {
             }),
         );
       } finally {
+        this.pendingMigrationTargetSfuId = undefined;
         // cleanup the migration_from field after the migration is complete or failed
         // as we don't want to keep dirty data in the join call data
         delete this.joinCallData?.migrating_from;
@@ -2685,6 +3057,7 @@ export class Call {
       throw new Error(`No permission to publish ${TrackType[trackType]}`);
     }
 
+    this.ensureDeferredPublisher();
     if (!this.publisher) throw new Error('Publisher is not initialized');
 
     const [track] = isAudioTrackType(trackType)

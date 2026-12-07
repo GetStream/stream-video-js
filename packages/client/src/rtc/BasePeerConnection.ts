@@ -81,6 +81,7 @@ export abstract class BasePeerConnection {
       e2ee,
       iceRestartDelay = 2500,
       statsTimestampDriftThresholdMs = 0,
+      precreatedPeerConnection,
     }: BasePeerConnectionOpts,
   ) {
     this.peerType = peerType;
@@ -99,7 +100,10 @@ export abstract class BasePeerConnection {
       peerType === PeerType.SUBSCRIBER ? 'Subscriber' : 'Publisher',
       { tags: [tag] },
     );
-    this.pc = this.createPeerConnection(connectionConfig);
+    this.pc = this.createPeerConnection(
+      connectionConfig,
+      precreatedPeerConnection,
+    );
     this.stats = new StatsTracer(
       this.pc,
       peerType,
@@ -118,14 +122,17 @@ export abstract class BasePeerConnection {
     }
   }
 
-  private createPeerConnection = (connectionConfig?: RTCConfiguration) => {
+  private createPeerConnection = (
+    connectionConfig?: RTCConfiguration,
+    precreated?: RTCPeerConnection,
+  ) => {
     const config: RTCConfiguration = { ...connectionConfig };
     // The legacy Insertable Streams path requires this non-standard flag.
     if (this.e2ee && hasInsertableStreams()) {
       // @ts-expect-error not part of the standard lib yet
       config.encodedInsertableStreams = true;
     }
-    const pc = new RTCPeerConnection(config);
+    const pc = precreated ?? new RTCPeerConnection(config);
     pc.addEventListener('icecandidate', this.onIceCandidate);
     pc.addEventListener('icecandidateerror', this.onIceCandidateError);
     pc.addEventListener(
@@ -182,6 +189,15 @@ export abstract class BasePeerConnection {
    * Performs an ICE restart on the `RTCPeerConnection`.
    */
   protected abstract restartIce(): Promise<void>;
+
+  /**
+   * Hook allowing subclasses (such as Subscriber during fast-join direct-UDP
+   * TURN fallback) to handle a pre-connect ICE `failed` transition via ICE
+   * restart before BasePeerConnection escalates to a full REJOIN.
+   */
+  protected shouldDeferPreConnectIceFailure(): boolean {
+    return false;
+  }
 
   /**
    * Attempts to restart ICE on the `RTCPeerConnection`.
@@ -410,6 +426,12 @@ export abstract class BasePeerConnection {
     //   the branch above will take over.
     if (!this.iceHasEverConnected) {
       if (state === 'failed') {
+        if (this.shouldDeferPreConnectIceFailure()) {
+          this.logger.info(
+            'ICE failed before connected while TURN fallback is pending, deferring REJOIN',
+          );
+          return;
+        }
         this.logger.info('ICE failed before connected, escalating to REJOIN');
         clearTimeout(this.preConnectStuckTimeout);
         this.preConnectStuckTimeout = undefined;

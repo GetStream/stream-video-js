@@ -1032,3 +1032,57 @@ describe('Call.leave() reconnect-state reset', () => {
     expect(call['consecutiveNegotiationFailures']).toBe(0);
   });
 });
+
+describe('Call.reconnect immediate FAST -> REJOIN escalation on PARTICIPANT_NOT_FOUND', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('escalates straight to REJOIN without retrying FAST or sleeping on backoff', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    (
+      call as unknown as { fastReconnectDeadlineSeconds: number }
+    ).fastReconnectDeadlineSeconds = 60;
+
+    const sleepSpy = vi
+      .spyOn(connectionUtils, 'sleep')
+      .mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    const reconnectFastSpy = vi
+      .spyOn(
+        call as unknown as { reconnectFast: () => Promise<void> },
+        'reconnectFast',
+      )
+      .mockRejectedValue(
+        new SfuJoinError({
+          error: {
+            code: ErrorCode.PARTICIPANT_NOT_FOUND,
+            message: 'participant not found',
+          },
+          reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+        }),
+      );
+
+    const reconnectRejoinSpy = vi
+      .spyOn(
+        call as unknown as { reconnectRejoin: () => Promise<void> },
+        'reconnectRejoin',
+      )
+      .mockImplementation(async () => {
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.FAST,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(reconnectFastSpy).toHaveBeenCalledTimes(1);
+    expect(reconnectRejoinSpy).toHaveBeenCalledTimes(1);
+    expect(sleepSpy).not.toHaveBeenCalled();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+});

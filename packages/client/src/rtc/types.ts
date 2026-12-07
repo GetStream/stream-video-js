@@ -37,6 +37,8 @@ export const ReconnectReason = {
   NETWORK_BACK_ONLINE: 'network_back_online',
   /** SFU error event with no descriptive message. */
   SFU_ERROR: 'sfu_error',
+  /** Background SFU probing found a substantially better candidate SFU. */
+  BETTER_SFU: 'better_sfu',
 } as const;
 
 export type ReconnectReason =
@@ -104,6 +106,7 @@ export type BasePeerConnectionOpts = {
   clientPublishOptions?: ClientPublishOptions;
   statsTimestampDriftThresholdMs?: number;
   e2ee?: E2EEManager;
+  precreatedPeerConnection?: RTCPeerConnection;
 };
 
 export type TrackPublishOptions = {

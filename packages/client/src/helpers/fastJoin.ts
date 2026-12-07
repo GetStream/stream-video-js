@@ -13,7 +13,41 @@ import { sleep } from '../coordinator/connection/utils';
  * One SFU offered by the coordinator's `fast_join`. The token and the setup
  * grant are valid for this SFU only.
  */
-export type FastJoinCandidate = Credentials & { setup_grant: string };
+export type FastJoinCandidate = Credentials & {
+  setup_grant: string;
+  selection_reason?: string;
+};
+
+export type SFUCandidateProbeFeedback = {
+  sfu_id: string;
+  datacenter_id?: string;
+  provider?: string;
+  candidate_rank: number;
+  selection_reason?: string;
+  connected: boolean;
+  rtt_min_ms?: number;
+  rtt_median_ms?: number;
+  rtt_p95_ms?: number;
+  rtt_mean_ms?: number;
+  jitter_ms?: number;
+  loss_rate: number;
+  samples_sent: number;
+  samples_succeeded: number;
+  score?: number;
+  error?: string;
+};
+
+export type ReportSFUProbeFeedbackRequest = {
+  call_session_id?: string;
+  connected_sfu_id?: string;
+  best_sfu_id?: string;
+  migrated: boolean;
+  migration_reason?: string;
+  sdk?: string;
+  sdk_version?: string;
+  network_type?: string;
+  probes: SFUCandidateProbeFeedback[];
+};
 
 export type FastJoinCallResponse = Omit<JoinCallResponse, 'credentials'> & {
   candidates: FastJoinCandidate[];
@@ -165,4 +199,49 @@ export const classifyFastJoinError = (err: unknown): FastJoinOutcome => {
   return code === 'bad_route' || code === 'unimplemented'
     ? 'unavailable'
     : 'next';
+};
+
+/**
+ * Joins a call pinned to a specific target SFU (used when migrating to a
+ * substantially better SFU discovered during background candidate probing).
+ */
+export const requestPinnedJoin = async (
+  streamClient: StreamClient,
+  type: string,
+  id: string,
+  body: JoinCallRequest,
+  targetSfuId: string,
+): Promise<JoinCallResponse> => {
+  await streamClient.tokenManager.tokenReady();
+  const params = new URLSearchParams({ sfu_id: targetSfuId });
+  const connectionId = (streamClient as { connectionId?: string }).connectionId;
+  if (connectionId) {
+    params.set('connection_id', connectionId);
+  }
+  const url = `${streamClient.baseURL}/api/v2/video/call/${encodeURIComponent(type)}/${encodeURIComponent(id)}/join?${params.toString()}`;
+  const { data } = await streamClient.doAxiosRequest<
+    JoinCallResponse,
+    JoinCallRequest
+  >('post', url, body);
+  return data;
+};
+
+/**
+ * Reports background SFU probe measurements and best-SFU selection feedback to
+ * the coordinator (fire-and-forget safe; never throws on network/server errors
+ * when called through `reportSfuProbeFeedback`).
+ */
+export const reportSfuProbeFeedback = async (
+  streamClient: StreamClient,
+  type: string,
+  id: string,
+  body: ReportSFUProbeFeedbackRequest,
+): Promise<void> => {
+  if (!body.probes.length) return;
+  await streamClient.tokenManager.tokenReady();
+  const url = `${streamClient.baseURL}/api/v2/video/call/${encodeURIComponent(type)}/${encodeURIComponent(id)}/sfu_probe_feedback`;
+  await streamClient.doAxiosRequest<
+    Record<string, never>,
+    ReportSFUProbeFeedbackRequest
+  >('post', url, body, { publicEndpoint: true });
 };

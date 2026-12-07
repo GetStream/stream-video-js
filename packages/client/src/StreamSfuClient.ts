@@ -32,7 +32,11 @@ import {
   TrackMuteState,
   TrackSubscriptionDetails,
 } from './gen/video/sfu/signal_rpc/signal';
-import { ICETrickle } from './gen/video/sfu/models/models';
+import {
+  ErrorCode,
+  ICETrickle,
+  WebsocketReconnectStrategy,
+} from './gen/video/sfu/models/models';
 import { StreamClient } from './coordinator/connection/client';
 import { generateUUIDv4, sleep } from './coordinator/connection/utils';
 import { Credentials } from './gen/coordinator';
@@ -101,6 +105,13 @@ export type StreamSfuClientConstructor = {
    * Flag to enable tracing.
    */
   enableTracing: boolean;
+
+  /**
+   * When true, defer opening the signaling WebSocket until `attachFastJoin()`
+   * or `join()` is called so the fast-join HTTP RPCs don't contend with a
+   * concurrent WebSocket TCP/TLS handshake on lossy links.
+   */
+  deferWebSocket?: boolean;
 };
 
 type SfuWebSocketParams = {
@@ -149,12 +160,15 @@ export class StreamSfuClient {
   /**
    * Holds the current WebSocket connection to the SFU.
    */
-  private signalWs!: WebSocket;
+  private signalWs?: WebSocket;
 
   /**
    * Promise that resolves when the WebSocket connection is ready (open).
    */
-  private signalReady!: SafePromise<WebSocket>;
+  private signalReady?: SafePromise<WebSocket>;
+  private readonly wsParams: SfuWebSocketParams;
+  private readonly deferWebSocket: boolean;
+  private fastJoinAttached = false;
 
   /**
    * Flag to indicate if the client is in the process of leaving the call.
@@ -276,11 +290,13 @@ export class StreamSfuClient {
     onSignalClose,
     streamClient,
     enableTracing,
+    deferWebSocket = false,
   }: StreamSfuClientConstructor) {
     this.dispatcher = dispatcher;
     this.sessionId = sessionId || generateUUIDv4();
     this.onSignalClose = onSignalClose;
     this.credentials = credentials;
+    this.deferWebSocket = deferWebSocket;
     const { server, token } = credentials;
     this.edgeName = server.edge_name;
     this.joinResponseTimeout = joinResponseTimeout;
@@ -324,14 +340,24 @@ export class StreamSfuClient {
       }
     });
 
-    this.createWebSocket({
+    this.wsParams = {
       attempt: tag,
       user_id: streamClient.user?.id || '',
       api_key: streamClient.key,
       user_session_id: this.sessionId,
       cid,
-    });
+    };
+
+    if (!deferWebSocket) {
+      this.createWebSocket(this.wsParams);
+    }
   }
+
+  private ensureWebSocket = () => {
+    if (!this.signalWs) {
+      this.createWebSocket(this.wsParams);
+    }
+  };
 
   private createWebSocket = (params: SfuWebSocketParams) => {
     const eventsToTrace: Partial<Record<SfuEventKinds, boolean>> = {
@@ -343,7 +369,7 @@ export class StreamSfuClient {
       goAway: true,
       inboundStateNotification: true,
     };
-    this.signalWs = createWebSocketSignalChannel({
+    const ws = createWebSocketSignalChannel({
       tag: this.tag,
       endpoint: `${this.credentials.server.ws_endpoint}?${new URLSearchParams(params).toString()}`,
       tracer: this.tracer,
@@ -357,6 +383,7 @@ export class StreamSfuClient {
         this.dispatcher.dispatch(message, this.tag);
       },
     });
+    this.signalWs = ws;
 
     let timeoutId: NodeJS.Timeout;
     this.signalReady = makeSafePromise(
@@ -366,13 +393,13 @@ export class StreamSfuClient {
           const onOpen = () => {
             didOpen = true;
             clearTimeout(timeoutId);
-            this.signalWs.removeEventListener('open', onOpen);
-            resolve(this.signalWs);
+            ws.removeEventListener('open', onOpen);
+            resolve(ws);
           };
 
-          this.signalWs.addEventListener('open', onOpen);
+          ws.addEventListener('open', onOpen);
 
-          this.signalWs.addEventListener('close', (e) => {
+          ws.addEventListener('close', (e) => {
             this.notifySignalClose(`${e.code} ${e.reason ?? ''}`);
             // Normally, this shouldn't have any effect, because WS should never emit 'close'
             // before emitting 'open'. However, stranger things have happened, and we don't
@@ -399,7 +426,7 @@ export class StreamSfuClient {
 
   get isHealthy() {
     return (
-      this.signalWs.readyState === WebSocket.OPEN &&
+      this.signalWs?.readyState === WebSocket.OPEN &&
       this.joinResponseTask.isResolved()
     );
   }
@@ -426,8 +453,9 @@ export class StreamSfuClient {
     // a Call instance that has already moved on.
     const ws = this.signalWs;
     if (
-      ws.readyState === WebSocket.OPEN ||
-      ws.readyState === WebSocket.CONNECTING
+      ws &&
+      (ws.readyState === WebSocket.OPEN ||
+        ws.readyState === WebSocket.CONNECTING)
     ) {
       this.logger.debug(`Closing SFU WS connection: ${code} - ${reason}`);
       ws.close(code, `js-client: ${reason}`);
@@ -666,7 +694,9 @@ export class StreamSfuClient {
             publishOptions: response.publishOptions,
           }),
         );
-        this.attachFastJoin();
+        if (!this.deferWebSocket) {
+          this.attachFastJoin();
+        }
       }
       return response;
     } finally {
@@ -680,7 +710,10 @@ export class StreamSfuClient {
    * The SFU holds the events until then, and removes the participant if no
    * attach arrives within 10 seconds.
    */
-  private attachFastJoin = () => {
+  attachFastJoin = () => {
+    if (this.fastJoinAttached || this.isLeaving || this.signalClosed) return;
+    this.fastJoinAttached = true;
+    this.ensureWebSocket();
     const unsubscribe = this.dispatcher.on('joinResponse', this.tag, () => {
       unsubscribe();
       clearTimeout(this.attachTimeout);
@@ -715,7 +748,8 @@ export class StreamSfuClient {
     data: Omit<JoinRequest, 'sessionId' | 'token' | 'attachFastJoin'>,
   ): Promise<JoinResponse> => {
     // wait for the signal web socket to be ready before sending "joinRequest"
-    await this.signalReady();
+    this.ensureWebSocket();
+    await this.signalReady!();
     if (
       this.joinResponseTask.isResolved() ||
       this.joinResponseTask.isRejected()
@@ -748,7 +782,12 @@ export class StreamSfuClient {
       'error',
       this.tag,
       (event) => {
-        if (SfuJoinError.isJoinErrorCode(event)) {
+        const shouldAbortJoin =
+          SfuJoinError.isJoinErrorCode(event) ||
+          event.error?.code === ErrorCode.PARTICIPANT_NOT_FOUND ||
+          event.reconnectStrategy === WebsocketReconnectStrategy.REJOIN ||
+          event.reconnectStrategy === WebsocketReconnectStrategy.DISCONNECT;
+        if (shouldAbortJoin) {
           cleanupJoinSubscriptions();
           current.reject(new SfuJoinError(event));
         }
@@ -814,9 +853,10 @@ export class StreamSfuClient {
   };
 
   private send = async (message: SfuRequest) => {
-    await this.signalReady(); // wait for the signal ws to be open
+    this.ensureWebSocket();
+    await this.signalReady!(); // wait for the signal ws to be open
     const msgJson = SfuRequest.toJson(message);
-    if (this.signalWs.readyState !== WebSocket.OPEN) {
+    if (!this.signalWs || this.signalWs.readyState !== WebSocket.OPEN) {
       this.logger.debug('Signal WS is not open. Skipping message', msgJson);
       return;
     }

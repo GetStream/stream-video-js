@@ -113,9 +113,11 @@ export class StreamVideoClient {
       if (user.id) this.registerClientInstance(apiKey, user);
 
       const tokenOrProvider = createTokenOrProvider(apiKeyOrArgs);
-      this.connectUser(user, tokenOrProvider).catch((err) => {
-        this.logger.error('Failed to connect', err);
-      });
+      this.connectUser(user, tokenOrProvider, { deferWs: true }).catch(
+        (err) => {
+          this.logger.error('Failed to connect', err);
+        },
+      );
     }
   }
 
@@ -329,6 +331,7 @@ export class StreamVideoClient {
   connectUser = async (
     user: User,
     tokenOrProvider?: TokenOrProvider,
+    opts?: { deferWs?: boolean },
   ): Promise<void | ConnectedEvent> => {
     if (user.type === 'anonymous') {
       user.id = '!anon';
@@ -354,7 +357,7 @@ export class StreamVideoClient {
             return await reporter.trackCoordinatorWs(() =>
               user.type === 'guest'
                 ? client.connectGuestUser(user)
-                : client.connectUser(user, tokenOrProvider),
+                : client.connectUser(user, tokenOrProvider, opts),
             );
           } catch (err) {
             this.logger.warn(`Failed to connect a user (${attempt})`, err);

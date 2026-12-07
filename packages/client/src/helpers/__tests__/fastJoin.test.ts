@@ -9,7 +9,9 @@ import {
   classifyFastJoinResponse,
   FastJoinUnavailableError,
   isFastJoinUnavailable,
+  reportSfuProbeFeedback,
   requestFastJoin,
+  requestPinnedJoin,
 } from '../fastJoin';
 
 const apiError = (status: number, code: number | null, message = '') =>
@@ -201,5 +203,81 @@ describe('requestFastJoin', () => {
     superseded = true;
     await vi.runAllTimersAsync();
     await expect(promise).resolves.toBeUndefined();
+  });
+});
+
+describe('reportSfuProbeFeedback & requestPinnedJoin', () => {
+  it('posts SFU probe feedback to coordinator sfu_probe_feedback endpoint', async () => {
+    const doAxiosRequest = vi.fn().mockResolvedValue({ data: {} });
+    const client = {
+      baseURL: 'https://video.stream-io-api.com',
+      tokenManager: { tokenReady: vi.fn().mockResolvedValue(undefined) },
+      doAxiosRequest,
+    } as unknown as StreamClient;
+
+    await reportSfuProbeFeedback(client, 'default', 'call-1', {
+      connected_sfu_id: 'sfu-0',
+      best_sfu_id: 'sfu-1',
+      migrated: true,
+      migration_reason: 'rtt_improvement',
+      sdk: 'stream-video-js',
+      probes: [
+        {
+          sfu_id: 'sfu-0',
+          candidate_rank: 0,
+          connected: true,
+          rtt_median_ms: 120,
+          loss_rate: 0,
+          samples_sent: 5,
+          samples_succeeded: 5,
+        },
+        {
+          sfu_id: 'sfu-1',
+          candidate_rank: 1,
+          connected: false,
+          rtt_median_ms: 25,
+          loss_rate: 0,
+          samples_sent: 5,
+          samples_succeeded: 5,
+        },
+      ],
+    });
+
+    expect(doAxiosRequest).toHaveBeenCalledWith(
+      'post',
+      'https://video.stream-io-api.com/api/v2/video/call/default/call-1/sfu_probe_feedback',
+      expect.objectContaining({
+        connected_sfu_id: 'sfu-0',
+        best_sfu_id: 'sfu-1',
+        migrated: true,
+      }),
+      { publicEndpoint: true },
+    );
+  });
+
+  it('pins migration join request with sfu_id query param', async () => {
+    const doAxiosRequest = vi
+      .fn()
+      .mockResolvedValue({ data: { credentials: candidate } });
+    const client = {
+      baseURL: 'https://video.stream-io-api.com',
+      connectionId: 'conn-42',
+      tokenManager: { tokenReady: vi.fn().mockResolvedValue(undefined) },
+      doAxiosRequest,
+    } as unknown as StreamClient;
+
+    await requestPinnedJoin(
+      client,
+      'default',
+      'call-1',
+      { migrating_from: 'sfu-0' },
+      'sfu-1',
+    );
+
+    expect(doAxiosRequest).toHaveBeenCalledWith(
+      'post',
+      'https://video.stream-io-api.com/api/v2/video/call/default/call-1/join?sfu_id=sfu-1&connection_id=conn-42',
+      { migrating_from: 'sfu-0' },
+    );
   });
 });

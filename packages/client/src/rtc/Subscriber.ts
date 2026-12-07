@@ -26,6 +26,175 @@ export class Subscriber extends BasePeerConnection {
    */
   private trackedStreams?: WeakSet<MediaStream>;
   private negotiationFailures = 0;
+  private onFirstAnswerDispatched?: () => void;
+  private loggedFirstNegotiate = false;
+  private turnFallbackTimer?: ReturnType<typeof setTimeout>;
+  private turnFallbackCleanup?: () => void;
+  private turnConfigApplied = false;
+
+  protected override shouldDeferPreConnectIceFailure(): boolean {
+    return this.turnFallbackTimer !== undefined;
+  }
+
+  /**
+   * Installs the full ICE/TURN server configuration onto a pre-created
+   * subscriber PC that started with `iceServers: []`. Merges with
+   * `pc.getConfiguration()` (preserving immutable creation fields such as
+   * `certificates` and `iceCandidatePoolSize` — Chromium throws
+   * `InvalidModificationError` if `certificates` is stripped from a PC created
+   * with a pre-generated certificate). Safe to call silently after direct UDP
+   * connects so mid-call ICE restarts can fail over to TURN/TCP.
+   */
+  applyTurnConfig = (fullConfig: RTCConfiguration): boolean => {
+    if (this.turnConfigApplied || this.isDisposed) return false;
+    if (!fullConfig.iceServers?.length) return false;
+    if (this.pc.iceConnectionState === 'closed') return false;
+    try {
+      const currentConfig =
+        typeof this.pc.getConfiguration === 'function'
+          ? this.pc.getConfiguration()
+          : undefined;
+      const restFull: RTCConfiguration = { ...fullConfig };
+      delete restFull.certificates;
+      const safeConfig: RTCConfiguration = currentConfig
+        ? {
+            ...currentConfig,
+            iceServers: fullConfig.iceServers,
+          }
+        : {
+            ...restFull,
+            iceServers: fullConfig.iceServers,
+          };
+      this.pc.setConfiguration(safeConfig);
+      this.turnConfigApplied = true;
+      return true;
+    } catch (err) {
+      this.logger.warn('Failed to apply TURN configuration', err);
+      return false;
+    }
+  };
+
+  /**
+   * When fast join pre-creates the subscriber PC with `iceServers: []` to avoid
+   * TURN DNS/TCP/TLS/Allocate storms on the direct UDP path, this schedules a
+   * seamless fallback to the full TURN `rtcConfig` + ICE restart if direct UDP
+   * does not connect within `delayMs` (or immediately on `failed`). Once direct
+   * UDP reaches `connected`/`completed`, the full TURN config is still applied
+   * silently (without restarting ICE) so future mid-call UDP blackouts can fail
+   * over to TURN/TCP immediately.
+   */
+  scheduleTurnFallback = (
+    fullConfig: RTCConfiguration,
+    delayMs = 800,
+    onBeforeFallback?: () => void,
+  ) => {
+    this.clearTurnFallback();
+    if (!fullConfig.iceServers?.length) return;
+    const state = this.pc.iceConnectionState;
+    if (state === 'connected' || state === 'completed') {
+      this.applyTurnConfig(fullConfig);
+      return;
+    }
+    if (state === 'closed') {
+      return;
+    }
+    const triggerFallback = () => {
+      this.clearTurnFallback();
+      if (this.isDisposed) return;
+      const s = this.pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') {
+        this.applyTurnConfig(fullConfig);
+        return;
+      }
+      if (s === 'closed') return;
+      onBeforeFallback?.();
+      if (!this.applyTurnConfig(fullConfig)) return;
+      void this.restartIce().catch((err) => {
+        this.logger.warn('Failed to restart ICE for TURN fallback', err);
+      });
+    };
+    const onIceChange = () => {
+      const s = this.pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') {
+        this.applyTurnConfig(fullConfig);
+        this.clearTurnFallback();
+      } else if (s === 'closed') {
+        this.clearTurnFallback();
+      } else if (s === 'failed') {
+        triggerFallback();
+      }
+    };
+    this.pc.addEventListener('iceconnectionstatechange', onIceChange);
+    this.turnFallbackCleanup = () => {
+      this.pc.removeEventListener('iceconnectionstatechange', onIceChange);
+    };
+    this.turnFallbackTimer = setTimeout(triggerFallback, delayMs);
+  };
+
+  private clearTurnFallback = () => {
+    if (this.turnFallbackTimer !== undefined) {
+      clearTimeout(this.turnFallbackTimer);
+      this.turnFallbackTimer = undefined;
+    }
+    this.turnFallbackCleanup?.();
+    this.turnFallbackCleanup = undefined;
+  };
+
+  override async dispose(): Promise<void> {
+    this.clearTurnFallback();
+    await super.dispose();
+  }
+
+  setOnFirstAnswerDispatched = (cb: () => void) => {
+    this.onFirstAnswerDispatched = cb;
+  };
+
+  private fireFirstAnswerDispatched = () => {
+    const cb = this.onFirstAnswerDispatched;
+    this.onFirstAnswerDispatched = undefined;
+    cb?.();
+  };
+
+  /**
+   * Resolves once the subscriber's ICE connection reaches `connected` or
+   * `completed`, or after `timeoutMs` (whichever comes first). Used on fast
+   * join to keep non-critical background work (signaling WS attach, telemetry)
+   * off the ICE/DTLS critical path.
+   */
+  waitForIceConnected = (timeoutMs: number): Promise<void> => {
+    const state = this.pc.iceConnectionState;
+    if (
+      this.isDisposed ||
+      state === 'connected' ||
+      state === 'completed' ||
+      state === 'closed'
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.pc.removeEventListener('iceconnectionstatechange', onIceChange);
+        resolve();
+      };
+      const onIceChange = () => {
+        const s = this.pc.iceConnectionState;
+        if (
+          s === 'connected' ||
+          s === 'completed' ||
+          s === 'failed' ||
+          s === 'closed'
+        ) {
+          done();
+        }
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.pc.addEventListener('iceconnectionstatechange', onIceChange);
+    });
+  };
 
   /**
    * Constructs a new `Subscriber` instance.
@@ -235,15 +404,58 @@ export class Subscriber extends BasePeerConnection {
     // The generation currently committed on the peer connection. If this
     // negotiation fails and rolls back, the buffer is restored to it.
     const previousSdp = this.pc.currentRemoteDescription?.sdp;
+    const isFirst = !this.loggedFirstNegotiate;
+    this.loggedFirstNegotiate = true;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const iceTrace: string[] = [];
+    let iceTraceCleaned = false;
+    const cleanupIceTrace = () => {
+      if (iceTraceCleaned) return;
+      iceTraceCleaned = true;
+      this.pc.removeEventListener('icecandidate', onTraceCand);
+      this.pc.removeEventListener('iceconnectionstatechange', onTraceIce);
+      this.pc.removeEventListener('connectionstatechange', onTraceConn);
+    };
+    const rel = () =>
+      typeof performance !== 'undefined'
+        ? (performance.now() - t0).toFixed(1)
+        : '0';
+    const onTraceCand = (e: RTCPeerConnectionIceEvent) => {
+      if (!e.candidate) {
+        iceTrace.push(`cand:null@${rel()}ms`);
+        return;
+      }
+      iceTrace.push(
+        `cand:${e.candidate.type ?? '?'}/${e.candidate.protocol ?? '?'}@${rel()}ms`,
+      );
+    };
+    const onTraceIce = () => {
+      iceTrace.push(`ice:${this.pc.iceConnectionState}@${rel()}ms`);
+    };
+    const onTraceConn = () => {
+      const s = this.pc.connectionState;
+      iceTrace.push(`conn:${s}@${rel()}ms`);
+      if (s === 'connected' || s === 'failed' || s === 'closed') {
+        cleanupIceTrace();
+        console.log(`[fastjoin-ice] ${iceTrace.join(' ')}`);
+      }
+    };
+    if (isFirst && typeof performance !== 'undefined') {
+      this.pc.addEventListener('icecandidate', onTraceCand);
+      this.pc.addEventListener('iceconnectionstatechange', onTraceIce);
+      this.pc.addEventListener('connectionstatechange', onTraceConn);
+    }
     try {
       await this.pc.setRemoteDescription({
         type: 'offer',
         sdp: subscriberOffer.sdp,
       });
+      const tSrd = typeof performance !== 'undefined' ? performance.now() : 0;
 
       this.addTrickledIceCandidates();
 
       const answer = await this.pc.createAnswer();
+      const tAns = typeof performance !== 'undefined' ? performance.now() : 0;
       if (answer.sdp) {
         answer.sdp = enableStereo(subscriberOffer.sdp, answer.sdp);
         const { dangerouslyForceCodec, subscriberFmtpLine } =
@@ -256,14 +468,27 @@ export class Subscriber extends BasePeerConnection {
           );
         }
       }
-      await this.pc.setLocalDescription(answer);
-
-      await this.sfuClient.sendAnswer({
+      let tSld = tAns;
+      const sldPromise = this.pc.setLocalDescription(answer).then(() => {
+        tSld = typeof performance !== 'undefined' ? performance.now() : 0;
+      });
+      const sendAnswerPromise = this.sfuClient.sendAnswer({
         peerType: PeerType.SUBSCRIBER,
         sdp: answer.sdp || '',
         negotiationId: subscriberOffer.negotiationId,
       });
+      const tSent = typeof performance !== 'undefined' ? performance.now() : 0;
+      await sldPromise;
+      this.fireFirstAnswerDispatched();
+      await sendAnswerPromise;
+      if (isFirst && typeof performance !== 'undefined') {
+        const tDone = performance.now();
+        console.log(
+          `[fastjoin-sub] srd=${(tSrd - t0).toFixed(1)}ms ans=${(tAns - tSrd).toFixed(1)}ms dispatch=${(tSent - tAns).toFixed(1)}ms sld=${(tSld - tSent).toFixed(1)}ms send_rtt=${(tDone - tSent).toFixed(1)}ms total=${(tDone - t0).toFixed(1)}ms`,
+        );
+      }
     } catch (err) {
+      this.fireFirstAnswerDispatched();
       if (this.pc.signalingState === 'have-remote-offer') {
         await this.pc.setRemoteDescription({ type: 'rollback' }).catch((e) => {
           this.logger.warn('Failed to rollback after negotiation error', e);
@@ -273,6 +498,7 @@ export class Subscriber extends BasePeerConnection {
       }
       throw err;
     } finally {
+      this.fireFirstAnswerDispatched();
       this.isIceRestarting = false;
     }
   };

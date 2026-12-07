@@ -25,6 +25,7 @@ import {
   VisibilityState,
 } from '../types';
 import { CallStatsReport } from '../stats';
+import { trackTypeToParticipantStreamKey } from '../rtc/helpers/tracks';
 import {
   BlockedUserEvent,
   CallClosedCaption,
@@ -1134,7 +1135,16 @@ export class CallState {
         // as it doesn't exist on the server.
         const existingParticipant = participantLookup[p.sessionId];
         const isLocalParticipant = p.sessionId === currentSessionId;
-        return Object.assign({}, existingParticipant, p, {
+        const reconciledTracks: StreamVideoParticipantPatch = {};
+        if (!isLocalParticipant && p.trackLookupPrefix) {
+          for (const orphan of this.takeOrphanedTracks(p.trackLookupPrefix)) {
+            const key = trackTypeToParticipantStreamKey(orphan.trackType);
+            if (key) {
+              reconciledTracks[key] = orphan.track;
+            }
+          }
+        }
+        return Object.assign({}, existingParticipant, p, reconciledTracks, {
           isLocalParticipant,
           publishedTracks: isLocalParticipant
             ? localPublishedTracks
