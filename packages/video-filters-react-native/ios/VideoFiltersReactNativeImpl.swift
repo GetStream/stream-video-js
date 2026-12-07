@@ -1,8 +1,11 @@
 import Foundation
 import stream_react_native_webrtc
+#if canImport(VideoFiltersReactNativeInterfaces)
+import VideoFiltersReactNativeInterfaces
+#endif
 
 @objc(VideoFiltersReactNativeImpl)
-public final class VideoFiltersReactNativeImpl: NSObject {
+public final class VideoFiltersReactNativeImpl: NSObject, VideoFiltersReactNativeImplAPI {
 
     // Names we add to the global ProcessorProvider, so unregisterAllFilters can
     // release them. Otherwise the processors live for the app's lifetime.

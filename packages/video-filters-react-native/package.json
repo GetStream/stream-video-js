@@ -14,6 +14,7 @@
     "ios",
     "cpp",
     "*.podspec",
+    "Package.swift",
     "!ios/build",
     "!android/build",
     "!android/gradle",
@@ -81,6 +82,12 @@
         "VideoFiltersReactNative": "VideoFiltersReactNative"
       }
     }
+  },
+  "swiftpmConfig": {
+    "name": "stream_io_video_filters_react_native",
+    "dependencies": [
+      "@stream-io/react-native-webrtc"
+    ]
   },
   "react-native-builder-bob": {
     "source": "src",

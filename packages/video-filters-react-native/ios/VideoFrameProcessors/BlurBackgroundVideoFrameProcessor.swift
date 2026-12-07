@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 
 final class BlurBackgroundVideoFrameProcessor: VideoFilter {

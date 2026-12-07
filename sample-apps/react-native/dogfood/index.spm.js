@@ -13,7 +13,7 @@ import { name as appName } from './app.json';
 
 // Stream libraries linked through their Package.swift in the SPM build.
 // Add a library here once it ships a manifest; the others are skipped.
-const LINKED_LIBS = new Set([]);
+const LINKED_LIBS = new Set(['@stream-io/video-filters-react-native']);
 
 const CHECKS = [
   {
