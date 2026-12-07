@@ -41,7 +41,7 @@ extension Logger {
 /// Objective-C bridge so `Callingx.mm` and `VoipPushHandler.m` log through the
 /// same `os.Logger` path. `Logger`'s interpolation API is Swift-only, hence the
 /// thin `@objc` wrapper.
-@objc public final class CallingxLogBridge: NSObject {
+@objc(CallingxLogBridge) public final class CallingxLogBridge: NSObject {
     @objc public static func pushDebug(_ message: String) {
         CallingxLog.push.debugPublic(message)
     }

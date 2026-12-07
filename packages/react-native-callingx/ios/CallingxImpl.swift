@@ -3,6 +3,10 @@ import AVFoundation
 import UIKit
 import Intents
 import stream_react_native_webrtc
+import React
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
 // MARK: - Event Names
 @objcMembers public class CallingxEvents: NSObject {
@@ -21,13 +25,9 @@ import stream_react_native_webrtc
     public static let callBackRequested = "callBackRequested"
 }
 
-// MARK: - Event Emitter Protocol
-@objc public protocol CallingxEventEmitter {
-    func emitEvent(_ dictionary: [String: Any])
-}
-
 // MARK: - Callingx Implementation
-@objc public class CallingxImpl: NSObject {
+// Fixed Objective-C name: `Callingx.mm` and `CallingxModule.mm` declare it through `CallingxImplAPI`.
+@objc(CallingxImpl) public class CallingxImpl: NSObject {
 
     // MARK: - Shared State
     @objc public static var uuidStorage: UUIDStorage?
@@ -39,7 +39,9 @@ import stream_react_native_webrtc
     private static let backendLock = NSLock()
 
     // MARK: - Instance Properties
-    @objc public weak var eventEmitter: CallingxEventEmitter?
+    // Not public: its type comes from this module's Objective-C headers, which the generated Swift
+    // header of the CocoaPods framework cannot import.
+    @objc weak var eventEmitter: CallingxEventEmitter?
     @objc public weak var webRTCModule: WebRTCModule?
 
     private var canSendEvents: Bool = false
@@ -526,7 +528,12 @@ import stream_react_native_webrtc
     /// The live call factory's ADM, or nil when no call is active. Never triggers a default factory
     /// build, so wiring before a call exists (or after it ends) is a safe no-op.
     private func getCurrentAudioDeviceModule() -> AudioDeviceModule? {
-        guard let adm = webRTCModule?.currentAudioDeviceModuleOrNil() else {
+        // Sent by selector: `WebRTCModule.h` declares the return type (a Swift class) with `@class`,
+        // so with Swift Package Manager, where the Objective-C and Swift webrtc sources are separate
+        // modules, Swift does not import the method.
+        guard let adm = webRTCModule?
+            .perform(NSSelectorFromString("currentAudioDeviceModuleOrNil"))?
+            .takeUnretainedValue() as? AudioDeviceModule else {
             CallingxLog.core.errorPublic("No live call factory ADM. WebRTCModule missing, or wired outside the join↔leave window.")
             return nil
         }

@@ -4,6 +4,7 @@ import CallKit
 import AVFoundation
 import UIKit
 import stream_react_native_webrtc
+import React
 
 // MARK: - LiveCommunicationKit Backend
 /// `CallingxBackend` on Apple LiveCommunicationKit. Created once per process; it is the

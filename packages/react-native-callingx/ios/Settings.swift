@@ -3,7 +3,9 @@ import CallKit
 import LiveCommunicationKit
 import UIKit
 
-@objcMembers public class Settings: NSObject {
+// Fixed Objective-C name (prefixed, `Settings` is too generic): the Objective-C(++) sources declare
+// it through `CallingxSettingsAPI`.
+@objc(CallingxSettings) @objcMembers public class Settings: NSObject {
     private static let settingsKey = "CallingxSettings"
 
     // In-memory cache of the settings dictionary

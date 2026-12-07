@@ -23,6 +23,7 @@
     "cpp",
     "*.podspec",
     "react-native.config.js",
+    "Package.swift",
     "!ios/build",
     "!android/build",
     "!android/gradle",
@@ -113,6 +114,12 @@
         "Callingx": "CallingxModule"
       }
     }
+  },
+  "swiftpmConfig": {
+    "name": "Callingx",
+    "dependencies": [
+      "@stream-io/react-native-webrtc"
+    ]
   },
   "create-react-native-library": {
     "languages": "kotlin-objc",

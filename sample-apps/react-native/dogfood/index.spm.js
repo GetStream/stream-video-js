@@ -16,6 +16,7 @@ import { name as appName } from './app.json';
 const LINKED_LIBS = new Set([
   '@stream-io/video-filters-react-native',
   '@stream-io/noise-cancellation-react-native',
+  '@stream-io/react-native-callingx',
 ]);
 
 const CHECKS = [
