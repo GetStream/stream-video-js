@@ -8,12 +8,12 @@ import {
   useCallStateHooks,
   useI18n,
   type UseInputMediaDeviceOptions,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import clsx from 'clsx';
 import { CompositeButton, IconButtonWithMenuProps } from '../Button';
 import { DeviceSelectorAudioInput } from '../DeviceSettings';
 import { PermissionNotification } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';

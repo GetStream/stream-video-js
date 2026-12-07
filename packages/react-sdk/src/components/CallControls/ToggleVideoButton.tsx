@@ -3,6 +3,7 @@ import {
   useCallStateHooks,
   useI18n,
   UseInputMediaDeviceOptions,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import clsx from 'clsx';
 import {
@@ -16,7 +17,6 @@ import {
   CameraUnavailableNotification,
   PermissionNotification,
 } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
