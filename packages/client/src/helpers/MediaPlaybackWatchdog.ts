@@ -1,6 +1,7 @@
 import { videoLoggerSystem } from '../logger';
 import { Tracer } from '../stats';
 import { retryInterval, timeboxed } from '../coordinator/connection/utils';
+import { isWebKit } from './browsers';
 
 type MediaKind = 'audio' | 'video';
 
@@ -90,7 +91,9 @@ export class MediaPlaybackWatchdog {
     this.element.addEventListener('pause', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('suspend', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('playing', this.onPlaying, { signal });
-    if (this.kind === 'audio') {
+    // Only WebKit needs this check. Elsewhere, a play() that is still pending
+    // (e.g., in a background tab) would be mistaken for an autoplay block.
+    if (this.kind === 'audio' && isWebKit()) {
       this.element.addEventListener('canplay', this.onCanPlay, { signal });
     }
   };

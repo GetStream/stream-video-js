@@ -14,6 +14,11 @@ import {
 import { MediaPlaybackWatchdog } from '../MediaPlaybackWatchdog';
 import type { Tracer } from '../../stats';
 
+vi.mock(import('../browsers'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  isWebKit: () => globalThis._isWebKit ?? true,
+}));
+
 const createTracer = () => ({ trace: vi.fn() }) as unknown as Tracer;
 
 type FakeMediaState = {
@@ -748,6 +753,23 @@ describe('MediaPlaybackWatchdog', () => {
 
       await vi.advanceTimersByTimeAsync(2000);
       expect(onPlayBlocked).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores canplay outside WebKit', async () => {
+      globalThis._isWebKit = false;
+      try {
+        const onPlayBlocked = vi.fn();
+        setup({ onPlayBlocked });
+        play.mockImplementation(() => new Promise(() => {}));
+
+        el.dispatchEvent(new Event('canplay'));
+        await vi.advanceTimersByTimeAsync(3000);
+
+        expect(play).not.toHaveBeenCalled();
+        expect(onPlayBlocked).not.toHaveBeenCalled();
+      } finally {
+        globalThis._isWebKit = undefined;
+      }
     });
 
     it('ignores canplay for video, playing, blocked, or interrupted elements', async () => {
