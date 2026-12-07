@@ -30,7 +30,9 @@ vi.mock(import('../browsers'), async (importOriginal) => {
     ...module,
     isSafari: () => globalThis._isSafari ?? false,
     isIOS: () => globalThis._isIOS ?? false,
-    isWebKit: () => globalThis._isWebKit ?? false,
+    isWebKit: () =>
+      globalThis._isWebKit ??
+      Boolean(globalThis._isIOS || globalThis._isSafari),
   };
 });
 
@@ -2309,6 +2311,119 @@ describe('DynascaleManager', () => {
         expect(context.resume).not.toHaveBeenCalled();
         cleanup?.();
       });
+    });
+  });
+
+  describe('Safari 27 paused remote audio (WebKit bug 328988)', () => {
+    afterEach(() => {
+      dynascaleManager.releaseAudioPlaybackUnlock();
+      globalThis._isSafari = undefined;
+      globalThis._isIOS = undefined;
+      globalThis._isWebKit = undefined;
+      vi.useRealTimers();
+    });
+
+    const bindStuckAudioElement = (sessionId = 'session-id') => {
+      const audioElement = document.createElement('audio');
+      Object.defineProperties(audioElement, {
+        srcObject: { writable: true },
+        paused: { value: true, writable: true, configurable: true },
+        readyState: { value: 4, writable: true, configurable: true },
+        ended: { value: false, writable: true, configurable: true },
+      });
+      // Simulate Safari 27 leaving the element paused without rejecting with
+      // NotAllowedError (e.g. InvisibleAutoplay interruption).
+      const play = vi
+        .spyOn(audioElement, 'play')
+        .mockImplementation(() => new Promise(() => {}));
+
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant(sessionId, {
+        userId: 'user-id',
+        sessionId,
+        publishedTracks: [TrackType.AUDIO],
+      });
+      const cleanup = call.bindAudioElement(
+        audioElement,
+        sessionId,
+        'audioTrack',
+      );
+      call.state.updateParticipant(sessionId, {
+        audioStream: new MediaStream(),
+      });
+      return { audioElement, play, cleanup };
+    };
+
+    it('detects remote audio stuck paused after canplay and resumes it on the next user gesture', async () => {
+      vi.useFakeTimers();
+      globalThis._isSafari = true;
+      dynascaleManager.keepAudioPlaybackUnlocked();
+
+      const { audioElement, play, cleanup } = bindStuckAudioElement();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+
+      // Safari 27 fires loadedmetadata and canplay while paused stays true,
+      // and never fires play, playing, or pause.
+      audioElement.dispatchEvent(new Event('loadedmetadata'));
+      audioElement.dispatchEvent(new Event('canplay'));
+
+      // After the grace delay, the watchdog attempts play(); when that still
+      // does not start playback, it marks the element blocked for the UI and
+      // gesture recovery.
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        true,
+      );
+      expect(
+        getCurrentValue(call.blockedAudioTracker.blockedSessionIds$),
+      ).toEqual(['session-id']);
+
+      // On the next user gesture, play() succeeds and clears the blocked state.
+      play.mockImplementation(async () => {
+        // @ts-expect-error simulate playback starting on gesture
+        audioElement.paused = false;
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+      document.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(audioElement.paused).toBe(false);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+      expect(
+        getCurrentValue(call.blockedAudioTracker.blockedSessionIds$),
+      ).toEqual([]);
+
+      cleanup?.();
+    });
+
+    it('watches gestures on non-Safari WebKit hosts (e.g. macOS WKWebView)', async () => {
+      vi.useFakeTimers();
+      globalThis._isWebKit = true;
+      dynascaleManager.keepAudioPlaybackUnlocked();
+
+      const { audioElement, play, cleanup } = bindStuckAudioElement();
+      await vi.advanceTimersByTimeAsync(0);
+      play.mockClear();
+      play.mockImplementation(async () => {
+        // @ts-expect-error simulate playback starting on gesture
+        audioElement.paused = false;
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+
+      document.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(audioElement.paused).toBe(false);
+
+      cleanup?.();
     });
   });
 });
