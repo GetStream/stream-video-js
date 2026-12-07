@@ -15,6 +15,8 @@ Pod::Spec.new do |s|
 
   s.source_files = "ios/**/*.{h,m,mm,swift,cpp}"
   s.private_header_files = "ios/NoiseCancellationReactNative.h"
+  # The headers in `ios/interfaces/include` stay public so the Swift sources can use them
+  # (Package.swift builds them as a separate target).
   s.dependency "stream-react-native-webrtc"
   s.dependency 'StreamVideoNoiseCancellation'
 
