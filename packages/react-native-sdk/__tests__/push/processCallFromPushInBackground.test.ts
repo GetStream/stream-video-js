@@ -205,7 +205,6 @@ it('rejects an existing ringing call', async () => {
       callingState: CallingState.RINGING,
       members: [{ user_id: 'current-user' }],
     },
-    get: jest.fn().mockResolvedValue(undefined),
     leave: jest.fn().mockResolvedValue(undefined),
   };
   const client = {
@@ -222,7 +221,6 @@ it('rejects an existing ringing call', async () => {
   );
 
   expect(client.call).not.toHaveBeenCalled();
-  expect(call.get).toHaveBeenCalledTimes(1);
   expect(call.leave).toHaveBeenCalledWith({
     reject: true,
     reason: 'decline',

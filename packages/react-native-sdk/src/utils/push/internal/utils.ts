@@ -198,19 +198,7 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(didFail);
       return;
     }
-    let callFromPush: Call;
-    try {
-      await existingCall.get();
-      callFromPush = existingCall;
-    } catch (e) {
-      logger.error(
-        'processCallFromPushInBackground: failed to fetch call from push notification',
-        e,
-      );
-      onIOSActionCanBeFulfilled(true);
-      return;
-    }
-
+    const callFromPush = existingCall;
     const alreadyLeft = callFromPush.state.callingState === CallingState.LEFT;
     if (alreadyLeft) {
       onIOSActionCanBeFulfilled(false);
