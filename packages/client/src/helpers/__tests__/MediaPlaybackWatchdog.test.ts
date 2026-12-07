@@ -694,6 +694,19 @@ describe('MediaPlaybackWatchdog', () => {
       });
     });
 
+    it('keeps the canplay check when playing fires while audio is still paused', async () => {
+      const onPlayBlocked = vi.fn();
+      setup({ onPlayBlocked });
+
+      el.dispatchEvent(new Event('canplay'));
+      await vi.advanceTimersByTimeAsync(200);
+      el.dispatchEvent(new Event('playing'));
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(play).toHaveBeenCalledOnce();
+      expect(onPlayBlocked).toHaveBeenCalledOnce();
+    });
+
     it('cancels the check if playing fires during the grace period', async () => {
       const onPlayBlocked = vi.fn();
       setup({ onPlayBlocked });

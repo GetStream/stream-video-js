@@ -277,6 +277,8 @@ export class MediaPlaybackWatchdog {
   };
 
   private onPlaying = () => {
+    // Safari can deliver a queued playing event after the element has paused.
+    if (this.element.paused) return;
     this.verifyPlaybackAfterCanPlay = false;
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.pendingTimer = undefined;
