@@ -10,6 +10,7 @@ import { SubscriberOffer } from '../gen/video/sfu/event/events';
 import { toTrackType, trackTypeToParticipantStreamKey } from './helpers/tracks';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
 import { enableStereo, removeCodecsExcept } from './helpers/sdp';
+import { AdaptiveAudioJitterBufferController } from './helpers/adaptiveAudioJitterBuffer';
 
 /**
  * A wrapper around the `RTCPeerConnection` that handles the incoming
@@ -31,6 +32,7 @@ export class Subscriber extends BasePeerConnection {
   private turnFallbackTimer?: ReturnType<typeof setTimeout>;
   private turnFallbackCleanup?: () => void;
   private turnConfigApplied = false;
+  private readonly adaptiveAudioJitterBuffer: AdaptiveAudioJitterBufferController;
 
   protected override shouldDeferPreConnectIceFailure(): boolean {
     return this.turnFallbackTimer !== undefined;
@@ -142,6 +144,7 @@ export class Subscriber extends BasePeerConnection {
 
   override async dispose(): Promise<void> {
     this.clearTurnFallback();
+    this.adaptiveAudioJitterBuffer.dispose();
     await super.dispose();
   }
 
@@ -201,6 +204,9 @@ export class Subscriber extends BasePeerConnection {
    */
   constructor(opts: BasePeerConnectionOpts) {
     super(PeerType.SUBSCRIBER, opts);
+    this.adaptiveAudioJitterBuffer = new AdaptiveAudioJitterBufferController(
+      this.pc,
+    );
     this.pc.addEventListener('track', this.handleOnTrack);
 
     this.on('subscriberOffer', async (subscriberOffer) => {
@@ -311,6 +317,10 @@ export class Subscriber extends BasePeerConnection {
     }
 
     this.trackIdToTrackType.set(track.id, trackType);
+
+    if (e.track.kind === 'audio' && e.receiver) {
+      this.adaptiveAudioJitterBuffer.trackReceiver(e.receiver, e.track);
+    }
 
     if (isSelfSub) {
       this.trackedStreams ??= new WeakSet<MediaStream>();
