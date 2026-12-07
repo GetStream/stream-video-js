@@ -7,11 +7,9 @@ import {
   addSwiftImports,
   findSwiftFunctionCodeBlock,
   insertContentsInsideSwiftFunctionBlock,
-  addObjcImports,
 } from '@expo/config-plugins/build/ios/codeMod';
 
 import { type ConfigProps } from './common/types';
-import { addToSwiftBridgingHeaderFile } from './common/addToSwiftBridgingHeaderFile';
 
 const withAppDelegate: ConfigPlugin<ConfigProps> = (configuration, props) => {
   return withAppDelegateUtil(configuration, (config) => {
@@ -29,19 +27,16 @@ const withAppDelegate: ConfigPlugin<ConfigProps> = (configuration, props) => {
       );
     }
     try {
-      config.modResults.contents = addSwiftImports(config.modResults.contents, [
-        'WebRTC',
-      ]);
-      addToSwiftBridgingHeaderFile(
-        config.modRequest.projectRoot,
-        (headerFileContents) => {
-          headerFileContents = addObjcImports(headerFileContents, [
-            '"StreamVideoReactNative.h"',
-            '<WebRTCModuleOptions.h>',
-          ]);
-          return headerFileContents;
-        },
-      );
+      // Swift module imports, not bridging-header imports: the modules resolve in both
+      // CocoaPods and Swift Package Manager builds. Bridging headers written by older plugin
+      // versions (`"StreamVideoReactNative.h"`, `<WebRTCModuleOptions.h>`) are left as is.
+      if (props?.iOSEnableMultitaskingCameraAccess) {
+        // WebRTCModuleOptions
+        config.modResults.contents = addSwiftImports(
+          config.modResults.contents,
+          ['stream_react_native_webrtc'],
+        );
+      }
       if (props?.addNoiseCancellation) {
         config.modResults.contents = addSwiftImports(
           config.modResults.contents,
@@ -54,6 +49,7 @@ const withAppDelegate: ConfigPlugin<ConfigProps> = (configuration, props) => {
         props.addNoiseCancellation,
       );
       if (props?.ringing) {
+        // StreamVideoReactNative
         config.modResults.contents = addSwiftImports(
           config.modResults.contents,
           ['stream_video_react_native'],
