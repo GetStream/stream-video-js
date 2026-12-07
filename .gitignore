@@ -75,3 +75,6 @@ packages/*/.release-notes.md
 # Swift Package Manager copies of the RN sample apps (scripts/ios-spm-build.sh)
 /sample-apps/react-native/dogfood-spm/
 /sample-apps/react-native/ringing-tutorial-spm/
+
+# SwiftPM / SourceKit-LSP build artifacts
+.build/

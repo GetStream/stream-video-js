@@ -45,3 +45,8 @@ public final class NoiseCancellationManager: NSObject {
         options.audioProcessingModule = AudioManager.sharedInstance().audioProcessingModule
     }
 } 
+
+// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+#if canImport(NoiseCancellationReactNativeInterfaces)
+extension NoiseCancellationManager: NoiseCancellationManagerAPI {}
+#endif

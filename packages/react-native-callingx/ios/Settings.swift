@@ -2,6 +2,9 @@ import Foundation
 import CallKit
 import LiveCommunicationKit
 import UIKit
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
 // Fixed Objective-C name (prefixed, `Settings` is too generic): the Objective-C(++) sources declare
 // it through `CallingxSettingsAPI`.
@@ -244,3 +247,8 @@ import UIKit
         }
     }
 }
+
+// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+#if canImport(CallingxInterfaces)
+extension Settings: CallingxSettingsAPI {}
+#endif

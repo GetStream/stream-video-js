@@ -1,5 +1,8 @@
 import Foundation
 import os
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
 /// Unified-logging namespace for the Callingx package.
 ///
@@ -65,3 +68,8 @@ extension Logger {
         }
     }
 }
+
+// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+#if canImport(CallingxInterfaces)
+extension CallingxLogBridge: CallingxLogBridgeAPI {}
+#endif

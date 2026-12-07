@@ -5,7 +5,7 @@ import VideoFiltersReactNativeInterfaces
 #endif
 
 @objc(VideoFiltersReactNativeImpl)
-public final class VideoFiltersReactNativeImpl: NSObject, VideoFiltersReactNativeImplAPI {
+public final class VideoFiltersReactNativeImpl: NSObject {
 
     // Names we add to the global ProcessorProvider, so unregisterAllFilters can
     // release them. Otherwise the processors live for the app's lifetime.
@@ -38,3 +38,8 @@ public final class VideoFiltersReactNativeImpl: NSObject, VideoFiltersReactNativ
         Self.registeredNames.removeAll()
     }
 }
+
+// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+#if canImport(VideoFiltersReactNativeInterfaces)
+extension VideoFiltersReactNativeImpl: VideoFiltersReactNativeImplAPI {}
+#endif
