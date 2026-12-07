@@ -4,6 +4,7 @@ export * from './useObservableValue';
 
 export * from './store';
 export * from './callUtilHooks';
+export * from './useRequestPermission';
 
 export type { UseInputMediaDeviceOptions } from './callStateHooks';
 
