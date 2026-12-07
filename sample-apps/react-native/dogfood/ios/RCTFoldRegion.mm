@@ -9,7 +9,15 @@
 // the app's Swift header also declares AppDelegate/ReactNativeDelegate, whose
 // superclasses and protocols must be visible before importing it
 #import <UserNotifications/UserNotifications.h>
+// for VideoFilter's VideoFrameProcessorDelegate conformance (the Swift
+// header's @import of the webrtc module is skipped without modules under SPM)
+#import "ProcessorProvider.h"
+// CocoaPods: React-RCTAppDelegate pod; Swift Package Manager: ReactNativeHeaders
+#if __has_include(<React-RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>)
 #import <React-RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>
+#else
+#import <React_RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>
+#endif
 #import "StreamReactNativeVideoSDKSample-Swift.h"
 
 @interface RCTFoldRegion : NativeFoldRegionSpecBase <NativeFoldRegionSpec>

@@ -4,6 +4,10 @@
 //
 import UIKit
 import React
+// absent in Swift Package Manager builds until the SDK ships a Package.swift
+#if canImport(stream_video_react_native)
+import stream_video_react_native
+#endif
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
@@ -38,7 +42,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     // Cold-start universal links (Handoff / https links) and CallKit Recents call-backs.
     for userActivity in connectionOptions.userActivities {
+      #if canImport(stream_video_react_native)
       if StreamVideoReactNative.handle(userActivity) { continue }
+      #endif
       RCTLinkingManager.application(UIApplication.shared, continue: userActivity) { _ in }
     }
   }
@@ -52,7 +58,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   // Universal links and CallKit Recents call-backs while the app is running
   func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    #if canImport(stream_video_react_native)
     if StreamVideoReactNative.handle(userActivity) { return }
+    #endif
     RCTLinkingManager.application(UIApplication.shared, continue: userActivity) { _ in }
   }
 }

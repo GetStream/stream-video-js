@@ -42,6 +42,10 @@ extension UIInterfaceOrientation {
 #endif // #if canImport(UIKit)
 
 import Foundation
+// SPM: WebRTC types and VideoFrameProcessorDelegate come from this module (CocoaPods: bridging header)
+#if canImport(stream_react_native_webrtc)
+import stream_react_native_webrtc
+#endif
 
 open class VideoFilter: NSObject, VideoFrameProcessorDelegate {
 
