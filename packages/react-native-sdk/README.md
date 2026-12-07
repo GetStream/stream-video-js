@@ -112,6 +112,10 @@ yarn add @stream-io/react-native-callingx@beta
 Installing the `latest` builds of these packages alongside the v2 beta pulls the
 v1 line and will report an unmet peer dependency.
 
+## Swift Package Manager (React Native 0.88+)
+
+The SDK and its optional native add-ons (`@stream-io/react-native-callingx`, `@stream-io/noise-cancellation-react-native`, `@stream-io/video-filters-react-native`) are SPM-ready. Each ships a root `Package.swift`, so iOS apps can link them with Swift Package Manager (`cd ios && npx react-native spm add --deintegrate`) instead of CocoaPods. CocoaPods is still supported. Every other native dependency of the app must also ship a `Package.swift` (or be excluded from iOS autolinking), and `@stream-io/react-native-webrtc` needs an SPM-capable release. See the [installation docs](https://getstream.io/video/docs/react-native/v2/setup/installation/react-native/).
+
 ## **Contributing** 🤝
 
 - How can I submit a sample app?

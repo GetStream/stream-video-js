@@ -19,6 +19,10 @@ npm install @stream-io/noise-cancellation-react-native @stream-io/react-native-w
 See the [Stream Video React Native documentation](https://getstream.io/video/docs/reactnative/)
 for the native setup steps and usage.
 
+## Swift Package Manager (React Native 0.88+)
+
+iOS builds can use Swift Package Manager. This package ships a root `Package.swift`, so iOS apps can link it with Swift Package Manager (`cd ios && npx react-native spm add --deintegrate`) instead of CocoaPods. CocoaPods is still supported. Every other native dependency of the app must also ship a `Package.swift` (or be excluded from iOS autolinking), and `@stream-io/react-native-webrtc` needs an SPM-capable release. See the [installation docs](https://getstream.io/video/docs/react-native/v2/setup/installation/react-native/).
+
 ## Direct helpers and SDK adapter
 
 The native controls and directly exported `isEnabled()`, `setEnabled(enabled)`, and

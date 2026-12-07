@@ -14,11 +14,25 @@
 
 - Specs in `src/native/`: `NativeStreamVideoReactNative.ts`, `NativeStreamInCallManager.ts`, `NativeStreamVideoAppLifecycle.ts` (Android-only, `TurboModuleRegistry.get`), `RTCViewPipNativeComponent.ts` (iOS Fabric component, `excludedPlatforms: ['android']`). One spec per module shared by both platforms; platform-only methods are stubs on the other side. Events use codegen `EventEmitter`.
 - Android: Kotlin modules extend the generated `Native<Name>Spec`; registered by `StreamVideoReactNativePackage` (`BaseReactPackage`). `StreamVideoReactNative.kt` is a static helper for app `MainActivity`.
-- iOS: thin ObjC++ adapters `ios/StreamVideoReactNativeModule.{h,mm}` and `ios/StreamInCallManagerModule.{h,mm}` (registered via `codegenConfig.ios.modulesProvider`) forward to Swift `StreamVideoReactNativeImpl` / `StreamInCallManagerImpl`. `ios/RTCViewPipComponentView.{h,mm}` hosts the Swift `RTCViewPip` (registered via `componentProvider`). `StreamVideoReactNative.{h,m}` keeps only the public class methods for AppDelegates (`+voipRegistration`, `+hasAnyActiveCall`).
+- iOS: thin ObjC++ adapters `ios/StreamVideoReactNativeModule.{h,mm}` and `ios/StreamInCallManagerModule.{h,mm}` (registered via `codegenConfig.ios.modulesProvider`) forward to Swift `StreamVideoReactNativeImpl` / `StreamInCallManagerImpl`. `ios/RTCViewPipComponentView.{h,mm}` hosts the Swift `RTCViewPip` (registered via `componentProvider`). `StreamVideoReactNative.{h,m}` (now in `ios/interfaces/`, header in `ios/interfaces/include/`) keeps only the public class methods for AppDelegates (`+voipRegistration`, `+hasAnyActiveCall`).
 - Emit events only through each module's guarded helper (generated `emitOn*` crashes if the event emitter callback isn't set yet).
 - iOS: put process-wide side effects (hook registration, observers) in `RCTInitializing.initialize`, not `init`. The generated `RCTModuleProviders` does `[klass new]` on every codegen module class once as a throwaway provider that is never initialized nor invalidated, so `init` runs twice per process (`StreamInCallManagerModule` forwards `initialize` to the Swift impl).
 - Jest: `src/native/*` modules are mocked in `jest-setup.ts`.
 - Not SDK-owned (still legacy, keep): `NativeModules.WebRTCModule`, `NativeModules.ScreenCapturePickerViewManager` from `@stream-io/react-native-webrtc`.
+
+## Swift Package Manager (RN 0.88+)
+
+All four iOS libs (`react-native-sdk`, `react-native-callingx`, `noise-cancellation-react-native`, `video-filters-react-native`) ship a hand-written root `Package.swift` next to `package.json` (never under `ios/`: the podspec glob `ios/**/*.swift` would compile it; it is in `files`, with `swiftpmConfig.name` = module name). CocoaPods builds stay unchanged (podspec + `#ifdef RCT_NEW_ARCH_ENABLED` kept).
+
+- SwiftPM can't mix Swift and ObjC(++) in a target, so 3 targets: `<Lib>Interfaces` (`ios/interfaces`, pure-ObjC types Swift needs + one `<Class>API.h` protocol per Swift class that ObjC calls; public headers in `include/`) → Swift target (module name = CocoaPods module, or a thin `spm/<module>/Exports.swift` umbrella with `@_exported import`) → `<Lib>ObjC` (the `.mm` glue; defines `RCT_NEW_ARCH_ENABLED` for c + cxx).
+- Swift classes use fixed `@objc(<Class>)` names; ObjC callers `#import "<Class>API.h"` and redeclare `@interface <Class> : NSObject <<Class>API> @end` (resolved at link time). Don't make a Swift class conform to a protocol from its own pod: CocoaPods framework `-Swift.h` then imports `<module>/<module>.h` (not found). Conformance is checked only under SPM via `#if canImport(<Lib>Interfaces) extension X: XAPI {}`.
+- Swift targets need explicit framework imports (`CoreImage`, ...) and `ReactHeaders` for `import React`. No `@import <SwiftTarget>;` in `.mm`.
+- `@stream-io/react-native-webrtc` is a sibling `.package(path: "../stream_react_native_webrtc")`; `@class`-forward-declared Swift types in its ObjC headers are invisible to Swift under SPM (use `value(forKey:)` / `perform(NSSelectorFromString(...))`).
+- Callingx weak-links `LiveCommunicationKit` (`unsafeFlags(["-weak_framework", ...])`): iOS 17.4+ only, deployment target is 15.1; never a strong link.
+- Apps: every autolinked lib needs a `Package.swift`; `react-native.config.js` `platforms.ios: null` excludes the ones without.
+- Both-mode builds: CocoaPods `(cd sample-apps/react-native/dogfood/ios && pod install)` + `xcodebuild -workspace ...`; SPM `sample-apps/react-native/dogfood/scripts/ios-spm-build.sh <Debug|Release>` (copies the app to gitignored `dogfood-spm/`, sets `STREAM_VIDEO_SPM_ONLY=1`, runs `react-native spm add --deintegrate`). `SMOKE=1 ENTRY_FILE=index.spm.js ... Release` also launches on a simulator and waits for `STREAM_SPM_SMOKE_OK` (`index.spm.js`). CI: `.github/workflows/react-native-spm.yml`.
+- Expo: `sample-apps/react-native/ringing-tutorial/scripts/ios-spm-build.sh` is blocked in Expo core (`ExpoModulesJSI` has no prebuilt XCFramework; `expo-router` needs `RNScreens`). The config plugin emits Swift `import stream_react_native_webrtc` / `import stream_video_react_native` (no bridging-header edits).
+- Copies `sample-apps/react-native/*-spm/` must never be Yarn workspaces (root `workspaces` has `"!sample-apps/*/*-spm"`).
 
 ## Testing
 
