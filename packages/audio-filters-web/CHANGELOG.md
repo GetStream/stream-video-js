@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.0-beta.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/audio-filters-web-1.0.0-beta.3...@stream-io/audio-filters-web-1.0.0-beta.4) (2026-12-07)
+
+### Features
+
+- **client:** apply staff-managed call settings for screen share, mic and noise cancellation ([#2589](https://github.com/GetStream/stream-video-js/issues/2589)) ([9f292db](https://github.com/GetStream/stream-video-js/commit/9f292db1060f3954259055f19622749674cd5643))
+
+### Bug Fixes
+
+- **audio-filters-web:** default FastEnhancer to the small model ([#2599](https://github.com/GetStream/stream-video-js/issues/2599)) ([35c30b6](https://github.com/GetStream/stream-video-js/commit/35c30b613f3998458209e9716c81b91dc9b4fa3d)), closes [#2588](https://github.com/GetStream/stream-video-js/issues/2588)
+- **client:** report the noise cancellation engine and model to the SFU ([#2596](https://github.com/GetStream/stream-video-js/issues/2596)) ([595b708](https://github.com/GetStream/stream-video-js/commit/595b70816b580cff5223c07f0027f60e69d54993))
+
 ## [1.0.0-beta.3](https://github.com/GetStream/stream-video-js/compare/@stream-io/audio-filters-web-1.0.0-beta.2...@stream-io/audio-filters-web-1.0.0-beta.3) (2026-11-05)
 
 ### Features

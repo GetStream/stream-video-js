@@ -1,8 +1,23 @@
 import { videoLoggerSystem } from '../logger';
 import { Tracer } from '../stats';
 import { retryInterval, timeboxed } from '../coordinator/connection/utils';
+import { isWebKit } from './browsers';
 
 type MediaKind = 'audio' | 'video';
+
+/** Reloads allowed per stall episode. */
+const MAX_RELOADS = 3;
+/** The wait before the first retry of a reload, doubled for each next one. */
+const RELOAD_BACKOFF_MS = 5000;
+/** A stall reported after this quiet period starts a new episode. */
+const RELOAD_EPISODE_GAP_MS = 30000;
+/**
+ * Wait after `canplay` before treating a still-paused audio element as
+ * stalled on startup (e.g. WebKit bug 328988 on Safari 27, where remote
+ * audio stays paused through `canplay` without firing `playing` or `pause`).
+ * Gives an in-flight initial `play()` time to start.
+ */
+const CANPLAY_PAUSED_DELAY_MS = 500;
 
 export type MediaPlaybackWatchdogOptions = {
   element: HTMLMediaElement;
@@ -40,8 +55,14 @@ export class MediaPlaybackWatchdog {
   private tracer: Tracer;
   private controller = new AbortController();
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  private canPlayTimer: ReturnType<typeof setTimeout> | undefined;
+  private verifyPlaybackAfterCanPlay = false;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private attempt = 0;
+  private reloads = 0;
+  private nextReloadAt = 0;
+  private lastStallAt: number | undefined;
+  private detachedSource: MediaProvider | undefined;
   private ownPause = false;
   private disposed = false;
   private stopped = false;
@@ -70,6 +91,24 @@ export class MediaPlaybackWatchdog {
     this.element.addEventListener('pause', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('suspend', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('playing', this.onPlaying, { signal });
+    // Only WebKit needs this check. Elsewhere, a play() that is still pending
+    // (e.g., in a background tab) would be mistaken for an autoplay block.
+    if (this.kind === 'audio' && isWebKit()) {
+      this.element.addEventListener('canplay', this.onCanPlay, { signal });
+    }
+  };
+
+  /**
+   * The media the watched element plays.
+   */
+  getSource = () => this.element.srcObject;
+
+  /**
+   * Whether the watched element has a source and is playing it.
+   */
+  isPlaying = () => {
+    const { srcObject, paused, ended } = this.element;
+    return !this.disposed && !!srcObject && !paused && !ended;
   };
 
   dispose = () => {
@@ -77,6 +116,42 @@ export class MediaPlaybackWatchdog {
     this.disposed = true;
     this.controller.abort();
     this.clearTimers();
+    this.detachedSource = undefined;
+  };
+
+  /**
+   * Takes the source away from the element and cancels any scheduled
+   * recovery, e.g. so Chromium can release a dead audio output that the
+   * element keeps in use. {@link reattach} gives the same source back.
+   *
+   * @returns whether a source was detached.
+   */
+  detach = (): boolean => {
+    if (this.disposed || this.detachedSource) return false;
+    const { srcObject } = this.element;
+    if (!srcObject) return false;
+    this.clearTimers();
+    this.attempt = 0;
+    this.stopped = false;
+    this.verifyPlaybackAfterCanPlay = false;
+    this.detachedSource = srcObject;
+    this.element.srcObject = null;
+    return true;
+  };
+
+  /**
+   * Gives back the source {@link detach} took and plays it. Does nothing if
+   * nothing is detached, the watchdog was disposed, or the element got
+   * another source meanwhile.
+   */
+  reattach = () => {
+    const source = this.detachedSource;
+    this.detachedSource = undefined;
+    if (!source || this.disposed || this.element.srcObject) return;
+    this.element.srcObject = source;
+    this.attemptPlay().catch((err) => {
+      this.logger.warn(`Failed to reattach ${this.kind} playback`, err);
+    });
   };
 
   /**
@@ -141,16 +216,77 @@ export class MediaPlaybackWatchdog {
     void this.attemptPlay();
   };
 
+  /**
+   * Reloads a playing element whose media no longer plays out, e.g. remote
+   * audio that keeps arriving but is never rendered after an audio focus
+   * loss on Android. The element reports it is playing, so a `play()` alone
+   * does nothing; re-assigning the source rebuilds its renderer.
+   *
+   * Meant to be called on every stall report. Retries back off, and an
+   * episode gives up after {@link MAX_RELOADS} reloads. A report that comes
+   * after a quiet period starts a new episode with a fresh budget. A page
+   * that has never had a user gesture isn't reloaded: the autoplay policy
+   * could reject the new `play()`.
+   *
+   * @returns whether the element was reloaded.
+   */
+  reload = (): boolean => {
+    const now = Date.now();
+    const lastStallAt = this.lastStallAt;
+    this.lastStallAt = now;
+    if (
+      lastStallAt === undefined ||
+      now - lastStallAt > RELOAD_EPISODE_GAP_MS
+    ) {
+      this.reloads = 0;
+      this.nextReloadAt = 0;
+    }
+    if (this.disposed || this.isInterrupted()) return false;
+    const { srcObject, paused, ended } = this.element;
+    if (!srcObject || paused || ended) return false;
+    if (!hasHadUserGesture()) return false;
+    if (now < this.nextReloadAt) return false;
+    if (this.reloads >= MAX_RELOADS) {
+      if (this.reloads === MAX_RELOADS) {
+        this.reloads += 1;
+        this.tracer.trace('mediaPlayback.reload.giveUp', this.traceInfo);
+      }
+      return false;
+    }
+    this.reloads += 1;
+    this.nextReloadAt = now + RELOAD_BACKOFF_MS * 2 ** (this.reloads - 1);
+    this.tracer.trace('mediaPlayback.reload', {
+      ...this.traceInfo,
+      reloads: this.reloads,
+    });
+    this.clearTimers();
+    this.attempt = 0;
+    this.stopped = false;
+    this.element.srcObject = null;
+    this.element.srcObject = srcObject;
+    this.attemptPlay().catch((err) => {
+      this.logger.warn(`Failed to reload ${this.kind} playback`, err);
+    });
+    return true;
+  };
+
   private clearTimers = () => {
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.pendingTimer = undefined;
+    if (this.canPlayTimer) clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.settleTimer = undefined;
   };
 
   private onPlaying = () => {
+    // Safari can deliver a queued playing event after the element has paused.
+    if (this.element.paused) return;
+    this.verifyPlaybackAfterCanPlay = false;
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.pendingTimer = undefined;
+    if (this.canPlayTimer) clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     if (this.attempt === 0 || this.settleTimer) return;
     this.settleTimer ??= setTimeout(this.onSettled, 1000);
   };
@@ -245,6 +381,38 @@ export class MediaPlaybackWatchdog {
     return undefined;
   };
 
+  /**
+   * Detects remote audio that became playable (`canplay`) while remaining
+   * paused (WebKit bug 328988: Safari 27 leaves renderer-less `<audio>`
+   * elements paused even while capturing the microphone, firing `canplay`
+   * without `play`, `playing`, or `pause`). Waits briefly so an in-flight
+   * initial `play()` can finish, then tries `play()` and marks the element
+   * blocked if it still does not play, so the UI surfaces it and the next
+   * user gesture resumes it.
+   */
+  private onCanPlay = () => {
+    if (this.stopped || this.computeSkipReason()) return;
+    this.verifyPlaybackAfterCanPlay = true;
+    if (this.pendingTimer || this.canPlayTimer) return;
+    this.canPlayTimer = setTimeout(
+      this.onPausedAfterCanPlay,
+      CANPLAY_PAUSED_DELAY_MS,
+    );
+  };
+
+  private onPausedAfterCanPlay = async () => {
+    this.canPlayTimer = undefined;
+    if (this.disposed || this.stopped || this.pendingTimer) return;
+    if (this.computeSkipReason()) return;
+    this.tracer.trace('mediaPlayback.paused', {
+      ...this.traceInfo,
+      reason: 'canplay',
+    });
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = undefined;
+    await this.attemptPlay();
+  };
+
   private attemptPlay = async () => {
     this.pendingTimer = undefined;
     if (this.disposed) return;
@@ -255,6 +423,10 @@ export class MediaPlaybackWatchdog {
       });
       return;
     }
+    const verifyPlayback = this.verifyPlaybackAfterCanPlay;
+    this.verifyPlaybackAfterCanPlay = false;
+    clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     this.attempt += 1;
     this.tracer.trace('mediaPlayback.recover.attempt', {
       ...this.traceInfo,
@@ -262,18 +434,29 @@ export class MediaPlaybackWatchdog {
     });
     try {
       await timeboxed([this.element.play()], 2000);
+      if (!verifyPlayback) return;
     } catch (err) {
       if (this.disposed) return;
       this.logger.warn(`Failed to recover ${this.kind} playback`, err);
-      if (
+      const policyBlocked =
         this.kind === 'audio' &&
-        (err as Error | undefined)?.name === 'NotAllowedError'
-      ) {
-        this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
-        this.onPlayBlocked();
+        (err as Error | undefined)?.name === 'NotAllowedError';
+      if (!policyBlocked && !verifyPlayback) {
+        this.scheduleRecovery();
         return;
       }
-      this.scheduleRecovery();
     }
+    if (verifyPlayback && this.computeSkipReason()) return;
+    this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
+    this.onPlayBlocked();
   };
 }
+
+/**
+ * Whether the page has had a user gesture, so the autoplay policy lets a
+ * reloaded element play. Assumed true where the browser doesn't tell.
+ */
+const hasHadUserGesture = () => {
+  if (typeof navigator === 'undefined') return true;
+  return navigator.userActivation?.hasBeenActive ?? true;
+};

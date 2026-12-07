@@ -96,7 +96,6 @@ For research about native WebRTC behavior, iOS/Android audio session or ADM inte
 
 ## CI expectations
 
-- Mandatory in primary workflow (`.github/workflows/test.yml`): `yarn lint:ci:all`, `yarn test:ci:all`, `NODE_ENV=production yarn build:all`, and `yarn test:react-native:sdk`
 - Failing or flaky tests: fix or quarantine with justification PR comment (temporary)
 - Zero new warnings
 
@@ -109,7 +108,6 @@ For research about native WebRTC behavior, iOS/Android audio session or ADM inte
 
 ## React Native specifics
 
-- Clear Metro cache if module resolution issues (dogfood app): `cd sample-apps/react-native/dogfood && yarn start --reset-cache`
 - Test on iOS + Android for native module or platform-specific UI changes
 - Avoid unguarded web-only APIs in shared code
 

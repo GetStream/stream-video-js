@@ -1,5 +1,4 @@
 import React from 'react';
-import { type ColorValue } from 'react-native';
 import { OwnCapability } from '@stream-io/video-client';
 import {
   Restricted,
@@ -18,11 +17,6 @@ export type ToggleCameraFaceButtonProps = {
    * @returns void
    */
   onPressHandler?: () => void;
-
-  /**
-   * Background color of the button.
-   */
-  backgroundColor?: ColorValue;
 };
 
 /**

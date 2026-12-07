@@ -249,14 +249,19 @@
 
 #pragma mark - Background Tasks and Service
 
-- (NSNumber *)startBackgroundTask:(NSString *)taskName
-                          timeout:(double)timeout {
+- (NSNumber *)startBackgroundTask {
   // Not implemented on iOS
   return @YES;
 }
 
 - (void)stopService {
   // Not implemented on iOS
+}
+
+- (void)terminateClient:(RCTPromiseResolveBlock)resolve
+                 reject:(RCTPromiseRejectBlock)reject {
+  // Android owns CallingxClient. Preserve the iOS backend and its app-level setup.
+  resolve(nil);
 }
 
 #pragma mark - Logging

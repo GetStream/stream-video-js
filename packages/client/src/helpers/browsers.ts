@@ -61,6 +61,17 @@ export const isChrome = () => {
 };
 
 /**
+ * Checks whether the current runtime is a Chromium-based browser or WebView
+ * on Android (Chrome, Samsung Internet, Edge, Android WebView, ...). They all
+ * share Chromium's Android audio stack.
+ */
+export const isAndroidChromium = () => {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /Android/.test(ua) && /Chrome\//.test(ua);
+};
+
+/**
  * Checks whether the current browser is among the list of first-class supported browsers.
  * This includes Chrome, Edge, Firefox, and Safari.
  *
