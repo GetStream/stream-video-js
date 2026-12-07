@@ -8,6 +8,7 @@ import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { AppState, Platform } from 'react-native';
 import type { EndCallReason } from '@stream-io/react-native-callingx';
+import { endCallingxCall } from '../../internal/callingx/callingx';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
@@ -140,24 +141,64 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
     }
   } else if (action === 'decline') {
-    let callFromPush: Call;
-    try {
-      // decline must act on the live instance if one exists (e.g. an active non-ringing call),
-      // onRingingCall only matches ringing calls and would create a duplicate instance otherwise
-      const existingCall = videoClient.state.calls.find(
-        (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
+    /**
+     * Callingx uses this action for both incoming declines and ongoing-call notification ends.
+     * Only match ringing calls; non-ringing Telecom events after RN runtime recreation are intentionally out of scope.
+     */
+    const findCallForPushDecline = () =>
+      videoClient.state.calls.find(
+        (c) =>
+          c.cid === call_cid &&
+          c.state.callingState !== CallingState.LEFT &&
+          c.ringing,
       );
-      callFromPush =
-        existingCall ?? (await videoClient.onRingingCall(call_cid));
-    } catch (e) {
-      logger.error(
-        'processCallFromPushInBackground: failed to fetch call from push notification',
-        e,
-      );
-      onIOSActionCanBeFulfilled(true);
+    let existingCall = findCallForPushDecline();
+    logger.debug(
+      `processCallFromPushInBackground existingCall: cid=${existingCall?.cid ?? 'not found'}, ringing=${existingCall?.ringing ?? false}`,
+    );
+    if (!existingCall) {
+      const [callType, callId] = call_cid.split(':');
+      if (!callType || !callId) {
+        logger.error(
+          `processCallFromPushInBackground: invalid call_cid: ${call_cid}`,
+        );
+        onIOSActionCanBeFulfilled(true);
+        return;
+      }
+
+      existingCall = videoClient.call(callType, callId);
+
+      let didFail = false;
+      try {
+        await existingCall.reject('decline');
+      } catch (e) {
+        didFail = true;
+        logger.warn(
+          'processCallFromPushInBackground: failed to reject call from push notification',
+          e,
+        );
+      }
+
+      await endCallingxCall(existingCall, 'rejected');
+
+      // The WebSocket event may initialize the call while the reject request is in flight,
+      // but its delivery is not guaranteed if the connection drops or Android terminates it.
+      const initializedCall = findCallForPushDecline();
+      if (initializedCall) {
+        try {
+          await initializedCall.leave({ reject: false });
+        } catch (e) {
+          didFail = true;
+          logger.warn(
+            'processCallFromPushInBackground: failed to clean up initialized call',
+            e,
+          );
+        }
+      }
+      onIOSActionCanBeFulfilled(didFail);
       return;
     }
-
+    const callFromPush = existingCall;
     const alreadyLeft = callFromPush.state.callingState === CallingState.LEFT;
     if (alreadyLeft) {
       onIOSActionCanBeFulfilled(false);

@@ -5,6 +5,7 @@
  */
 
 const CALL_CID = 'default:accepted';
+const endCallingxCall = jest.fn().mockResolvedValue(undefined);
 
 const CallingState = {
   IDLE: 'idle',
@@ -35,6 +36,9 @@ const setup = (os: string) => {
           warn: jest.fn(),
         }),
       },
+    }));
+    jest.doMock('../../src/utils/internal/callingx/callingx', () => ({
+      endCallingxCall,
     }));
     ({
       processCallFromPushInBackground,
@@ -102,4 +106,125 @@ describe('processCallFromPushInBackground — accept', () => {
     expect(onFulfill).toHaveBeenCalledWith(false);
     expect(call.join).toHaveBeenCalled();
   });
+});
+
+it.each([
+  { outcome: 'succeeds', fails: false },
+  { outcome: 'fails', fails: true },
+])(
+  'rejects an Android notification from its call ID and closes it when the POST $outcome',
+  async ({ fails }) => {
+    const steps: string[] = [];
+    endCallingxCall.mockImplementationOnce(async () => {
+      steps.push('native call ended');
+    });
+    const call = {
+      state: { callingState: CallingState.IDLE },
+      reject: jest.fn().mockImplementation(async () => {
+        await Promise.resolve();
+        steps.push('reject POST settled');
+        if (fails) throw new Error('offline');
+      }),
+      leave: jest.fn().mockResolvedValue(undefined),
+    };
+    const client = {
+      call: jest.fn().mockReturnValue(call),
+      onRingingCall: jest.fn(),
+      state: { calls: [] },
+    };
+
+    await setup('android')(
+      { createStreamVideoClient: async () => client },
+      'default:incoming',
+      'decline',
+      jest.fn(),
+      true,
+    );
+
+    expect(client.onRingingCall).not.toHaveBeenCalled();
+    expect(client.call).toHaveBeenCalledWith('default', 'incoming');
+    expect(call.reject).toHaveBeenCalledTimes(1);
+    expect(call.reject).toHaveBeenCalledWith('decline');
+    expect(endCallingxCall).toHaveBeenCalledWith(call, 'rejected');
+    expect(steps).toEqual(['reject POST settled', 'native call ended']);
+  },
+);
+
+it.each([
+  { callingState: CallingState.IDLE, leaveFails: false },
+  { callingState: CallingState.RINGING, leaveFails: false },
+  { callingState: CallingState.JOINING, leaveFails: false },
+  { callingState: CallingState.JOINED, leaveFails: false },
+  { callingState: CallingState.RINGING, leaveFails: true },
+])(
+  'handles an initialized $callingState call while the reject request is in flight (leaveFails: $leaveFails)',
+  async ({ callingState, leaveFails }) => {
+    endCallingxCall.mockClear();
+    const initializedCall = {
+      cid: 'default:incoming',
+      ringing: true,
+      state: { callingState },
+      leave: jest.fn().mockImplementation(async () => {
+        if (leaveFails) throw new Error('cleanup failed');
+      }),
+    };
+    const client = {
+      call: jest.fn(),
+      state: { calls: [] as (typeof initializedCall)[] },
+    };
+    const temporaryCall = {
+      reject: jest.fn().mockImplementation(async () => {
+        client.state.calls.push(initializedCall);
+      }),
+      leave: jest.fn(),
+    };
+    client.call.mockReturnValue(temporaryCall);
+    const onFulfill = jest.fn();
+
+    await setup('android')(
+      { createStreamVideoClient: async () => client },
+      initializedCall.cid,
+      'decline',
+      onFulfill,
+    );
+
+    expect(endCallingxCall).toHaveBeenCalledWith(temporaryCall, 'rejected');
+    expect(initializedCall.leave).toHaveBeenCalledWith({ reject: false });
+    expect(temporaryCall.leave).not.toHaveBeenCalled();
+    expect(onFulfill).toHaveBeenCalledWith(leaveFails);
+  },
+);
+
+it('rejects an existing ringing call', async () => {
+  endCallingxCall.mockClear();
+  const call = {
+    cid: 'default:incoming',
+    ringing: true,
+    currentUserId: 'current-user',
+    state: {
+      callingState: CallingState.RINGING,
+      members: [{ user_id: 'current-user' }],
+    },
+    leave: jest.fn().mockResolvedValue(undefined),
+  };
+  const client = {
+    call: jest.fn(),
+    state: { calls: [call] },
+  };
+  const onFulfill = jest.fn();
+
+  await setup('android')(
+    { createStreamVideoClient: async () => client },
+    call.cid,
+    'decline',
+    onFulfill,
+  );
+
+  expect(client.call).not.toHaveBeenCalled();
+  expect(call.leave).toHaveBeenCalledWith({
+    reject: true,
+    reason: 'decline',
+  });
+  expect(endCallingxCall).not.toHaveBeenCalled();
+  expect(onFulfill).toHaveBeenCalledWith(false);
 });
