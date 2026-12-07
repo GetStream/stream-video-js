@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.68.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.68.0...@stream-io/video-client-1.68.1) (2026-12-07)
+
+### Bug Fixes
+
+- **client:** skip the WebSocket connection ID wait for call rejection ([#2682](https://github.com/GetStream/stream-video-js/issues/2682)) ([f68292c](https://github.com/GetStream/stream-video-js/commit/f68292c40195cf3a953bd93f580088e6f391205c))
+
 ## [1.68.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.67.2...@stream-io/video-client-1.68.0) (2026-12-04)
 
 ### Features
