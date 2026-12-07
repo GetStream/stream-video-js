@@ -1,0 +1,95 @@
+name: React Native iOS Swift Package Manager
+
+# Builds the dogfood app the way React Native 0.88+ builds an app with Swift Package Manager
+# (`react-native spm add --deintegrate`), to check that the root `Package.swift` of the 4 Stream
+# React Native iOS libs (react-native-sdk, react-native-callingx, noise-cancellation-react-native,
+# video-filters-react-native) compiles and links, and that their TurboModules register at runtime.
+# `sample-apps/react-native/dogfood/scripts/ios-spm-build.sh` does the work on a throwaway copy
+# (`dogfood-spm/`), so the committed CocoaPods project is untouched. `react-native-workflow.yml`
+# still covers the CocoaPods build.
+#
+# NOTE: `@stream-io/react-native-webrtc` must resolve to a published version that ships a
+# `Package.swift` (SPM support) for this workflow to pass. Local development links a packed tarball
+# of the webrtc SPM branch through a root `resolutions` entry, which is local-only.
+#
+# Not covered: Expo SPM (`experiments.swiftPackageManager`). The `ringing-tutorial` build
+# (`sample-apps/react-native/ringing-tutorial/scripts/ios-spm-build.sh`) is blocked in Expo core
+# (expo-modules-jsi ships no prebuilt XCFramework), so no job runs it. Add a job once Expo unblocks it.
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    paths:
+      - '.github/workflows/react-native-spm.yml'
+      - 'packages/react-native-sdk/**'
+      - 'packages/react-native-callingx/**'
+      - 'packages/noise-cancellation-react-native/**'
+      - 'packages/video-filters-react-native/**'
+      - 'sample-apps/react-native/dogfood/**'
+      - 'sample-apps/react-native/ringing-tutorial/**'
+  workflow_dispatch:
+
+concurrency:
+  group: react-native-spm-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build_ios_spm:
+    name: Build and smoke test dogfood iOS (Swift Package Manager)
+    timeout-minutes: 90
+    runs-on: xcode-27
+    env:
+      # `pod deintegrate`, run by `react-native spm add --deintegrate`, needs a UTF-8 locale.
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select XCode version
+        run: sudo xcode-select --switch /Applications/Xcode_27.1.app
+
+      - uses: ./.github/actions/rn-bootstrap
+        timeout-minutes: 20
+        env:
+          INSTALL_NODE: true
+          INSTALL_RN_DEPENDENCIES: true
+
+      # SPM mode downloads the prebuilt React Native artifacts (~6 min) on first use.
+      - name: Read React Native version
+        id: rn
+        working-directory: sample-apps/react-native/dogfood
+        run: echo "version=$(node -p "require('react-native/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache React Native SPM artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ReactNative/spm-artifacts
+          key: ${{ runner.os }}-rn-spm-artifacts-${{ steps.rn.outputs.version }}
+
+      # SMOKE=1 installs the Release app on an iPhone simulator and waits for index.spm.js to log
+      # STREAM_SPM_SMOKE_OK (every Stream TurboModule resolved + one Swift-backed call each).
+      # `bundle exec` puts the Gemfile's CocoaPods on PATH for `pod deintegrate`.
+      - name: Build and smoke test dogfood (Release)
+        working-directory: sample-apps/react-native/dogfood
+        env:
+          SMOKE: '1'
+          ENTRY_FILE: index.spm.js
+        run: |
+          set -o pipefail
+          bundle exec scripts/ios-spm-build.sh Release 2>&1 | tee "$RUNNER_TEMP/ios-spm-build-Release.log"
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-spm-dogfood-logs
+          path: |
+            ${{ runner.temp }}/ios-spm-build-Release.log
+            sample-apps/react-native/dogfood-spm/ios/build/spm/Logs/Build/
+          if-no-files-found: ignore
