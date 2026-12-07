@@ -95,6 +95,71 @@ describe('CameraManager', () => {
     manager = new CameraManager(call, devicePersistence);
   });
 
+  it('keeps the camera on when a second select() overlaps the first', async () => {
+    await manager.enable();
+
+    await Promise.all([
+      manager.select(mockVideoDevices[1].deviceId),
+      manager.select(mockVideoDevices[2].deviceId),
+    ]);
+    await manager.statusChangeSettled();
+
+    expect(manager.state.status).toBe('enabled');
+    expect(manager.state.optimisticStatus).toBe('enabled');
+    expect(manager.state.mediaStream).toBeDefined();
+    expect((getVideoStream as Mock).mock.lastCall[0]).toMatchObject({
+      deviceId: { exact: mockVideoDevices[2].deviceId },
+    });
+  });
+
+  it('keeps the status enabled while select() switches the device', async () => {
+    await manager.enable();
+    const statuses: (string | undefined)[] = [];
+    const subscription = manager.state.status$.subscribe((s) =>
+      statuses.push(s),
+    );
+
+    await manager.select(mockVideoDevices[1].deviceId);
+    subscription.unsubscribe();
+
+    expect(statuses).toEqual(['enabled']);
+  });
+
+  it('stays off when disable() is queued behind an overlapping select()', async () => {
+    await manager.enable();
+
+    await Promise.all([
+      manager.select(mockVideoDevices[1].deviceId),
+      manager.disable(),
+    ]);
+    await manager.statusChangeSettled();
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.optimisticStatus).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+  });
+
+  it('keeps a queued disable when another camera is selected', async () => {
+    await manager.enable();
+    const nextDeviceId = mockVideoDevices[2].deviceId;
+
+    await Promise.all([
+      manager.select(mockVideoDevices[1].deviceId),
+      manager.disable(),
+      manager.select(nextDeviceId),
+    ]);
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.optimisticStatus).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(manager.state.selectedDevice).toBe(nextDeviceId);
+
+    await manager.enable();
+    expect(getVideoStream.mock.lastCall?.[0]).toMatchObject({
+      deviceId: { exact: nextDeviceId },
+    });
+  });
+
   it('list devices', () => {
     const spy = vi.fn();
     manager.listDevices().subscribe(spy);
