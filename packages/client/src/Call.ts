@@ -2606,6 +2606,7 @@ export class Call {
         }
         const attemptedStrategy = this.reconnectStrategy;
         const currentStrategy = WebsocketReconnectStrategy[attemptedStrategy];
+        let sentMigratingFromList = false;
         try {
           // wait until the network is available
           await this.networkAvailableTask?.promise;
@@ -2636,6 +2637,7 @@ export class Call {
                 this.joinCallData.migrating_from =
                   confirmedBadSfus[confirmedBadSfus.length - 1];
                 this.joinCallData.migrating_from_list = confirmedBadSfus;
+                sentMigratingFromList = true;
               }
 
               try {
@@ -2662,16 +2664,50 @@ export class Call {
         } catch (error) {
           if (supersededByLeave()) return;
           if (attemptedStrategy === WebsocketReconnectStrategy.REJOIN) {
-            const failedSfu = this.credentials?.server.edge_name;
-            if (failedSfu) {
-              const switchSfu =
-                error instanceof SfuJoinError &&
-                SfuJoinError.isJoinErrorCode(error.errorEvent);
-              const failures = (sfuRejoinFailures.get(failedSfu) ?? 0) + 1;
-              sfuRejoinFailures.set(
-                failedSfu,
-                switchSfu ? Math.max(failures, 2) : failures,
-              );
+            const errObj = error as
+              | {
+                  isAxiosError?: boolean;
+                  code?: string;
+                  status?: number;
+                  statusCode?: number;
+                  response?: { status?: number };
+                }
+              | undefined;
+            const httpStatus =
+              errObj?.response?.status ?? errObj?.status ?? errObj?.statusCode;
+            const isCoordinatorRequestError = Boolean(
+              error instanceof ErrorFromResponse ||
+              errObj?.isAxiosError ||
+              errObj?.code === 'ERR_NETWORK' ||
+              typeof httpStatus === 'number',
+            );
+
+            if (isCoordinatorRequestError) {
+              // The coordinator /join HTTP request itself failed (e.g. client
+              // offline/TCP reset, or coordinator 5xx because every SFU was
+              // excluded in migrating_from_list). Do not blame the previous SFU,
+              // and if we sent migrating_from_list and got 5xx, clear the
+              // exclusion list so the next attempt can reconnect instead of
+              // deadlocking on HTTP 500.
+              if (
+                sentMigratingFromList &&
+                typeof httpStatus === 'number' &&
+                httpStatus >= 500
+              ) {
+                sfuRejoinFailures.clear();
+              }
+            } else {
+              const failedSfu = this.credentials?.server.edge_name;
+              if (failedSfu) {
+                const switchSfu =
+                  error instanceof SfuJoinError &&
+                  SfuJoinError.isJoinErrorCode(error.errorEvent);
+                const failures = (sfuRejoinFailures.get(failedSfu) ?? 0) + 1;
+                sfuRejoinFailures.set(
+                  failedSfu,
+                  switchSfu ? Math.max(failures, 2) : failures,
+                );
+              }
             }
           }
 

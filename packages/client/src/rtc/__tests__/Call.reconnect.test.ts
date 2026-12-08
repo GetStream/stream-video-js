@@ -1129,4 +1129,116 @@ describe('Call.reconnect immediate FAST -> REJOIN escalation on PARTICIPANT_NOT_
     expect(reconnectRejoinSpy).not.toHaveBeenCalled();
     expect(call.state.callingState).toBe(CallingState.JOINED);
   });
+
+  it('does not blacklist the current SFU on coordinator network errors and clears migrating_from_list on HTTP 500', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    call['joinCallData'] = { create: true };
+    call['credentials'] = {
+      token: 'tok',
+      server: { edge_name: 'sfu-only', url: 'https://sfu-only.example.com' },
+    } as never;
+    primeForReconnect(call);
+    call.setRejoinAttemptLimit(5, 60);
+
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    const sent: Array<{ migrating_from_list?: string[] }> = [];
+    vi.spyOn(
+      call as unknown as {
+        doJoinRequest: (data?: unknown) => Promise<unknown>;
+      },
+      'doJoinRequest',
+    )
+      // First 2 failures are client-side Axios network errors (e.g. TCP reset):
+      // must NOT add sfu-only to migrating_from_list.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw Object.assign(new Error('Network Error'), {
+          isAxiosError: true,
+          code: 'ERR_NETWORK',
+        });
+      })
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw Object.assign(new Error('Network Error'), {
+          isAxiosError: true,
+          code: 'ERR_NETWORK',
+        });
+      })
+      // Next call succeeds cleanly with no migrating_from_list exclusion.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(sent).toHaveLength(3);
+    expect(sent[0].migrating_from_list).toBeUndefined();
+    expect(sent[1].migrating_from_list).toBeUndefined();
+    expect(sent[2].migrating_from_list).toBeUndefined();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+
+  it('clears migrating_from_list after coordinator returns HTTP 500 so single-SFU reconnect recovers', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    call['joinCallData'] = { create: true };
+    call['credentials'] = {
+      token: 'tok',
+      server: { edge_name: 'sfu-only', url: 'https://sfu-only.example.com' },
+    } as never;
+    primeForReconnect(call);
+    call.setRejoinAttemptLimit(5, 60);
+
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    const sent: Array<{ migrating_from_list?: string[] }> = [];
+    vi.spyOn(
+      call as unknown as {
+        doJoinRequest: (data?: unknown) => Promise<unknown>;
+      },
+      'doJoinRequest',
+    )
+      // Two genuine SFU failures put sfu-only into migrating_from_list.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw new Error('sfu connect failed');
+      })
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw new Error('sfu connect failed');
+      })
+      // Coordinator returns 500 because no alternative SFU exists.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw Object.assign(new Error('Request failed with status code 500'), {
+          isAxiosError: true,
+          response: { status: 500 },
+        });
+      })
+      // Next retry drops migrating_from_list and succeeds!
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(sent).toHaveLength(4);
+    expect(sent[2].migrating_from_list).toEqual(['sfu-only']);
+    expect(sent[3].migrating_from_list).toBeUndefined();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
 });
