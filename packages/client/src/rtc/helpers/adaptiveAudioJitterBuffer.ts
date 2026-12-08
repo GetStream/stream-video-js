@@ -98,7 +98,11 @@ export class AdaptiveAudioJitterBufferController {
   trackReceiver(receiver: RTCRtpReceiver, track: MediaStreamTrack): void {
     if (this.disposed) return;
     if (track.kind !== 'audio' || track.readyState === 'ended') return;
-    if (this.tracked.has(receiver)) return;
+    const existing = this.tracked.get(receiver);
+    if (existing) {
+      if (existing.track === track) return;
+      this.untrackReceiver(receiver);
+    }
     if (this.tracked.size >= MAX_TRACKED_RECEIVERS) {
       this.pruneEnded();
       if (this.tracked.size >= MAX_TRACKED_RECEIVERS) return;
