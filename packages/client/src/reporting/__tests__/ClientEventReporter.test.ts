@@ -10,10 +10,9 @@ import { PeerType, TrackType } from '../../gen/video/sfu/models/models';
 import type { PeerConnectionStateChangeEvent } from '../../rtc';
 import { isReactNative } from '../../helpers/platforms';
 
-const nativePermissionState = vi.hoisted(() => ({
-  microphone: undefined as PermissionState | undefined,
-  camera: undefined as PermissionState | undefined,
-}));
+const nativeState = vi.hoisted(
+  (): Record<string, PermissionState | undefined> => ({}),
+);
 
 vi.mock('../../helpers/platforms', () => ({
   isReactNative: vi.fn(() => false),
@@ -22,11 +21,11 @@ vi.mock('../../helpers/platforms', () => ({
 vi.mock('../../devices', () => ({
   getAudioBrowserPermission: () => ({
     asStateObservable: () => of('granted'),
-    refreshNativeState: async () => nativePermissionState.microphone,
+    refreshNativeState: async () => nativeState.microphone,
   }),
   getVideoBrowserPermission: () => ({
     asStateObservable: () => of('granted'),
-    refreshNativeState: async () => nativePermissionState.camera,
+    refreshNativeState: async () => nativeState.camera,
   }),
 }));
 
@@ -679,17 +678,15 @@ describe('ClientEventReporter', () => {
 
   it('reports the native media device permission status on React Native', async () => {
     vi.mocked(isReactNative).mockReturnValue(true);
-    nativePermissionState.microphone = 'denied';
-    nativePermissionState.camera = 'prompt';
-
+    Object.assign(nativeState, { microphone: 'denied', camera: 'prompt' });
     reporter.startCorrelation(cid, 'first-attempt');
     await flush();
     // an unknown status is skipped, not reported as NOT_INITIATED
-    nativePermissionState.camera = undefined;
+    nativeState.camera = undefined;
     reporter.startCorrelation(cid, 'first-attempt');
     await flush();
-
     vi.mocked(isReactNative).mockReturnValue(false);
+
     const perm = postedEvents().filter(
       (e) => e.stage === 'MediaDevicePermission',
     );
