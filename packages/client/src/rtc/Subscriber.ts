@@ -28,7 +28,6 @@ export class Subscriber extends BasePeerConnection {
   private trackedStreams?: WeakSet<MediaStream>;
   private negotiationFailures = 0;
   private onFirstAnswerDispatched?: () => void;
-  private loggedFirstNegotiate = false;
   private turnFallbackTimer?: ReturnType<typeof setTimeout>;
   private turnFallbackCleanup?: () => void;
   private turnConfigApplied = false;
@@ -414,58 +413,15 @@ export class Subscriber extends BasePeerConnection {
     // The generation currently committed on the peer connection. If this
     // negotiation fails and rolls back, the buffer is restored to it.
     const previousSdp = this.pc.currentRemoteDescription?.sdp;
-    const isFirst = !this.loggedFirstNegotiate;
-    this.loggedFirstNegotiate = true;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    const iceTrace: string[] = [];
-    let iceTraceCleaned = false;
-    const cleanupIceTrace = () => {
-      if (iceTraceCleaned) return;
-      iceTraceCleaned = true;
-      this.pc.removeEventListener('icecandidate', onTraceCand);
-      this.pc.removeEventListener('iceconnectionstatechange', onTraceIce);
-      this.pc.removeEventListener('connectionstatechange', onTraceConn);
-    };
-    const rel = () =>
-      typeof performance !== 'undefined'
-        ? (performance.now() - t0).toFixed(1)
-        : '0';
-    const onTraceCand = (e: RTCPeerConnectionIceEvent) => {
-      if (!e.candidate) {
-        iceTrace.push(`cand:null@${rel()}ms`);
-        return;
-      }
-      iceTrace.push(
-        `cand:${e.candidate.type ?? '?'}/${e.candidate.protocol ?? '?'}@${rel()}ms`,
-      );
-    };
-    const onTraceIce = () => {
-      iceTrace.push(`ice:${this.pc.iceConnectionState}@${rel()}ms`);
-    };
-    const onTraceConn = () => {
-      const s = this.pc.connectionState;
-      iceTrace.push(`conn:${s}@${rel()}ms`);
-      if (s === 'connected' || s === 'failed' || s === 'closed') {
-        cleanupIceTrace();
-        console.log(`[fastjoin-ice] ${iceTrace.join(' ')}`);
-      }
-    };
-    if (isFirst && typeof performance !== 'undefined') {
-      this.pc.addEventListener('icecandidate', onTraceCand);
-      this.pc.addEventListener('iceconnectionstatechange', onTraceIce);
-      this.pc.addEventListener('connectionstatechange', onTraceConn);
-    }
     try {
       await this.pc.setRemoteDescription({
         type: 'offer',
         sdp: subscriberOffer.sdp,
       });
-      const tSrd = typeof performance !== 'undefined' ? performance.now() : 0;
 
       this.addTrickledIceCandidates();
 
       const answer = await this.pc.createAnswer();
-      const tAns = typeof performance !== 'undefined' ? performance.now() : 0;
       if (answer.sdp) {
         answer.sdp = enableStereo(subscriberOffer.sdp, answer.sdp);
         const { dangerouslyForceCodec, subscriberFmtpLine } =
@@ -478,25 +434,15 @@ export class Subscriber extends BasePeerConnection {
           );
         }
       }
-      let tSld = tAns;
-      const sldPromise = this.pc.setLocalDescription(answer).then(() => {
-        tSld = typeof performance !== 'undefined' ? performance.now() : 0;
-      });
+      const sldPromise = this.pc.setLocalDescription(answer);
       const sendAnswerPromise = this.sfuClient.sendAnswer({
         peerType: PeerType.SUBSCRIBER,
         sdp: answer.sdp || '',
         negotiationId: subscriberOffer.negotiationId,
       });
-      const tSent = typeof performance !== 'undefined' ? performance.now() : 0;
       await sldPromise;
       this.fireFirstAnswerDispatched();
       await sendAnswerPromise;
-      if (isFirst && typeof performance !== 'undefined') {
-        const tDone = performance.now();
-        console.log(
-          `[fastjoin-sub] srd=${(tSrd - t0).toFixed(1)}ms ans=${(tAns - tSrd).toFixed(1)}ms dispatch=${(tSent - tAns).toFixed(1)}ms sld=${(tSld - tSent).toFixed(1)}ms send_rtt=${(tDone - tSent).toFixed(1)}ms total=${(tDone - t0).toFixed(1)}ms`,
-        );
-      }
     } catch (err) {
       this.fireFirstAnswerDispatched();
       if (this.pc.signalingState === 'have-remote-offer') {

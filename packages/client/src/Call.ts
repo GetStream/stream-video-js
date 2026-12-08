@@ -342,6 +342,7 @@ export class Call {
   private devicesDisposed = false;
   private pendingFastJoinCoordWsRelease?: () => void;
   private pendingDeferredPublisherInit?: () => void;
+  private pendingFastJoinConnectionTimeSec?: number;
   private readonly acceptRejectConcurrencyTag = Symbol('acceptRejectTag');
   private readonly joinLeaveConcurrencyTag = Symbol('joinLeaveConcurrencyTag');
 
@@ -785,6 +786,7 @@ export class Call {
       this.subscriber = undefined;
 
       this.pendingDeferredPublisherInit = undefined;
+      this.pendingFastJoinConnectionTimeSec = undefined;
       await this.publisher?.dispose();
       this.publisher = undefined;
 
@@ -1343,9 +1345,12 @@ export class Call {
       }
       if (supersededByLeave()) return;
       if (handled) {
-        this.sfuStatsReporter?.sendConnectionTime(
-          (Date.now() - connectStartTime) / 1000,
-        );
+        const connectionTimeSec = (Date.now() - connectStartTime) / 1000;
+        if (this.sfuStatsReporter) {
+          this.sfuStatsReporter.sendConnectionTime(connectionTimeSec);
+        } else {
+          this.pendingFastJoinConnectionTimeSec = connectionTimeSec;
+        }
         await this.finalizeJoin(supersededByLeave);
         const pendingProbe = this.pendingFastJoinProbe;
         this.pendingFastJoinProbe = undefined;
@@ -1877,6 +1882,11 @@ export class Call {
           tracer: this.tracer,
           unifiedSessionId,
         });
+        if (this.pendingFastJoinConnectionTimeSec !== undefined) {
+          const connectionTimeSec = this.pendingFastJoinConnectionTimeSec;
+          this.pendingFastJoinConnectionTimeSec = undefined;
+          this.sfuStatsReporter.sendConnectionTime(connectionTimeSec);
+        }
         if (!deferStatsStart) {
           this.sfuStatsReporter.start();
         }
@@ -1976,8 +1986,6 @@ export class Call {
     data: JoinCallData | undefined,
     supersededByLeave: () => boolean,
   ): Promise<boolean> => {
-    const tJoinStart =
-      typeof performance !== 'undefined' ? performance.now() : 0;
     const { dangerouslyForceCodec, subscriberFmtpLine } =
       this.clientPublishOptions || {};
     const localWork = Promise.all([
@@ -2010,6 +2018,11 @@ export class Call {
                   : undefined,
               },
               supersededByLeave,
+              () => {
+                const release = this.pendingFastJoinCoordWsRelease;
+                this.pendingFastJoinCoordWsRelease = undefined;
+                release?.();
+              },
             );
             // the success event needs the call session from the response
             if (res && !supersededByLeave()) {
@@ -2026,11 +2039,7 @@ export class Call {
         throw err;
       }
       if (!response || supersededByLeave()) return true;
-      const tCoordDone =
-        typeof performance !== 'undefined' ? performance.now() : 0;
       const [clientDetails, subscriberSdp, dtlsCert] = await localWork;
-      const tLocalDone =
-        typeof performance !== 'undefined' ? performance.now() : 0;
       if (supersededByLeave()) return true;
 
       const { candidates, stats_options: statsOptions } = response;
@@ -2058,7 +2067,6 @@ export class Call {
         let turnFallbackConfig: RTCConfiguration | undefined;
         const tSfuStart =
           typeof performance !== 'undefined' ? performance.now() : 0;
-        let pcPrecreateMs = 0;
         try {
           const fastJoinPromise = sfuClient.fastJoin(
             {
@@ -2086,8 +2094,6 @@ export class Call {
           // doesn't connect within 250ms, Subscriber seamlessly falls back to
           // the full TURN ice_servers via setConfiguration + restartIce.
           if (typeof RTCPeerConnection !== 'undefined' && !this.e2eeManager) {
-            const tPc =
-              typeof performance !== 'undefined' ? performance.now() : 0;
             try {
               const fullRtcConfig = toRtcConfiguration(candidate.ice_servers);
               const directRtcConfig: RTCConfiguration = {
@@ -2113,9 +2119,6 @@ export class Call {
             } catch {
               precreatedSubPc = undefined;
             }
-            if (typeof performance !== 'undefined') {
-              pcPrecreateMs = performance.now() - tPc;
-            }
           }
           result = await fastJoinPromise;
           outcome = classifyFastJoinResponse(result);
@@ -2131,11 +2134,7 @@ export class Call {
         if (outcome === 'joined' && result) {
           let sfuRpcMs: number | undefined;
           if (typeof performance !== 'undefined') {
-            const tSfuDone = performance.now();
-            sfuRpcMs = tSfuDone - tSfuStart;
-            console.log(
-              `[fastjoin-timing] coord=${(tCoordDone - tJoinStart).toFixed(1)}ms local_wait=${(tLocalDone - tCoordDone).toFixed(1)}ms pc_precreate=${pcPrecreateMs.toFixed(1)}ms sfu=${sfuRpcMs.toFixed(1)}ms total_rpc=${(tSfuDone - tJoinStart).toFixed(1)}ms`,
-            );
+            sfuRpcMs = performance.now() - tSfuStart;
           }
           await this.applyFastJoin(sfuClient, candidate, result, {
             clientDetails,

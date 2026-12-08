@@ -1,32 +1,49 @@
 import { removeCodecsExcept } from './helpers/sdp';
 
 const genericSdpCache = new Map<string, Promise<string>>();
+const DTLS_CERT_EXPIRY_MARGIN_MS = 60 * 60 * 1000;
 let cachedDtlsCert: Promise<RTCCertificate | undefined> | undefined;
+
+const generateCachedDtlsCertificate = (): Promise<
+  RTCCertificate | undefined
+> => {
+  const promise = RTCPeerConnection.generateCertificate({
+    name: 'ECDSA',
+    namedCurve: 'P-256',
+  } as EcKeyGenParams).catch(() => {
+    if (cachedDtlsCert === promise) cachedDtlsCert = undefined;
+    return undefined;
+  });
+  cachedDtlsCert = promise;
+  return promise;
+};
 
 /**
  * Generates and caches an ECDSA P-256 DTLS certificate for reuse across
  * RTCPeerConnection instances, removing certificate keygen from the fast-join
- * critical path.
+ * critical path. Regenerates automatically if the cached cert is near expiry.
  */
-export const getCachedDtlsCertificate = (): Promise<
+export const getCachedDtlsCertificate = async (): Promise<
   RTCCertificate | undefined
 > => {
   if (
     typeof RTCPeerConnection === 'undefined' ||
     typeof RTCPeerConnection.generateCertificate !== 'function'
   ) {
-    return Promise.resolve(undefined);
+    return undefined;
   }
   if (!cachedDtlsCert) {
-    cachedDtlsCert = RTCPeerConnection.generateCertificate({
-      name: 'ECDSA',
-      namedCurve: 'P-256',
-    } as EcKeyGenParams).catch(() => {
-      cachedDtlsCert = undefined;
-      return undefined;
-    });
+    return generateCachedDtlsCertificate();
   }
-  return cachedDtlsCert;
+  const cert = await cachedDtlsCert;
+  if (
+    cert &&
+    typeof cert.expires === 'number' &&
+    cert.expires <= Date.now() + DTLS_CERT_EXPIRY_MARGIN_MS
+  ) {
+    return generateCachedDtlsCertificate();
+  }
+  return cert;
 };
 
 /**

@@ -206,6 +206,7 @@ export class StreamSfuClient {
   private connectionCheckInterval?: number;
   private migrateAwayTimeout?: NodeJS.Timeout;
   private attachTimeout?: NodeJS.Timeout;
+  private attachUnsubscribe?: () => void;
   private readonly pingIntervalInMs = 5 * 1000;
   private readonly unhealthyTimeoutInMs = this.pingIntervalInMs * 2 + 2 * 1000;
   private readonly connectionCheckIntervalInMs = Math.round(
@@ -475,6 +476,8 @@ export class StreamSfuClient {
     timers.clearInterval(this.connectionCheckInterval);
     clearTimeout(this.migrateAwayTimeout);
     clearTimeout(this.attachTimeout);
+    this.attachUnsubscribe?.();
+    this.attachUnsubscribe = undefined;
     this.abortController.abort();
     this.migrationTask?.resolve();
     // Settle a pending `joinResponseTask` so `leaveAndClose`, `join()`, and
@@ -716,11 +719,18 @@ export class StreamSfuClient {
     this.ensureWebSocket();
     const unsubscribe = this.dispatcher.on('joinResponse', this.tag, () => {
       unsubscribe();
+      if (this.attachUnsubscribe === unsubscribe) {
+        this.attachUnsubscribe = undefined;
+      }
       clearTimeout(this.attachTimeout);
       this.keepAlive();
     });
+    this.attachUnsubscribe = unsubscribe;
     const fail = (reason: string) => {
       unsubscribe();
+      if (this.attachUnsubscribe === unsubscribe) {
+        this.attachUnsubscribe = undefined;
+      }
       clearTimeout(this.attachTimeout);
       this.tracer?.trace('fastJoinAttachFailed', reason);
       this.close(StreamSfuClient.ERROR_CONNECTION_UNHEALTHY, reason);

@@ -128,6 +128,7 @@ export const requestFastJoin = async (
   id: string,
   body: FastJoinCallRequest,
   isSuperseded: () => boolean,
+  onBeforeWaitForUser?: () => void,
 ): Promise<FastJoinCallResponse | undefined> => {
   const url = `${streamClient.baseURL}/api/v2/video/call/${encodeURIComponent(type)}/${encodeURIComponent(id)}/fast_join`;
   let serverUnavailable = 0;
@@ -148,6 +149,7 @@ export const requestFastJoin = async (
       if (isUnknownUser(err)) {
         if (waitedForUser) throw err;
         waitedForUser = true;
+        onBeforeWaitForUser?.();
         await streamClient.connectionIdPromise?.catch(() => undefined);
         continue;
       }
