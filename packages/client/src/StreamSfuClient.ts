@@ -21,6 +21,7 @@ import {
   JoinRequest,
   JoinResponse,
   SfuRequest,
+  SubscriberOffer,
 } from './gen/video/sfu/event/events';
 import {
   FastJoinRequest,
@@ -215,6 +216,9 @@ export class StreamSfuClient {
   private lastMessageTimestamp?: number;
   private readonly tracer?: Tracer;
   private readonly unsubscribeIceTrickle: () => void;
+  private readonly unsubscribeSubscriberOffer: () => void;
+  private pendingSubscriberOffer?: SubscriberOffer;
+  private subscriberAttached = false;
   private readonly unsubscribeNetworkChanged: () => void;
   private readonly onSignalClose: ((reason: string) => void) | undefined;
   private readonly logger: ScopedLogger;
@@ -331,6 +335,20 @@ export class StreamSfuClient {
       this.iceTrickleBuffer.push(t);
     });
 
+    // Buffer any subscriberOffer that arrives on the websocket immediately after
+    // JoinResponse before Subscriber has been constructed (REJOIN) or switched
+    // to this client's tag (FAST reconnect). Without this, the offer carrying
+    // implicitly subscribed audio tracks can be dropped on the floor.
+    this.unsubscribeSubscriberOffer = dispatcher.on(
+      'subscriberOffer',
+      tag,
+      (offer) => {
+        if (!this.subscriberAttached) {
+          this.pendingSubscriberOffer = offer;
+        }
+      },
+    );
+
     // listen to network changes to handle offline state
     // we shouldn't attempt to recover websocket connection when offline
     this.unsubscribeNetworkChanged = streamClient.on('network.changed', (e) => {
@@ -370,11 +388,13 @@ export class StreamSfuClient {
       goAway: true,
       inboundStateNotification: true,
     };
+    let timedOut = false;
     const ws = createWebSocketSignalChannel({
       tag: this.tag,
       endpoint: `${this.credentials.server.ws_endpoint}?${new URLSearchParams(params).toString()}`,
       tracer: this.tracer,
       onMessage: (message) => {
+        if (timedOut || ws !== this.signalWs) return;
         this.lastMessageTimestamp = Date.now();
         this.scheduleConnectionCheck();
         const eventKind = message.eventPayload.oneofKind;
@@ -387,20 +407,22 @@ export class StreamSfuClient {
     this.signalWs = ws;
 
     let timeoutId: NodeJS.Timeout;
+    let onOpen: () => void;
+    let onClose: (e: CloseEvent) => void;
     this.signalReady = makeSafePromise(
       Promise.race<WebSocket>([
         new Promise((resolve, reject) => {
           let didOpen = false;
-          const onOpen = () => {
+          onOpen = () => {
+            if (timedOut) return;
             didOpen = true;
             clearTimeout(timeoutId);
             ws.removeEventListener('open', onOpen);
             resolve(ws);
           };
 
-          ws.addEventListener('open', onOpen);
-
-          ws.addEventListener('close', (e) => {
+          onClose = (e: CloseEvent) => {
+            if (timedOut) return;
             this.notifySignalClose(`${e.code} ${e.reason ?? ''}`);
             // Normally, this shouldn't have any effect, because WS should never emit 'close'
             // before emitting 'open'. However, stranger things have happened, and we don't
@@ -411,11 +433,32 @@ export class StreamSfuClient {
             this.tracer?.trace('signal.close', message);
             clearTimeout(timeoutId);
             reject(new Error(message));
-          });
+          };
+
+          ws.addEventListener('open', onOpen);
+          ws.addEventListener('close', onClose);
         }),
 
         new Promise((resolve, reject) => {
           timeoutId = setTimeout(() => {
+            timedOut = true;
+            ws.removeEventListener('open', onOpen);
+            ws.removeEventListener('close', onClose);
+            // Close the stalled/CONNECTING socket so it cannot finish opening
+            // later, leak connections, or emit stale events.
+            if (
+              ws.readyState === WebSocket.OPEN ||
+              ws.readyState === WebSocket.CONNECTING
+            ) {
+              try {
+                ws.close(
+                  StreamSfuClient.JOIN_FAILED,
+                  'js-client: SFU WS connection timed out',
+                );
+              } catch {
+                // ignore close errors on a stalled socket
+              }
+            }
             const message = `SFU WS connection failed to open after ${this.joinResponseTimeout}ms`;
             this.tracer?.trace('signal.timeout', message);
             reject(new SfuTimeoutError(message));
@@ -423,6 +466,18 @@ export class StreamSfuClient {
         }),
       ]),
     );
+  };
+
+  /**
+   * Marks the subscriber as attached to this SFU client and returns any
+   * `subscriberOffer` that arrived before the subscriber registered its
+   * dispatcher listener.
+   */
+  consumePendingSubscriberOffer = (): SubscriberOffer | undefined => {
+    this.subscriberAttached = true;
+    const offer = this.pendingSubscriberOffer;
+    this.pendingSubscriberOffer = undefined;
+    return offer;
   };
 
   get isHealthy() {
@@ -470,6 +525,8 @@ export class StreamSfuClient {
   private dispose = (reason?: string) => {
     this.logger.debug('Disposing SFU client');
     this.unsubscribeIceTrickle();
+    this.unsubscribeSubscriberOffer();
+    this.pendingSubscriberOffer = undefined;
     this.unsubscribeNetworkChanged();
     const timers = getTimers();
     timers.clearInterval(this.keepAliveInterval);

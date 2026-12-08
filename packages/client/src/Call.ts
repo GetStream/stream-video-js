@@ -82,6 +82,7 @@ import {
   CallRecordingType,
   ClientPublishOptions,
   ClosedCaptionsSettings,
+  DebounceType,
   JoinCallData,
   TrackMuteType,
   VideoTrackType,
@@ -1912,7 +1913,14 @@ export class Call {
     data?: JoinCallData,
   ): Promise<JoinCallResponse | undefined> => {
     const joinLeaveGeneration = this.leaveGeneration;
-    const location = await this.streamClient.getLocationHint();
+    const isReconnecting =
+      this.reconnectStrategy !== WebsocketReconnectStrategy.UNSPECIFIED;
+    // On reconnects, never block up to 6s retrying hint.stream-io-video.com
+    // during network outages: reuse any cached valid hint or fall back to
+    // coordinator GeoIP ('auto').
+    const location = isReconnecting
+      ? (this.streamClient.getCachedLocationHint?.() ?? 'auto')
+      : await this.streamClient.getLocationHint();
     if (this.leaveGeneration !== joinLeaveGeneration) {
       this.logger.debug(
         'Join superseded by leave; not sending coordinator request',
@@ -2333,8 +2341,8 @@ export class Call {
 
     const turnFallbackDelayMs =
       sfuRpcMs !== undefined
-        ? Math.min(1200, Math.max(600, Math.round(sfuRpcMs * 4)))
-        : 800;
+        ? Math.min(500, Math.max(250, Math.round(sfuRpcMs * 1.5)))
+        : 350;
 
     await this.initPublisherAndSubscriber({
       sfuClient,
@@ -3072,7 +3080,7 @@ export class Call {
   private restoreSubscribedTracks = () => {
     const { remoteParticipants } = this.state;
     if (remoteParticipants.length <= 0) return;
-    this.trackSubscriptionManager.apply(undefined);
+    this.trackSubscriptionManager.apply(DebounceType.IMMEDIATE);
   };
 
   /**

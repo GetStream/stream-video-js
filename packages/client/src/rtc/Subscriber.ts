@@ -233,6 +233,26 @@ export class Subscriber extends BasePeerConnection {
         );
       }
     });
+
+    this.replayPendingSubscriberOffer();
+  }
+
+  private replayPendingSubscriberOffer = () => {
+    const pendingOffer = this.sfuClient.consumePendingSubscriberOffer?.();
+    if (!pendingOffer || this.isDisposed) return;
+    this.dispatcher.dispatch(
+      {
+        eventPayload: {
+          oneofKind: 'subscriberOffer',
+          subscriberOffer: pendingOffer,
+        },
+      },
+      this.tag,
+    );
+  };
+
+  protected override onSfuClientChanged(): void {
+    this.replayPendingSubscriberOffer();
   }
 
   /**

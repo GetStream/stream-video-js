@@ -141,20 +141,49 @@ export class StreamClient {
     return this.anonymous ? 'anonymous' : 'jwt';
   };
 
+  private static readonly LOCATION_HINT_FAILURE_COOLDOWN_MS = 30_000;
+  private resolvedLocationHint?: string;
+  private locationHintFailedAt = 0;
+
+  /**
+   * Returns the last successfully resolved location hint (non-'ERR'), if any,
+   * without triggering network requests. Used on reconnects so outages never
+   * block behind sequential hint retries.
+   */
+  getCachedLocationHint = (): string | undefined => this.resolvedLocationHint;
+
   getLocationHint = async (
     hintUrl?: string,
     timeout?: number,
   ): Promise<string> => {
     const hint = await this.locationHint;
-    if (!hint || hint === 'ERR') {
-      this.locationHint = getLocationHint(
-        hintUrl ?? this.options.locationHintUrl,
-        timeout ?? this.options.locationHintTimeout,
-        this.options.locationHintMaxAttempts,
-      );
-      return this.locationHint;
+    if (hint && hint !== 'ERR') {
+      this.resolvedLocationHint = hint;
+      return hint;
     }
-    return hint;
+    const now = Date.now();
+    if (
+      this.locationHintFailedAt > 0 &&
+      now - this.locationHintFailedAt <
+        StreamClient.LOCATION_HINT_FAILURE_COOLDOWN_MS
+    ) {
+      return 'ERR';
+    }
+    const pending = getLocationHint(
+      hintUrl ?? this.options.locationHintUrl,
+      timeout ?? this.options.locationHintTimeout,
+      this.options.locationHintMaxAttempts,
+    ).then((result) => {
+      if (result && result !== 'ERR') {
+        this.resolvedLocationHint = result;
+        this.locationHintFailedAt = 0;
+      } else {
+        this.locationHintFailedAt = Date.now();
+      }
+      return result;
+    });
+    this.locationHint = pending;
+    return pending;
   };
 
   _getConnectionID = () => this.wsConnection?.connectionID;

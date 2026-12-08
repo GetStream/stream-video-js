@@ -79,7 +79,7 @@ export abstract class BasePeerConnection {
       enableTracing,
       clientPublishOptions,
       e2ee,
-      iceRestartDelay = 2500,
+      iceRestartDelay = 1000,
       statsTimestampDriftThresholdMs = 0,
       precreatedPeerConnection,
     }: BasePeerConnectionOpts,
@@ -205,7 +205,9 @@ export abstract class BasePeerConnection {
    * allowing it to run in the background and handle any errors that may occur.
    */
   protected tryRestartIce = () => {
+    if (this.isDisposed) return;
     this.restartIce().catch((e) => {
+      if (this.isDisposed) return;
       this.logger.error('restartICE() failed, initiating reconnect', e);
       const strategy =
         e instanceof NegotiationError &&
@@ -284,7 +286,10 @@ export abstract class BasePeerConnection {
   setSfuClient = (sfuClient: StreamSfuClient) => {
     this.sfuClient = sfuClient;
     this.tag = sfuClient.tag;
+    this.onSfuClientChanged();
   };
+
+  protected onSfuClientChanged(): void {}
 
   /**
    * Returns the result of the `RTCPeerConnection.getStats()` method
@@ -407,9 +412,21 @@ export abstract class BasePeerConnection {
   private handleConnectionStateUpdate = (
     state: RTCIceConnectionState | RTCPeerConnectionState,
   ) => {
+    if (this.isDisposed) return;
     const { callingState } = this.state;
     if (callingState === CallingState.OFFLINE) return;
     if (callingState === CallingState.RECONNECTING) return;
+    // During a REJOIN, Call.doJoin sets CallingState.JOINING while awaiting
+    // coordinator /join and SFU WS join before disposing the old peer
+    // connections. Ignore disconnect/failure transitions on an already-connected
+    // superseded PC so it does not call restartICE() against an evicted session.
+    if (
+      callingState === CallingState.JOINING &&
+      this.iceHasEverConnected &&
+      (state === 'disconnected' || state === 'failed')
+    ) {
+      return;
+    }
 
     // do nothing when ICE is restarting
     if (this.isIceRestarting) return;
@@ -481,6 +498,15 @@ export abstract class BasePeerConnection {
         this.logger.info('disconnected connection, scheduling restartICE');
         clearTimeout(this.iceRestartTimeout);
         this.iceRestartTimeout = setTimeout(() => {
+          if (this.isDisposed) return;
+          const cs = this.state.callingState;
+          if (
+            cs === CallingState.OFFLINE ||
+            cs === CallingState.RECONNECTING ||
+            (cs === CallingState.JOINING && this.iceHasEverConnected)
+          ) {
+            return;
+          }
           const currentState = this.pc.iceConnectionState;
           if (currentState === 'disconnected' || currentState === 'failed') {
             this.tryRestartIce();

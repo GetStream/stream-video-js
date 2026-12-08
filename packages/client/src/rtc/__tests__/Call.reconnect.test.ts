@@ -1242,3 +1242,49 @@ describe('Call.reconnect immediate FAST -> REJOIN escalation on PARTICIPANT_NOT_
     expect(call.state.callingState).toBe(CallingState.JOINED);
   });
 });
+
+describe('Call.doJoinRequest non-blocking location hint during REJOIN', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('does not block on streamClient.getLocationHint() during REJOIN', async () => {
+    const call = makeCall();
+    const hintSpy = vi
+      .spyOn(call.streamClient, 'getLocationHint')
+      .mockImplementation(() => new Promise(() => {}));
+    const apiJoinSpy = vi.spyOn(call['api'], 'join').mockResolvedValue({
+      call: {
+        id: 'test-call',
+        type: 'default',
+        cid: 'default:test-call',
+        egress: {},
+        custom: {},
+        created_by: { id: 'user' },
+      },
+      members: [],
+      own_capabilities: [],
+      stats_options: { enable_rtc_stats: false, reporting_interval_ms: 0 },
+      credentials: {
+        token: 'tok',
+        server: {
+          edge_name: 'sfu-1',
+          url: 'https://sfu-1',
+          ws_endpoint: 'wss://sfu-1/ws',
+        },
+        ice_servers: [],
+      },
+    } as never);
+
+    (
+      call as unknown as { reconnectStrategy: WebsocketReconnectStrategy }
+    ).reconnectStrategy = WebsocketReconnectStrategy.REJOIN;
+
+    await call.doJoinRequest();
+
+    expect(hintSpy).not.toHaveBeenCalled();
+    expect(apiJoinSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ location: 'auto' }),
+    );
+  });
+});

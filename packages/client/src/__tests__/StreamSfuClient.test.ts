@@ -582,3 +582,95 @@ describe('StreamSfuClient.join immediate error rejection', () => {
     },
   );
 });
+
+describe('StreamSfuClient WebSocket timeout cleanup and offer buffering', () => {
+  beforeEach(() => {
+    CapturingWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', CapturingWebSocket);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('closes the WebSocket and detaches listeners when signalReady hits joinResponseTimeout', async () => {
+    vi.useFakeTimers();
+    const onSignalClose = vi.fn();
+    const sfuClient = buildSfuClient(onSignalClose);
+    const ws = CapturingWebSocket.instances.at(-1)!;
+    expect(ws.readyState).toBe(CapturingWebSocket.CONNECTING);
+
+    const readyPromise = (
+      sfuClient as unknown as { signalReady: () => Promise<WebSocket> }
+    ).signalReady();
+    const rejection = expect(readyPromise).rejects.toThrow(
+      /failed to open after/,
+    );
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await rejection;
+
+    expect(ws.closeArgs?.code).toBe(StreamSfuClient.JOIN_FAILED);
+    expect(ws.readyState).toBe(CapturingWebSocket.CLOSED);
+
+    // Late close/open events on the timed-out socket must not fire onSignalClose
+    ws.emit('close', { code: 1006, reason: 'late close' });
+    expect(onSignalClose).not.toHaveBeenCalled();
+  });
+
+  it('buffers an early subscriberOffer until consumePendingSubscriberOffer is called', () => {
+    const dispatcher = new Dispatcher();
+    const streamClient = new StreamClient('test-key');
+    const sfuClient = new StreamSfuClient({
+      dispatcher,
+      sessionId: 'session-id-offer',
+      streamClient,
+      cid: 'default:test',
+      credentials: {
+        server: {
+          url: 'https://test.invalid',
+          ws_endpoint: 'wss://test.invalid/ws',
+          edge_name: 'sfu-test',
+        },
+        token: 'token',
+        ice_servers: [],
+      },
+      tag: 'offer-tag',
+      enableTracing: false,
+      deferWebSocket: true,
+    });
+
+    const offer = {
+      sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n',
+      negotiationId: 42,
+      iceRestart: false,
+    };
+    dispatcher.dispatch(
+      {
+        eventPayload: {
+          oneofKind: 'subscriberOffer',
+          subscriberOffer: offer,
+        },
+      },
+      'offer-tag',
+    );
+
+    expect(sfuClient.consumePendingSubscriberOffer()).toEqual(offer);
+    // Consuming a second time returns undefined and future offers are no longer buffered
+    expect(sfuClient.consumePendingSubscriberOffer()).toBeUndefined();
+    dispatcher.dispatch(
+      {
+        eventPayload: {
+          oneofKind: 'subscriberOffer',
+          subscriberOffer: { ...offer, negotiationId: 43 },
+        },
+      },
+      'offer-tag',
+    );
+    expect(sfuClient.consumePendingSubscriberOffer()).toBeUndefined();
+
+    sfuClient.close(1000, 'cleanup');
+  });
+});
