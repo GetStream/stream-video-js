@@ -5,16 +5,12 @@
   "keywords": [
     "javascript",
     "typescript",
-    "webrtc",
     "video",
-    "video call",
-    "video calling",
-    "audio call",
-    "audio room",
-    "livestream",
+    "video-calling",
+    "audio-calling",
+    "audio-rooms",
     "livestreaming",
-    "voip",
-    "stream video"
+    "webrtc"
   ],
   "homepage": "https://getstream.io/video/docs/javascript/",
   "main": "dist/index.cjs.js",

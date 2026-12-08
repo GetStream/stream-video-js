@@ -8,8 +8,8 @@
 
 ## **Quick Links**
 
-- [Register](https://getstream.io/chat/trial/) to get an API key for Stream Video
-- [React Native Video Tutorial](https://getstream.io/video/sdk/reactnative/tutorial/video-calling/)
+- [Register](https://dashboard.getstream.io/signup/?product=video) to get an API key for Stream Video
+- [React Native Video Tutorial](https://getstream.io/video/sdk/react-native/tutorial/video-calling/)
 - [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-react-native/) for Claude Code, Cursor, and Codex
 - [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://github.com/GetStream/stream-video-js/tree/main/sample-apps/react-native/dogfood)
@@ -36,9 +36,9 @@ Stream Video is a set of SDKs and a backend API for adding in-app video calling,
 
 The best place to get started is with the tutorials:
 
-- [Video & Audio Calling Tutorial](https://getstream.io/video/sdk/reactnative/tutorial/video-calling/)
-- [Audio Rooms Tutorial](https://getstream.io/video/sdk/reactnative/tutorial/audio-room/)
-- [Livestreaming Tutorial](https://getstream.io/video/sdk/reactnative/tutorial/livestreaming/)
+- [Video & Audio Calling Tutorial](https://getstream.io/video/sdk/react-native/tutorial/video-calling/)
+- [Audio Rooms Tutorial](https://getstream.io/video/sdk/react-native/tutorial/audio-room/)
+- [Livestreaming Tutorial](https://getstream.io/video/sdk/react-native/tutorial/livestreaming/)
 
 Stream provides UI components and state handling that make it easy to build video calling for your app. All calls run on Stream's network of edge servers around the world, ensuring optimal latency and reliability.
 
@@ -88,14 +88,14 @@ The monorepo consists of multiple folders, the most important of which are `pack
   - [React Bindings](../react-bindings) (`react-bindings`).
   - [React SDK](../react-sdk#official-react-sdk-for-stream-video) (`react-sdk`).
 - The `sample-apps` folder contains the sample apps that are built using the packages from the `packages` folder.
-  React Native's most relevant sample app is the `dogfooding` app which is a complete app that implements most of the features of the SDK.
+  React Native's most relevant sample app is the `dogfood` app which is a complete app that implements most of the features of the SDK.
 
-- The [`docs-content`](https://github.com/GetStream/docs-content/tree/main/chat-sdk/react-native) repo contains the documentation and guides.
+- The documentation and guides are on the [docs site](https://getstream.io/video/docs/react-native/).
 
 ## **Requirements** 🛠
 
 Before running this project please ensure you have set up your [development environment for React Native](https://reactnative.dev/docs/environment-setup).
-The Stream Video React Native SDK supports apps created with the React Native CLI and Expo apps. Expo apps use the SDK's config plugin with a development build, since Expo Go can't load the SDK's native modules; see the [Expo installation guide](https://getstream.io/video/docs/react-native/setup/installation/expo/).
+The Stream Video React Native SDK supports apps created with the React Native CLI and Expo. Expo apps use the SDK's config plugin with a development build, since Expo Go can't load the SDK's native modules; see the [Expo installation guide](https://getstream.io/video/docs/react-native/setup/installation/expo/).
 
 ### Optional native add-ons
 
@@ -175,7 +175,7 @@ Stream's video roadmap and changelog are available [here](https://github.com/Get
 - [x] Video filters
 - [x] CPU usage improvement
 - [x] Improved stat collection and device performance metrics
-- [ ] Audio filters and Noise Cancellation
+- [x] Audio filters and Noise Cancellation
 - [ ] Analytics Integration
 - [ ] Long press to focus
 - [x] Dynascale 2.0 (codec switching)

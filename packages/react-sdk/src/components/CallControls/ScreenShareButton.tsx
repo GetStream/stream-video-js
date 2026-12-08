@@ -5,11 +5,11 @@ import {
   useHasOngoingScreenShare,
   useScreenShareState,
   useCallSettings,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import { CompositeButton } from '../Button/';
 import { PermissionNotification } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import {

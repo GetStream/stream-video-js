@@ -4,17 +4,13 @@
   "description": "React components and hooks for building video calls, audio rooms and livestreams with Stream Video",
   "keywords": [
     "react",
-    "react hooks",
-    "webrtc",
+    "react-hooks",
     "video",
-    "video call",
-    "video calling",
-    "audio call",
-    "audio room",
-    "livestream",
+    "video-calling",
+    "audio-calling",
+    "audio-rooms",
     "livestreaming",
-    "voip",
-    "stream video"
+    "webrtc"
   ],
   "homepage": "https://getstream.io/video/docs/react/",
   "main": "./dist/index.cjs.js",
