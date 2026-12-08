@@ -110,10 +110,14 @@ export class Subscriber extends BasePeerConnection {
       if (s === 'closed') return;
       onBeforeFallback?.();
       if (!this.applyTurnConfig(fullConfig)) return;
-      void this.restartIce().catch((err) => {
+      void this.restartIce({ force: true }).catch((err) => {
         this.logger.warn('Failed to restart ICE for TURN fallback', err);
       });
     };
+    if (state === 'failed') {
+      triggerFallback();
+      return;
+    }
     const onIceChange = () => {
       const s = this.pc.iceConnectionState;
       if (s === 'connected' || s === 'completed') {
@@ -244,13 +248,31 @@ export class Subscriber extends BasePeerConnection {
   /**
    * Restarts the ICE connection and renegotiates with the SFU.
    */
-  restartIce = async () => {
+  restartIce = async (opts?: { force?: boolean }) => {
     this.logger.debug('Restarting ICE connection');
     if (this.pc.signalingState === 'have-remote-offer') {
-      this.logger.debug('ICE negotiation is already in progress');
-      return;
+      if (!opts?.force) {
+        this.logger.debug('ICE negotiation is already in progress');
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          this.pc.removeEventListener('signalingstatechange', onChange);
+          clearTimeout(timer);
+          resolve();
+        };
+        const onChange = () => {
+          if (this.pc.signalingState !== 'have-remote-offer') done();
+        };
+        const timer = setTimeout(done, 2000);
+        this.pc.addEventListener('signalingstatechange', onChange);
+        if (this.pc.signalingState !== 'have-remote-offer') done();
+      });
+      if (this.isDisposed || this.pc.iceConnectionState === 'closed') return;
+      const s = this.pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') return;
     }
-    if (this.pc.connectionState === 'new') {
+    if (!opts?.force && this.pc.connectionState === 'new') {
       this.logger.debug(`ICE connection not yet established, skipping restart`);
       return;
     }

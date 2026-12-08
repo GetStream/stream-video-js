@@ -66,20 +66,21 @@ export const getGenericSdp = async (
 
   const task = (async () => {
     const tempPc = new RTCPeerConnection();
-    tempPc.addTransceiver('video', { direction });
-    tempPc.addTransceiver('audio', { direction });
+    try {
+      tempPc.addTransceiver('video', { direction });
+      tempPc.addTransceiver('audio', { direction });
 
-    const offer = await tempPc.createOffer();
-    const { sdp: baseSdp = '' } = offer;
-    const sdp = codecToKeep
-      ? removeCodecsExcept(baseSdp, codecToKeep, fmtpProfileToKeep)
-      : baseSdp;
-
-    tempPc.getTransceivers().forEach((t) => {
-      t.stop?.();
-    });
-    tempPc.close();
-    return sdp;
+      const offer = await tempPc.createOffer();
+      const { sdp: baseSdp = '' } = offer;
+      return codecToKeep
+        ? removeCodecsExcept(baseSdp, codecToKeep, fmtpProfileToKeep)
+        : baseSdp;
+    } finally {
+      tempPc.getTransceivers().forEach((t) => {
+        t.stop?.();
+      });
+      tempPc.close();
+    }
   })();
 
   genericSdpCache.set(cacheKey, task);

@@ -211,6 +211,8 @@ class CorsSimpleTwirpTransport extends TwirpFetchTransport {
           if (res.status === 415) {
             this.fallbackToStandard = true;
             const std = super.unary(method, input, options);
+            void std.status.catch(() => undefined);
+            void std.trailers.catch(() => undefined);
             defHeader.resolve(await std.headers);
             return await std.response;
           }
@@ -235,8 +237,10 @@ class CorsSimpleTwirpTransport extends TwirpFetchTransport {
           return method.O.fromJson(value, opt.jsonOptions);
         },
         (reason) => {
-          if (reason instanceof Error && reason.name === 'AbortError') {
-            throw new RpcError(reason.message, 'canceled');
+          if ((reason as { name?: string })?.name === 'AbortError') {
+            const msg =
+              reason instanceof Error ? reason.message : String(reason);
+            throw new RpcError(msg, 'canceled');
           }
           throw new RpcError(
             reason instanceof Error ? reason.message : String(reason),
