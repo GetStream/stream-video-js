@@ -684,6 +684,10 @@ describe('ClientEventReporter', () => {
 
     reporter.startCorrelation(cid, 'first-attempt');
     await flush();
+    // an unknown status is skipped, not reported as NOT_INITIATED
+    nativePermissionState.camera = undefined;
+    reporter.startCorrelation(cid, 'first-attempt');
+    await flush();
 
     vi.mocked(isReactNative).mockReturnValue(false);
     const perm = postedEvents().filter(

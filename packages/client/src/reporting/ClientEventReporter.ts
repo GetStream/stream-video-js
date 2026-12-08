@@ -254,10 +254,11 @@ export class ClientEventReporter {
     }
 
     // the behavioral state is always 'granted' on React Native,
-    // report the real OS permission status instead (when available)
+    // report the real OS permission status instead, skip when either is
+    // unknown so it isn't reported as NOT_INITIATED
     Promise.all([microphone.refreshNativeState(), camera.refreshNativeState()])
       .then(([microphoneState, cameraState]) => {
-        if (!microphoneState && !cameraState) return;
+        if (!microphoneState || !cameraState) return;
         send(microphoneState, cameraState);
       })
       .catch((err) => {
