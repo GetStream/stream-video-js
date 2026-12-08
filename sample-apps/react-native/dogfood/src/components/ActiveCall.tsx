@@ -24,6 +24,7 @@ import { useFoldDivision } from '../hooks/useFoldDivision';
 import { useLayout } from '../contexts/LayoutContext';
 import Toast from 'react-native-toast-message';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEndCameraTrackFromE2ELink } from '../utils/endCameraTrackForE2E';
 
 // Windows shorter than this use the landscape layout (controls on the side).
 // Taller windows, such as tablets or a large foldable display, keep the
@@ -65,6 +66,7 @@ export const ActiveCall = ({
   }, [call]);
 
   useModeration({ duration: 10000 });
+  useEndCameraTrackFromE2ELink();
 
   useEffect(() => {
     return call?.on('call.ended', (event) => {
