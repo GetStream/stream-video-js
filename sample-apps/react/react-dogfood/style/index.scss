@@ -34,7 +34,6 @@
 @use 'ToggleMoreOptionsListButton';
 @use 'ToggleParticipantsPreview';
 @use 'ToggleDocumentationButton';
-@use 'VisionAgent';
 @use 'Feedback';
 @use 'InvitePanel';
 @use 'TourPanel';
@@ -50,3 +49,4 @@
 @use 'barebones';
 @use 'livestream';
 @use 'delete-account';
+@use 'hls';

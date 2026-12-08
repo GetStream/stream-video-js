@@ -1,13 +1,18 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   DropDownSelect,
   DropDownSelectOption,
   hasAudio,
   Icon,
   useCall,
-  useCallStateHooks,
+  useLocalParticipant,
+  useIsCallHLSBroadcastingInProgress,
+  useIsCallRawRecordingInProgress,
+  useIsCallIndividualRecordingInProgress,
+  useIsCallRecordingInProgress,
+  useIsCallLive,
 } from '@stream-io/video-react-sdk';
-import { decodeBase64 } from 'stream-chat';
+import { decodeBase64 } from '../lib/base64';
 import { useRouter } from 'next/router';
 import { getConnectionString } from '../lib/connectionString';
 
@@ -87,7 +92,6 @@ const getPublisherPc = (
 
 export const DevMenu = () => {
   const call = useCall();
-  const { useLocalParticipant } = useCallStateHooks();
   const localParticipant = useLocalParticipant();
   const router = useRouter();
   const withParams = (url: string) => {
@@ -110,6 +114,9 @@ export const DevMenu = () => {
       </li>
       <li>
         <RestartSubscriber />
+      </li>
+      <li>
+        <ToggleResumeAfterInterruption />
       </li>
 
       <li className="rd__dev-menu__item--divider" />
@@ -280,7 +287,6 @@ export const DevMenu = () => {
 
 const StartStopBroadcasting = () => {
   const call = useCall();
-  const { useIsCallHLSBroadcastingInProgress } = useCallStateHooks();
   const isBroadcasting = useIsCallHLSBroadcastingInProgress();
   return (
     <button
@@ -314,7 +320,6 @@ const StartStopBroadcasting = () => {
 
 const StartStopRawRecording = () => {
   const call = useCall();
-  const { useIsCallRawRecordingInProgress } = useCallStateHooks();
   const isRawRecording = useIsCallRawRecordingInProgress();
   return (
     <button
@@ -353,7 +358,6 @@ const StartStopRawRecording = () => {
 
 const StartStopIndividualRecording = () => {
   const call = useCall();
-  const { useIsCallIndividualRecordingInProgress } = useCallStateHooks();
   const isIndividualRecording = useIsCallIndividualRecordingInProgress();
   return (
     <button
@@ -394,7 +398,6 @@ const StartStopIndividualRecording = () => {
 
 const StartStopCompositeRecording = () => {
   const call = useCall();
-  const { useIsCallRecordingInProgress } = useCallStateHooks();
   const isRecording = useIsCallRecordingInProgress();
   return (
     <button
@@ -435,7 +438,6 @@ const StartStopCompositeRecording = () => {
 
 const GoOrStopLive = () => {
   const call = useCall();
-  const { useIsCallLive } = useCallStateHooks();
   const isLive = useIsCallLive();
   return (
     <button
@@ -571,8 +573,8 @@ const CodecSelector = ({ kind }: { kind: 'video' | 'audio' }) => {
   return (
     <DropDownSelect
       icon="mediation"
-      defaultSelectedIndex={currentIndex}
-      defaultSelectedLabel={`${
+      selectedIndex={currentIndex}
+      selectedLabel={`${
         kind === 'video' ? 'Video' : 'Audio'
       }: ${describeCodec(options[currentIndex])}`}
       handleSelect={handleSelect}
@@ -754,6 +756,29 @@ const RestartPublisher = () => {
     >
       <Icon className="rd__button__icon" icon="recording-off" />
       ICERestart Publisher
+    </button>
+  );
+};
+
+const ToggleResumeAfterInterruption = () => {
+  const call = useCall();
+  const [enabled, setEnabled] = useState(
+    () => call?.microphone.resumeAfterInterruption ?? false,
+  );
+  return (
+    <button
+      className="rd__button rd__button--align-left"
+      hidden={!call}
+      onClick={() => {
+        if (!call) return;
+        const next = !enabled;
+        call.microphone.resumeAfterInterruption = next;
+        call.camera.resumeAfterInterruption = next;
+        setEnabled(next);
+      }}
+    >
+      <Icon className="rd__button__icon" icon="mic" />
+      Resume mic/camera after interruption: {enabled ? 'on' : 'off'}
     </button>
   );
 };

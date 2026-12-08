@@ -2,7 +2,10 @@ import {
   Avatar,
   CallingState,
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
+  useIsCallLive,
+  useCallCustomData,
+  useCallCreatedBy,
 } from '@stream-io/video-react-sdk';
 import { CloseInactiveRoomButton } from './RoomAccessControls';
 
@@ -24,7 +27,6 @@ const CallingStateStatus: Record<string, string> = {
 
 export const RoomLobby = () => {
   const call = useCall();
-  const { useCallCallingState, useIsCallLive } = useCallStateHooks();
   const callingState = useCallCallingState();
   const isLive = useIsCallLive();
 
@@ -57,19 +59,17 @@ export const RoomLobby = () => {
 };
 
 const RoomIntro = () => {
-  const { useCallCustomData, useCallCreatedBy } = useCallStateHooks();
   const customData = useCallCustomData();
   const creator = useCallCreatedBy();
   const host = customData.hosts ? customData.hosts[0] : creator;
   const hostName = host?.name ?? host?.id ?? 'Host';
+  const hostImage = customData.hosts
+    ? customData.hosts[0]?.imageUrl
+    : creator?.image;
   return (
     <div className="room-intro">
       <div className="room-host">
-        <Avatar
-          className="host-avatar"
-          name={hostName}
-          imageSrc={host?.imageUrl}
-        />
+        <Avatar className="host-avatar" name={hostName} imageSrc={hostImage} />
         <h3>{customData.title ?? hostName}</h3>
       </div>
       <p className="room-description">{customData.description}</p>

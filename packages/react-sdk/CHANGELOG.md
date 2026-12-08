@@ -2,6 +2,32 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [2.0.0-beta.5](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-2.0.0-beta.4...@stream-io/video-react-sdk-2.0.0-beta.5) (2026-12-07)
+
+### Features
+
+- **client:** apply staff-managed call settings for screen share, mic and noise cancellation ([#2589](https://github.com/GetStream/stream-video-js/issues/2589)) ([9f292db](https://github.com/GetStream/stream-video-js/commit/9f292db1060f3954259055f19622749674cd5643))
+- **react-sdk:** export call state hooks directly for React Compiler compatibility ([#2640](https://github.com/GetStream/stream-video-js/issues/2640)) ([d6e266a](https://github.com/GetStream/stream-video-js/commit/d6e266a91d50938482e496d63ee77a1f0bbbca82))
+- **react-sdk:** HLS playback for livestream viewers ([#2656](https://github.com/GetStream/stream-video-js/issues/2656)) ([6fb72cc](https://github.com/GetStream/stream-video-js/commit/6fb72ccd78f7c7e2abc2e6129e3eeb07ce0ce4c0)), closes [#2657](https://github.com/GetStream/stream-video-js/issues/2657)
+- **react-sdk:** move the stylesheets into the React SDK ([#2645](https://github.com/GetStream/stream-video-js/issues/2645)) ([de319f4](https://github.com/GetStream/stream-video-js/commit/de319f4add2d33baeb0de0d4cf65f735d0fdfc84))
+
+### Bug Fixes
+
+- **react-sdk:** make DropDownSelect controlled and rename its selection props ([#2613](https://github.com/GetStream/stream-video-js/issues/2613)) ([35c5fe8](https://github.com/GetStream/stream-video-js/commit/35c5fe8be15a89ac2d22b7ddf59ff808ea9562a9))
+
+## [2.0.0-beta.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-2.0.0-beta.3...@stream-io/video-react-sdk-2.0.0-beta.4) (2026-11-05)
+
+### Features
+
+- **audio-filters-web:** experimental FastEnhancer noise cancellation provider ([#2588](https://github.com/GetStream/stream-video-js/issues/2588)) ([b292353](https://github.com/GetStream/stream-video-js/commit/b292353eba497340fc62c713803ca0cfb92f9343))
+- surface noise cancellation overload status ([#2528](https://github.com/GetStream/stream-video-js/issues/2528)) ([a90bc74](https://github.com/GetStream/stream-video-js/commit/a90bc742d6763fa810a314beb23045156312d86a))
+- **video-filters-web:** run the background filters in a worker on Safari ([#2539](https://github.com/GetStream/stream-video-js/issues/2539)) ([e106cce](https://github.com/GetStream/stream-video-js/commit/e106cce79363c9471b99ce49f304529395f41500))
+
+### Bug Fixes
+
+- **client:** let users retry mic/camera access after a denial ([#2570](https://github.com/GetStream/stream-video-js/issues/2570)) ([7281ea7](https://github.com/GetStream/stream-video-js/commit/7281ea7d99f7e86f77c5caa3c39cb6ff82d1dbd3))
+- **deps:** bump [@stream-io](https://github.com/stream-io) toolkit packages to the .mjs/.cjs builds ([#2567](https://github.com/GetStream/stream-video-js/issues/2567)) ([42e45e8](https://github.com/GetStream/stream-video-js/commit/42e45e86efe25987efc3e0151028a94aa61bafd3)), closes [#2559](https://github.com/GetStream/stream-video-js/issues/2559) [GetStream/js-toolkit#58](https://github.com/GetStream/js-toolkit/issues/58)
+
 ## [2.0.0-beta.3](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-2.0.0-beta.2...@stream-io/video-react-sdk-2.0.0-beta.3) (2026-10-20)
 
 ### Bug Fixes

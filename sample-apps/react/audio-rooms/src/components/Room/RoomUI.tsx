@@ -5,7 +5,13 @@ import {
   SfuModels,
   StreamVideoParticipant,
   useCall,
-  useCallStateHooks,
+  useCallCustomData,
+  useCallCallingState,
+  useLocalParticipant,
+  useParticipants,
+  useCallEndedAt,
+  useIsCallLive,
+  useHasPermissions,
 } from '@stream-io/video-react-sdk';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChatIcon, CloseIcon, ListIcon, PersonIcon } from '../icons';
@@ -17,7 +23,6 @@ import { LiveRoomControls } from './LiveRoomControls';
 import { EndedRoomOverlay, RoomLobby } from './Overlay';
 import { RoomListing } from '../RoomList';
 import { RoomAccessControls } from './RoomAccessControls';
-import type { CustomCallData } from '../../types';
 import { RoomListingTabs } from '../RoomList/RoomListingTabs';
 import { RoomLiveState } from '../../utils/roomLiveState';
 
@@ -27,15 +32,6 @@ type RoomUIProps = {
 
 export const RoomUI = ({ loadRoom }: RoomUIProps) => {
   const call = useCall();
-  const {
-    useCallCustomData,
-    useCallCallingState,
-    useLocalParticipant,
-    useParticipants,
-    useCallEndedAt,
-    useIsCallLive,
-    useHasPermissions,
-  } = useCallStateHooks();
   const customData = useCallCustomData();
   const endedAt = useCallEndedAt();
   const isLive = useIsCallLive();
@@ -49,11 +45,7 @@ export const RoomUI = ({ loadRoom }: RoomUIProps) => {
     setIsOpenRequestList,
     speakingRequests,
   } = useSpeakingRequests();
-  const {
-    title,
-    hosts = [],
-    speakerIds = [],
-  } = (customData || {}) as CustomCallData;
+  const { title, hosts = [], speakerIds = [] } = customData;
 
   const [showRoomList, setShowRoomList] = useState(false);
 

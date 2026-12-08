@@ -97,16 +97,6 @@
 
 #pragma mark - Audio
 
-- (NSNumber *)wireAudioEngineSubscription {
-  [_moduleImpl wireAudioEngineSubscription];
-  return @YES;
-}
-
-- (NSNumber *)unwireAudioEngineSubscription {
-  [_moduleImpl unwireAudioEngineSubscription];
-  return @YES;
-}
-
 - (NSNumber *)setDefaultAudioDeviceEndpointType:(NSString *)endpointType {
   [_moduleImpl setDefaultAudioDeviceEndpointType:endpointType];
   return @YES;
@@ -150,6 +140,11 @@
 
 - (NSNumber *)registerVoipToken {
   [[VoipNotificationsManager shared] registerVoipToken];
+  return @YES;
+}
+
+- (NSNumber *)setVoipTokenRegistered:(BOOL)registered {
+  [Settings setVoipTokenRegistered:registered];
   return @YES;
 }
 
@@ -254,14 +249,19 @@
 
 #pragma mark - Background Tasks and Service
 
-- (NSNumber *)startBackgroundTask:(NSString *)taskName
-                          timeout:(double)timeout {
+- (NSNumber *)startBackgroundTask {
   // Not implemented on iOS
   return @YES;
 }
 
 - (void)stopService {
   // Not implemented on iOS
+}
+
+- (void)terminateClient:(RCTPromiseResolveBlock)resolve
+                 reject:(RCTPromiseRejectBlock)reject {
+  // Android owns CallingxClient. Preserve the iOS backend and its app-level setup.
+  resolve(nil);
 }
 
 #pragma mark - Logging

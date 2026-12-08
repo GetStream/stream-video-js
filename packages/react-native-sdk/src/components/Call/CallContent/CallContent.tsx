@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, StyleProp, StyleSheet, ViewStyle, View } from 'react-native';
 import NativeStreamVideoReactNative from '../../../native/NativeStreamVideoReactNative';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useHasOngoingScreenShare,
+  useLocalParticipant,
+} from '@stream-io/video-react-bindings';
 import { debounceTime } from 'rxjs';
 import {
   CallParticipantsGrid,
@@ -137,7 +141,6 @@ export const CallContent = ({
     theme: { callContent },
   } = useTheme();
   const call = useCall();
-  const { useHasOngoingScreenShare, useLocalParticipant } = useCallStateHooks();
 
   useAutoEnterPiPEffect(disablePictureInPicture);
 
@@ -278,7 +281,7 @@ export const CallContent = ({
           style={[
             StyleSheet.absoluteFill,
             styles.view,
-            callContent?.topContainer,
+            callContent?.floatingViewContainer,
           ]}
           // "box-none" disallows the container view to be not take up touches
           // and allows only the top and floating view (its child views) to take up the touches
@@ -307,10 +310,7 @@ export const CallContent = ({
       </View>
 
       {!isInPiPMode && CallControls && (
-        <CallControls
-          landscape={landscape}
-          onControlsHeightChange={onControlsHeightChange}
-        />
+        <CallControls onControlsHeightChange={onControlsHeightChange} />
       )}
     </View>
   );

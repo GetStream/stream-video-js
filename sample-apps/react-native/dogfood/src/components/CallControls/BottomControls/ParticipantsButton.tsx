@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 import {
   CallControlsButton,
   CallingState,
-  useCallStateHooks,
+  useCallMembers,
+  useCallCallingState,
+  useParticipantCount,
 } from '@stream-io/video-react-native-sdk';
 import { ControlButtonIcon } from '@stream-io/video-react-native-sdk/src/icons';
 import { BadgeCountIndicator } from './BadgeCountIndicator';
 import { Users } from '../../../assets/Users';
 import { ParticipantsInfoListModal } from '../../ParticipantsInfoListModal';
+import { ComponentTestIds } from '../../../constants/TestIds';
 
 /**
  * The props for the Participants Button in the Call Controls.
@@ -30,8 +33,6 @@ export const ParticipantsButton = ({
 }: ParticipantsButtonProps) => {
   const [isParticipantsInfoVisible, setIsParticipantsInfoVisible] =
     useState(false);
-  const { useCallMembers, useCallCallingState, useParticipantCount } =
-    useCallStateHooks();
   const members = useCallMembers();
   const callingState = useCallCallingState();
   const callParticipantCount = useParticipantCount();
@@ -51,7 +52,10 @@ export const ParticipantsButton = ({
   return (
     <>
       <CallControlsButton onPress={() => setIsParticipantsInfoVisible(true)}>
-        <BadgeCountIndicator count={count} />
+        <BadgeCountIndicator
+          count={count}
+          countTestID={ComponentTestIds.PARTICIPANTS_COUNT_BADGE}
+        />
         <ControlButtonIcon icon={Users} />
       </CallControlsButton>
       <ParticipantsInfoListModal

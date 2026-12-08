@@ -10,7 +10,25 @@
 
 - [Register](https://getstream.io/chat/trial/) to get an API key for Stream Video
 - [React Native Video Tutorial](https://getstream.io/video/sdk/reactnative/tutorial/video-calling/)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-react-native/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://github.com/GetStream/stream-video-js/tree/main/sample-apps/react-native/dogfood)
+
+## Current Version
+
+**v1** is the current major version of `@stream-io/video-react-native-sdk`, for React Native CLI and Expo apps; v2 is in beta. Read the [documentation](https://getstream.io/video/docs/react-native/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-js/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls** with push notifications, and CallKit on iOS
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **Call statistics**
+- **Speaking while muted** detection
 
 ## **What is Stream?**
 

@@ -4,7 +4,11 @@ import {
   permissions,
   RTCCameraPreviewView,
 } from '@stream-io/react-native-webrtc';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCameraState,
+  useCallSettings,
+} from '@stream-io/video-react-bindings';
+import { ComponentTestIds } from '../../../constants/TestIds';
 
 /**
  * Props for the {@link LobbyCameraPreview} component.
@@ -35,8 +39,6 @@ export const LobbyCameraPreview = ({
   style,
   objectFit = 'cover',
 }: LobbyCameraPreviewProps) => {
-  const { useCameraState, useCallSettings } = useCallStateHooks();
-
   const { optimisticIsMute, direction, selectedDevice } = useCameraState();
   const settings = useCallSettings();
 
@@ -58,6 +60,7 @@ export const LobbyCameraPreview = ({
   return (
     <RTCCameraPreviewView
       style={[StyleSheet.absoluteFill, style as any]}
+      testID={ComponentTestIds.LOBBY_CAMERA_PREVIEW}
       isActive={wantsCamera && hasCameraPermission}
       facing={facing}
       deviceId={selectedDevice}
