@@ -36,7 +36,10 @@ export function registerCallMediaEngine() {
       `Created per-call factory (bypassVoiceProcessing=${bypassVoiceProcessing})`,
     );
 
-    // The factory is built in voice mode; only a change reaches native code.
+    // What the native microphone is set to right now: true for music, false
+    // for voice. Every call starts in voice mode. We only talk to native code
+    // when the wanted mode is different, and only update this after native
+    // code says it worked, so a failed switch is tried again next time.
     let musicMode = false;
     const setMicrophoneMusicMode = async (enabled: boolean) => {
       if (enabled === musicMode) return;

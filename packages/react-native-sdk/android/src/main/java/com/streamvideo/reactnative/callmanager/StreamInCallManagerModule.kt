@@ -26,6 +26,7 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
 
     private val mAudioDeviceManager = AudioDeviceManager(reactContext)
 
+    // Switches the call's microphone between voice and music. See setMicrophoneMusicMode.
     private val microphoneMusicMode = MicrophoneMusicMode(reactContext)
 
     private val mSoundPlayer = SoundPlayer(reactContext)
