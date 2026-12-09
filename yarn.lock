@@ -7091,7 +7091,7 @@ __metadata:
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
@@ -7213,7 +7213,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7237,7 +7237,7 @@ __metadata:
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7255,15 +7255,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@stream-io/react-native-webrtc@file:./.ralph/rn-spm-support-2026-12-07/vendor/stream-io-react-native-webrtc-156.0.0.tgz::locator=%40stream-io%2Fvideo-js-root%40workspace%3A.":
-  version: 156.0.0
-  resolution: "@stream-io/react-native-webrtc@file:./.ralph/rn-spm-support-2026-12-07/vendor/stream-io-react-native-webrtc-156.0.0.tgz#./.ralph/rn-spm-support-2026-12-07/vendor/stream-io-react-native-webrtc-156.0.0.tgz::hash=6c5f6b&locator=%40stream-io%2Fvideo-js-root%40workspace%3A."
+"@stream-io/react-native-webrtc@npm:156.1.0-alpha.1":
+  version: 156.1.0-alpha.1
+  resolution: "@stream-io/react-native-webrtc@npm:156.1.0-alpha.1"
   dependencies:
     base64-js: "npm:^1.5.1"
     debug: "npm:^4.4.3"
   peerDependencies:
     react-native: ">=0.73.0"
-  checksum: 10/533bbcf9958abfbee58bff7ad3922ae7fdb6b2066f2a67748c0afe9d504a03161d581003655f758f9cd08ade2eb3ff87f3b978b1784a1060dce95afcdc2bd265
+  checksum: 10/7dd220790bbf238eb4ab1cbe0e73a16c91ed8df12301b50863e2d02e229217a4fb80bf51bf40c78356bbdcbf1bff84a08ed1c8fc4e5ad83e9818d6046b5a6306
   languageName: node
   linkType: hard
 
@@ -7372,7 +7372,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7542,7 +7542,7 @@ __metadata:
     "@react-navigation/native-stack": "npm:^7.21.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@testing-library/react-native": "npm:13.3.3"
@@ -7600,7 +7600,7 @@ __metadata:
     "@react-native-community/netinfo": "npm:12.0.1"
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
     expo: "npm:~58.0.14"
@@ -7643,7 +7643,7 @@ __metadata:
     "@stream-io/i18n": "npm:^1.1.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@stream-io/video-client": "workspace:*"
     "@stream-io/video-filters-react-native": "workspace:^"

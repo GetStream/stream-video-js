@@ -94,9 +94,6 @@
     "typescript-eslint": "^8.65.0",
     "vite": "^8.3.4"
   },
-  "resolutions": {
-    "@stream-io/react-native-webrtc": "file:./.ralph/rn-spm-support-2026-12-07/vendor/stream-io-react-native-webrtc-156.0.0.tgz"
-  },
   "lint-staged": {
     "*.{js,ts,tsx}": "yarn eslint --cache --fix",
     "*.{js,ts,jsx,tsx,md,mdx,scss,css,html,mjs,mts,json}": "yarn prettier --write"

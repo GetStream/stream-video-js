@@ -2549,7 +2549,7 @@ PODS:
     - ReactNativeDependencies
     - stream-react-native-webrtc
     - Yoga
-  - stream-react-native-webrtc (156.0.0):
+  - stream-react-native-webrtc (156.1.0-alpha.1):
     - React-Core
   - stream-video-react-native (2.0.0-beta.6):
     - hermes-engine
@@ -3100,7 +3100,7 @@ SPEC CHECKSUMS:
   stream-chat-react-native: 75225eb1bf1a4823d7a8f282b0b822edebe47e9d
   stream-io-noise-cancellation-react-native: aa283f29f6bc6511d1433cb3227e3c14d922a2dd
   stream-io-video-filters-react-native: 669ef657118be6817f346b467a20d31182fca163
-  stream-react-native-webrtc: 638a5aa8d0fc5caae2e054acf1c03684746c12ba
+  stream-react-native-webrtc: 4a0e3214f7b0b36652c6e9e0bceb515c55b13403
   stream-video-react-native: 0a8955f16800180a6a53823a1c69cfeee009c629
   StreamVideoNoiseCancellation: 41f5a712aba288f9636b64b17ebfbdff52c61490
   Teleport: bc331d3a973b032ebee62a706e42bfce613f0200
