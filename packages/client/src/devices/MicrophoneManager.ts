@@ -125,9 +125,12 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
         if (!this.noiseCancellationRegistration || !this.noiseCancellation)
           return;
 
+        // music mode keeps noise cancellation off, also across reconnects
         const autoOn =
           this.call.state.settings?.audio.noise_cancellation?.mode ===
-          'auto-on';
+            'auto-on' &&
+          this.state.audioBitrateProfile !==
+            AudioBitrateProfile.MUSIC_HIGH_QUALITY;
 
         if (autoOn && callingState === CallingState.JOINED) {
           this.noiseCancellationRegistration
@@ -321,7 +324,9 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
       // the participant as joined the call -> we immediately enable NC
       if (
         noiseCancellationSettings.mode === 'auto-on' &&
-        this.call.state.callingState === CallingState.JOINED
+        this.call.state.callingState === CallingState.JOINED &&
+        this.state.audioBitrateProfile !==
+          AudioBitrateProfile.MUSIC_HIGH_QUALITY
       ) {
         let canAutoEnable = true;
         if (noiseCancellation.canAutoEnable) {

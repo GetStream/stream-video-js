@@ -495,7 +495,7 @@ export abstract class DeviceManager<
       await this.applySettingsToStream();
     } catch (error) {
       this.state.setDevice(prevDeviceId);
-      await this.restorePreviousDevice(wasEnabled);
+      await this.restartAfterFailedSwitch(wasEnabled);
       throw error;
     }
   }
@@ -504,13 +504,16 @@ export abstract class DeviceManager<
    * A failed switch has already stopped the previous stream. Starts it
    * again, unless a newer status change is queued and decides the outcome.
    */
-  private restorePreviousDevice = async (wasEnabled: boolean) => {
+  protected restartAfterFailedSwitch = async (wasEnabled: boolean) => {
     if (!wasEnabled || this.state.status !== 'disabled') return;
     if (hasPending(this.statusChangeConcurrencyTag)) return;
     try {
       await this.enable();
     } catch (err) {
-      this.logger.warn('Failed to restore the previous device', err);
+      this.logger.warn(
+        'Failed to restart the stream after a failed switch',
+        err,
+      );
     }
   };
 

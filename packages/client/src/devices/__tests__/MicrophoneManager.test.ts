@@ -970,6 +970,36 @@ describe('MicrophoneManager', () => {
       expect(noiseCancellationEnable).not.toBeCalled();
     });
 
+    it('should not automatically enable noise suppression in music mode', async () => {
+      call.state.setCallingState(CallingState.IDLE); // reset state
+      call.state.updateFromCallResponse(
+        fromPartial({
+          egress: {},
+          settings: {
+            audio: {
+              hifi_audio_enabled: true,
+              noise_cancellation: { mode: 'auto-on' },
+            },
+          },
+        }),
+      );
+
+      const noiseCancellation = new NoiseCancellationStub();
+      await manager.enableNoiseCancellation(noiseCancellation);
+      await manager.setAudioBitrateProfile(
+        AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+      );
+      const noiseCancellationEnable = vi.spyOn(noiseCancellation, 'enable');
+
+      // a join, or a rejoin after a reconnect
+      call.state.setCallingState(CallingState.JOINED);
+      await sleep(25);
+      // noise cancellation registered while joined
+      await manager.enableNoiseCancellation(noiseCancellation);
+
+      expect(noiseCancellationEnable).not.toBeCalled();
+    });
+
     it('should automatically disable noise suppression after leaving the call', async () => {
       const noiseCancellation = new NoiseCancellationStub();
       const noiseSuppressionDisable = vi.spyOn(noiseCancellation, 'disable');
@@ -1114,6 +1144,8 @@ describe('MicrophoneManager', () => {
   describe('Hi-Fi Audio', () => {
     describe('React Native', () => {
       const music = AudioBitrateProfile.MUSIC_HIGH_QUALITY;
+      const voice = AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED;
+      const highVoice = AudioBitrateProfile.VOICE_HIGH_QUALITY;
       const setMicrophoneMusicMode = vi.fn().mockResolvedValue(undefined);
 
       beforeEach(() => {
@@ -1175,6 +1207,72 @@ describe('MicrophoneManager', () => {
         await manager.enable();
 
         expect(setMicrophoneMusicMode).toHaveBeenCalledWith(true);
+      });
+
+      it('restores the previous profile when the music capture fails', async () => {
+        await manager.enable();
+        setMicrophoneMusicMode.mockClear();
+        const publish = vi.spyOn(call, 'publish');
+        vi.mocked(getAudioStream).mockRejectedValueOnce(new Error('mic busy'));
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'mic busy',
+        );
+
+        expect(manager.state.audioBitrateProfile).toBe(voice);
+        expect(setMicrophoneMusicMode.mock.calls).toEqual([[true], [false]]);
+        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
+          'echoCancellation',
+        );
+        expect(manager.state.status).toBe('enabled');
+        expect(publish).toHaveBeenLastCalledWith(
+          manager.state.mediaStream,
+          TrackType.AUDIO,
+          { audioBitrateProfile: voice },
+        );
+      });
+
+      it('does not roll back over a newer switch when an older one fails', async () => {
+        await manager.enable();
+        let failSwitch: ((err: Error) => void) | undefined;
+        setMicrophoneMusicMode.mockImplementationOnce(
+          () => new Promise<void>((_, reject) => (failSwitch = reject)),
+        );
+
+        const first = manager.setAudioBitrateProfile(music);
+        await vi.waitFor(() => expect(failSwitch).toBeDefined());
+        const second = manager.setAudioBitrateProfile(highVoice);
+        failSwitch!(new Error('refused'));
+
+        await expect(first).rejects.toThrow('refused');
+        await second;
+        expect(manager.state.audioBitrateProfile).toBe(highVoice);
+      });
+
+      it('ends muted when muted while the native switch is pending', async () => {
+        await manager.enable();
+        let finishSwitch: (() => void) | undefined;
+        setMicrophoneMusicMode.mockImplementationOnce(
+          () => new Promise<void>((resolve) => (finishSwitch = resolve)),
+        );
+        const publish = vi.spyOn(call, 'publish');
+        const stopPublish = vi.spyOn(call, 'stopPublish');
+        publish.mockClear();
+        stopPublish.mockClear();
+
+        const switching = manager.setAudioBitrateProfile(music);
+        await vi.waitFor(() => expect(finishSwitch).toBeDefined());
+        const muting = manager.disable();
+        finishSwitch!();
+        await Promise.all([switching, muting]);
+
+        expect(manager.state.status).toBe('disabled');
+        // the switch had passed its last abort check: it still publishes the
+        // music track, and the mute unpublishes it right after
+        expect(publish).toHaveBeenCalledOnce();
+        expect(stopPublish.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+          publish.mock.invocationCallOrder[0],
+        );
       });
     });
 
