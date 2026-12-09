@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the dogfood app with Swift Package Manager instead of CocoaPods (iOS Simulator, no signing).
+# Builds the dogfood app with Swift Package Manager instead of CocoaPods (iOS Simulator without signing,
+# or a signed build installed on a connected device with DEVICE=<udid>).
 # Works on a throwaway copy, sample-apps/react-native/dogfood-spm/ (gitignored, excluded from the Yarn
 # workspaces), so the committed CocoaPods project stays untouched. The copy is a sibling of dogfood so the
 # workspace-relative paths (`../../..`) used by Metro and the autolinked `workspace:` packages still resolve.
@@ -8,16 +9,27 @@
 # the copy; the app code guards the other imports.
 # Prerequisites: `yarn install` and `yarn build:react-native:deps` at the repo root.
 # Usage: scripts/ios-spm-build.sh <Debug|Release>
-#   ENTRY_FILE=index.spm.js  bundle the SPM smoke-test entry point (Release) instead of index.js
+#   ENTRY_FILE=index.spm.js  bundle the smoke-test + QA entry point (Release) instead of index.js
+#   QA_AUTOJOIN=1            bake spm-qa/qaConfig.ts QA_AUTOJOIN=true into the copy: the QA screen connects a
+#                            random user and joins call `spm-qa` on launch (logs `STREAM_QA join ok ...`)
+#   DEVICE=<udid>            build for that connected device (`xcrun devicectl list devices`), signed with
+#                            automatic signing and the project's DEVELOPMENT_TEAM (override with
+#                            DEVELOPMENT_TEAM=<team>), then install it (no launch). See SPM-QA.md.
 #   SMOKE=1                  after the build, install + launch the app on an iOS Simulator and wait up to
 #                            SMOKE_TIMEOUT seconds (default 90) for STREAM_SPM_SMOKE_OK; exits non-zero on
-#                            STREAM_SPM_SMOKE_FAIL or timeout. Use with ENTRY_FILE=index.spm.js and Release.
+#                            STREAM_SPM_SMOKE_FAIL or timeout. Use with ENTRY_FILE=index.spm.js and Release; with
+#                            QA_AUTOJOIN=1 it also waits for `STREAM_QA join ok`.
 #   SMOKE_DEVICE=<udid>      simulator to use (default: a booted iPhone, else the first available iPhone)
 set -euo pipefail
 
 configuration="${1:-}"
 if [[ "$configuration" != "Debug" && "$configuration" != "Release" ]]; then
   echo "usage: $0 <Debug|Release>" >&2
+  exit 1
+fi
+device_udid="${DEVICE:-}"
+if [[ -n "$device_udid" && "${SMOKE:-}" == "1" ]]; then
+  echo "error: SMOKE=1 runs on a simulator; it cannot be combined with DEVICE" >&2
   exit 1
 fi
 
@@ -49,6 +61,15 @@ rsync -a \
   "$src/" "$dst/"
 # APFS clone: fast and takes no extra space.
 cp -cR "$src/node_modules" "$dst/node_modules"
+
+if [[ "${QA_AUTOJOIN:-}" == "1" ]]; then
+  qa_config="$dst/spm-qa/qaConfig.ts"
+  sed -i '' 's/^export const QA_AUTOJOIN = false;$/export const QA_AUTOJOIN = true;/' "$qa_config"
+  if ! grep -qx 'export const QA_AUTOJOIN = true;' "$qa_config"; then
+    echo "error: could not enable QA_AUTOJOIN in $qa_config" >&2
+    exit 1
+  fi
+fi
 
 cd "$dst/ios"
 # Generate a Package.swift for the SPM_SCAFFOLDED deps of react-native.config.js (required by the SDK, ship
@@ -121,6 +142,32 @@ if [[ ! -f "$scheme.xcodeproj/.spm-injected.json" ]]; then
 fi
 
 # ENTRY_FILE is read by the "Bundle React Native code and images" build phase (Release).
+if [[ -n "$device_udid" ]]; then
+  # The committed Release config signs manually with an App Store profile: switch both targets (app +
+  # Broadcast Extension) to automatic development signing for a device install.
+  team="${DEVELOPMENT_TEAM:-$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM = \([A-Z0-9]\{10\}\);$/\1/p' "$scheme.xcodeproj/project.pbxproj" | head -1)}"
+  if [[ -z "$team" ]]; then
+    echo "error: no DEVELOPMENT_TEAM in $scheme.xcodeproj; pass DEVELOPMENT_TEAM=<team>" >&2
+    exit 1
+  fi
+  xcodebuild \
+    -project "$scheme.xcodeproj" \
+    -scheme "$scheme" \
+    -configuration "$configuration" \
+    -destination "id=$device_udid" \
+    -derivedDataPath build/spm \
+    -allowProvisioningUpdates \
+    CODE_SIGN_STYLE=Automatic \
+    CODE_SIGN_IDENTITY="Apple Development" \
+    PROVISIONING_PROFILE_SPECIFIER= \
+    DEVELOPMENT_TEAM="$team" \
+    build
+  app="build/spm/Build/Products/$configuration-iphoneos/$scheme.app"
+  echo "Installing $app on device $device_udid"
+  xcrun devicectl device install app --device "$device_udid" "$app"
+  exit 0
+fi
+
 xcodebuild \
   -project "$scheme.xcodeproj" \
   -scheme "$scheme" \
@@ -170,26 +217,33 @@ xcrun simctl install "$device" "$app"
 
 # Stream the app's logs (JS console.log arrives as `[javascript]` lines) before launching.
 xcrun simctl spawn "$device" log stream --level debug \
-  --predicate "process == \"$scheme\" AND eventMessage CONTAINS \"STREAM_SPM_SMOKE\"" >"$log_file" 2>&1 &
+  --predicate "process == \"$scheme\" AND (eventMessage CONTAINS \"STREAM_SPM_SMOKE\" OR eventMessage CONTAINS \"STREAM_QA\")" \
+  >"$log_file" 2>&1 &
 log_pid=$!
 sleep 2
 xcrun simctl launch "$device" "$bundle_id" >/dev/null
 
 # `STREAM_SPM_SMOKE_OK` must be matched as a whole word: per-module lines are `STREAM_SPM_SMOKE <name> -> ...`.
+# With QA_AUTOJOIN=1 the QA screen's auto-join must also log `STREAM_QA join ok`.
+smoke_ok=0
+join_ok=0
+[[ "${QA_AUTOJOIN:-}" == "1" ]] || join_ok=1
 deadline=$((SECONDS + timeout))
 while (( SECONDS < deadline )); do
-  if grep -qE 'STREAM_SPM_SMOKE_FAIL' "$log_file"; then
-    grep -E 'STREAM_SPM_SMOKE' "$log_file" >&2
+  if grep -qE 'STREAM_SPM_SMOKE_FAIL|STREAM_QA (connect|join) fail' "$log_file"; then
+    grep -E 'STREAM_SPM_SMOKE|STREAM_QA' "$log_file" >&2
     echo "error: smoke test failed" >&2
     exit 1
   fi
-  if grep -qE 'STREAM_SPM_SMOKE_OK' "$log_file"; then
-    grep -E 'STREAM_SPM_SMOKE' "$log_file"
+  grep -qE 'STREAM_SPM_SMOKE_OK' "$log_file" && smoke_ok=1
+  grep -qE 'STREAM_QA join ok' "$log_file" && join_ok=1
+  if (( smoke_ok && join_ok )); then
+    grep -E 'STREAM_SPM_SMOKE|STREAM_QA' "$log_file"
     echo "STREAM_SPM_SMOKE_OK"
     exit 0
   fi
   sleep 1
 done
-grep -E 'STREAM_SPM_SMOKE' "$log_file" >&2 || true
-echo "error: smoke test timed out after ${timeout}s (no STREAM_SPM_SMOKE_OK/FAIL)" >&2
+grep -E 'STREAM_SPM_SMOKE|STREAM_QA' "$log_file" >&2 || true
+echo "error: smoke test timed out after ${timeout}s (smoke_ok=$smoke_ok join_ok=$join_ok)" >&2
 exit 1
