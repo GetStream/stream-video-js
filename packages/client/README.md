@@ -10,9 +10,9 @@ Low-level Video SDK client for browser and Node.js integrations.
 
 ## What is Stream?
 
-Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
+Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app.
 
-With Stream's video components, you can use their SDK to build in-app video calling, audio rooms, audio calls, or live streaming. The best place to get started is with their tutorials:
+The best place to get started is with the tutorials:
 
 - [Video and Audio Calling Tutorial](https://getstream.io/video/sdk/javascript/tutorial/video-calling/)
 - [Audio Rooms Tutorial](https://getstream.io/video/sdk/javascript/tutorial/audio-room/)
