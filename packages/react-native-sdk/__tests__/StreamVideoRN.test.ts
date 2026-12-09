@@ -92,3 +92,68 @@ describe('StreamVideoRN.setDisableCommunicationModeWorkaround', () => {
     ).not.toThrow();
   });
 });
+
+describe('StreamVideoRN call type overrides', () => {
+  afterEach(() => jest.resetModules());
+
+  const load = () => {
+    let StreamVideoRN!: typeof import('../src/utils/StreamVideoRN').StreamVideoRN;
+    let overrides!: typeof import('../src/utils/internal/callTypeOverrides');
+    jest.isolateModules(() => {
+      jest.doMock('react-native', () => ({
+        Platform: { OS: 'android', select: (o: any) => o.android },
+      }));
+      jest.doMock('../src/utils/push/setupIosVoipPushEvents', () => ({
+        setupIosVoipPushEvents: jest.fn(),
+      }));
+      jest.doMock('../src/utils/push/setupAndroidPushEvents', () => ({
+        setupAndroidPushEvents: jest.fn(),
+      }));
+      jest.doMock('../src/utils/push/setupCallingExpEvents', () => ({
+        setupCallingExpEvents: jest.fn(),
+      }));
+      jest.doMock('../src/utils/push/libs/callingx', () => ({
+        extractCallingExpOptions: jest.fn(),
+        getCallingxLib: () => ({ setup: jest.fn() }),
+        getCallingxLibIfAvailable: jest.fn(),
+      }));
+      StreamVideoRN = require('../src/utils/StreamVideoRN').StreamVideoRN;
+      overrides = require('../src/utils/internal/callTypeOverrides');
+    });
+    return { StreamVideoRN, overrides };
+  };
+
+  it('reads the overrides passed to setPushConfig', () => {
+    const { StreamVideoRN, overrides } = load();
+
+    StreamVideoRN.setPushConfig({
+      android: { enableOngoingCalls: true },
+      callTypeOverrides: {
+        livestream: { android: { enableOngoingCalls: false } },
+      },
+    } as any);
+
+    expect(overrides.isOngoingCallsEnabledFor('livestream', true)).toBe(false);
+    expect(overrides.isOngoingCallsEnabledFor('default', true)).toBe(true);
+  });
+
+  it('replaces them at runtime with updateCallTypeOverrides', () => {
+    const { StreamVideoRN, overrides } = load();
+    StreamVideoRN.setPushConfig({
+      android: { enableOngoingCalls: true },
+      callTypeOverrides: {
+        livestream: { android: { enableOngoingCalls: false } },
+      },
+    } as any);
+
+    StreamVideoRN.updateCallTypeOverrides({
+      audio_room: { android: { enableOngoingCalls: false } },
+    });
+
+    expect(overrides.isOngoingCallsEnabledFor('livestream', true)).toBe(true);
+    expect(overrides.isOngoingCallsEnabledFor('audio_room', true)).toBe(false);
+    expect(StreamVideoRN.getConfig().push?.callTypeOverrides).toEqual({
+      audio_room: { android: { enableOngoingCalls: false } },
+    });
+  });
+});

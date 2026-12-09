@@ -87,6 +87,32 @@ export type RingingCallLifecycleHooks = {
   onAfterCallLeave?: (call: Call) => void | Promise<void>;
 };
 
+/**
+ * Push options that a call type can change, keyed by call type: a built-in type
+ * such as `'livestream'` or `'default'`, or one of your own.
+ *
+ * A call type that is not listed uses the app-wide options. A call keeps the
+ * options it joined with until it ends; a change applies from the next call.
+ *
+ * @example
+ * {
+ *   livestream: { android: { enableOngoingCalls: false } },
+ *   my_town_hall: { android: { enableOngoingCalls: false } },
+ * }
+ */
+export type CallTypeOverrides = Record<string, CallTypeOverride>;
+
+export type CallTypeOverride = {
+  android?: {
+    /**
+     * Whether calls of this type that don't ring show in the system call UI
+     * (Android Telecom). Used instead of `push.android.enableOngoingCalls` for
+     * this call type. Ringing calls always show there.
+     */
+    enableOngoingCalls?: boolean;
+  };
+};
+
 export type StreamVideoConfig = {
   /**
    * The configuration to be used for push notifications.
@@ -200,6 +226,12 @@ export type StreamVideoConfig = {
        * The transformer to be used to transform the call title in the notification for ringing and ongoing calls for Android.
        */
       titleTransformer?: (memberName: string, incoming: boolean) => string;
+      /**
+       * Whether calls that don't ring, such as a meeting joined by its ID, show
+       * in the system call UI (Android Telecom). Ringing calls always show there.
+       * Change it for some call types with `callTypeOverrides`.
+       * @default false
+       */
       enableOngoingCalls?: boolean;
       /**
        * When true, incoming call push notifications (call.ring) will not be displayed
@@ -225,6 +257,15 @@ export type StreamVideoConfig = {
      * @default false
      */
     shouldRejectCallWhenBusy?: boolean;
+    /**
+     * Push options that differ by call type. Change them later with
+     * `StreamVideoRN.updateCallTypeOverrides`.
+     * @example
+     * callTypeOverrides: {
+     *   livestream: { android: { enableOngoingCalls: false } },
+     * }
+     */
+    callTypeOverrides?: CallTypeOverrides;
     /**
      * This function is used to create a custom video client.
      * This is used create a video client for incoming calls in the background and inform call events to the server.

@@ -4,6 +4,7 @@
  */
 import type { EndCallReason } from '@stream-io/react-native-callingx';
 import { getCallingxLibIfAvailable } from '../../push/libs/callingx';
+import { isOngoingCallsEnabledFor } from '../callTypeOverrides';
 import type {
   Call,
   MemberResponse,
@@ -128,13 +129,18 @@ export async function joinCallingxCall(
 
   const logger = videoLoggerSystem.getLogger('callingx');
 
+  // ask native rather than the options: they can change while the app runs,
+  // and another call kept the choice it made when it joined
   const isNonRingingCallingxRegisteredCall = (c: Call) =>
     !c.ringing &&
     !c.isOwnTracksLoopbackAllowed &&
-    CallingxModule.isOngoingCallsEnabled;
+    CallingxModule.isCallTracked(c.cid);
 
   // should we not register this call in callingx?
-  if (!call.ringing && !CallingxModule.isOngoingCallsEnabled) {
+  if (
+    !call.ringing &&
+    !isOngoingCallsEnabledFor(call.type, CallingxModule.isOngoingCallsEnabled)
+  ) {
     return;
   }
 

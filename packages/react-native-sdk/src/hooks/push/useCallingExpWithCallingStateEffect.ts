@@ -43,11 +43,9 @@ export const useCallingExpWithCallingStateEffect = () => {
     // and inform callingx that the call is active
     const shouldMakeCallActive = (call: Call): boolean => {
       // only for outgoing calls or non-ringing ongoing calls in callingx
+      // (whether one was registered is checked below with isCallTracked)
       // Note: incoming calls are handled by callingx pending states instead
-      return (
-        (call.ringing && call.isCreatedByMe) ||
-        (!call.ringing && callingx.isOngoingCallsEnabled)
-      );
+      return !call.ringing || !!call.isCreatedByMe;
     };
     const subscription = activeCall.state.callingState$
       .pipe(

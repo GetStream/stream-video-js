@@ -27,6 +27,7 @@ export const useAndroidKeepCallAliveEffect = () => {
 
   const call = useCall();
   const activeCallCid = call?.cid;
+  const callType = call?.type;
   const callingState = useCallCallingState();
 
   const isRingingCall = call?.ringing;
@@ -57,7 +58,7 @@ export const useAndroidKeepCallAliveEffect = () => {
     // the provider switched to another call
     releaseHold();
 
-    const backend = getKeepAliveBackend(!!isRingingCall);
+    const backend = getKeepAliveBackend(!!isRingingCall, callType ?? '');
 
     const acquire = () => {
       if (holdRef.current) return;
@@ -95,7 +96,7 @@ export const useAndroidKeepCallAliveEffect = () => {
     return () => {
       sub.remove();
     };
-  }, [activeCallCid, callingState, isRingingCall]);
+  }, [activeCallCid, callType, callingState, isRingingCall]);
 
   useEffect(() => {
     return () => {

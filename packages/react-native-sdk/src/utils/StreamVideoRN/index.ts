@@ -1,4 +1,9 @@
-import type { RingingCallLifecycleHooks, StreamVideoConfig } from './types';
+import type {
+  CallTypeOverrides,
+  RingingCallLifecycleHooks,
+  StreamVideoConfig,
+} from './types';
+import { setCallTypeOverrides } from '../internal/callTypeOverrides';
 import { setRingingCallLifecycleHooks as storeRingingCallLifecycleHooks } from '../internal/ringingCallLifecycle';
 import pushLogoutCallbacks from '../internal/pushLogoutCallback';
 import { setupIosVoipPushEvents } from '../push/setupIosVoipPushEvents';
@@ -122,6 +127,7 @@ export class StreamVideoRN {
     }
 
     this.config.push = pushConfig;
+    setCallTypeOverrides(pushConfig.callTypeOverrides);
 
     try {
       const callingx = getCallingxLib();
@@ -162,6 +168,23 @@ export class StreamVideoRN {
   static setRingingCallLifecycleHooks = (hooks: RingingCallLifecycleHooks) => {
     storeRingingCallLifecycleHooks(hooks);
   };
+
+  /**
+   * Replace the per-call-type push options set by `setPushConfig`'s
+   * `callTypeOverrides`, for example to test both modes without restarting the app.
+   * Calls already in progress keep the options they joined with; the change
+   * applies from the next call.
+   * @example
+   * StreamVideoRN.updateCallTypeOverrides({
+   *   livestream: { android: { enableOngoingCalls: false } },
+   * });
+   */
+  static updateCallTypeOverrides(callTypeOverrides: CallTypeOverrides) {
+    if (this.config.push) {
+      this.config.push = { ...this.config.push, callTypeOverrides };
+    }
+    setCallTypeOverrides(callTypeOverrides);
+  }
 
   static getConfig() {
     return this.config;
@@ -262,3 +285,5 @@ export class StreamVideoRN {
     return NativeStreamVideoReactNative.hasCameraHardware();
   }
 }
+
+export type { CallTypeOverride, CallTypeOverrides } from './types';

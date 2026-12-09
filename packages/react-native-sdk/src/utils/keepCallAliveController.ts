@@ -7,6 +7,7 @@ import {
 import { videoLoggerSystem } from '@stream-io/video-client';
 import NativeStreamVideoReactNative from '../native/NativeStreamVideoReactNative';
 import { getCallingxLibIfAvailable } from './push/libs';
+import { isOngoingCallsEnabledFor } from './internal/callTypeOverrides';
 import { StreamVideoRN } from './StreamVideoRN';
 
 /**
@@ -293,10 +294,13 @@ async function startForegroundService(call_cid: string): Promise<boolean> {
 
 export const getKeepAliveBackend = (
   isRingingCall: boolean,
+  callType: string,
 ): KeepAliveBackend => {
   const callingx = getCallingxLibIfAvailable();
   const isCallingxManaged =
-    !!callingx?.isSetup && (isRingingCall || callingx.isOngoingCallsEnabled);
+    !!callingx?.isSetup &&
+    (isRingingCall ||
+      isOngoingCallsEnabledFor(callType, callingx.isOngoingCallsEnabled));
   return isCallingxManaged ? 'callingx' : 'sdk';
 };
 
