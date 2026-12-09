@@ -27,7 +27,6 @@ const candidate = {
   server: { edge_name: 'sfu-1', url: 'https://sfu-1', ws_endpoint: 'wss://x' },
   token: 't',
   ice_servers: [],
-  setup_grant: 'g',
 };
 
 describe('isFastJoinUnavailable', () => {

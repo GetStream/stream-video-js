@@ -17,7 +17,6 @@ const makeCandidate = (
   server: { edge_name: edgeName, url, ws_endpoint: `${url}/ws` },
   token: `tok-${edgeName}`,
   ice_servers: [],
-  setup_grant: `grant-${edgeName}`,
   selection_reason: selectionReason,
 });
 

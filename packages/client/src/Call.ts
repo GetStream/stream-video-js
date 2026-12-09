@@ -2542,7 +2542,7 @@ export class Call {
         try {
           const fastJoinPromise = sfuClient.fastJoin(
             {
-              setupGrant: candidate.setup_grant ?? '',
+              setupGrant: '',
               unifiedSessionId: this.unifiedSessionId,
               publisherSdp: '',
               tracks: [],

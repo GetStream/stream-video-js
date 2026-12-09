@@ -41,7 +41,6 @@ const candidates: fastJoinHelpers.FastJoinCandidate[] = [
     },
     token: 't0',
     ice_servers: [],
-    setup_grant: 'g0',
     selection_reason: 'geoip_nearest',
   },
   {
@@ -52,7 +51,6 @@ const candidates: fastJoinHelpers.FastJoinCandidate[] = [
     },
     token: 't1',
     ice_servers: [],
-    setup_grant: 'g1',
     selection_reason: 'diverse_provider',
   },
 ];
