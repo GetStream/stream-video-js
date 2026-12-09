@@ -24,6 +24,11 @@ export function setPushConfig() {
       callsHistory: true,
     },
     shouldRejectCallWhenBusy: false,
+    // livestreams stay out of the Android system call UI, so the SDK (not
+    // Telecom) sets the audio mode and HiFi music can use the media path
+    callTypeOverrides: {
+      livestream: { android: { enableOngoingCalls: false } },
+    },
     createStreamVideoClient,
   });
 
