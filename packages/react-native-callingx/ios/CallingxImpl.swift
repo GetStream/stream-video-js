@@ -528,12 +528,7 @@ import CallingxInterfaces
     /// The live call factory's ADM, or nil when no call is active. Never triggers a default factory
     /// build, so wiring before a call exists (or after it ends) is a safe no-op.
     private func getCurrentAudioDeviceModule() -> AudioDeviceModule? {
-        // Sent by selector: `WebRTCModule.h` declares the return type (a Swift class) with `@class`,
-        // so with Swift Package Manager, where the Objective-C and Swift webrtc sources are separate
-        // modules, Swift does not import the method.
-        guard let adm = webRTCModule?
-            .perform(NSSelectorFromString("currentAudioDeviceModuleOrNil"))?
-            .takeUnretainedValue() as? AudioDeviceModule else {
+        guard let adm = webRTCModule?.currentAudioDeviceModuleOrNil() else {
             CallingxLog.core.errorPublic("No live call factory ADM. WebRTCModule missing, or wired outside the join↔leave window.")
             return nil
         }

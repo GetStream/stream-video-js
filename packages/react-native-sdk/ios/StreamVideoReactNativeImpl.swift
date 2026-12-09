@@ -300,13 +300,6 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     // MARK: - Screen share audio mixing
 
-    /// `WebRTCModule.audioDeviceModule`, read by key: `WebRTCModule.h` declares its type (a Swift
-    /// class) with `@class`, so with Swift Package Manager, where the Objective-C and Swift webrtc
-    /// sources are separate modules, Swift does not import the property.
-    private func audioDeviceModule(of webRTCModule: WebRTCModule?) -> AudioDeviceModule? {
-        webRTCModule?.value(forKey: "audioDeviceModule") as? AudioDeviceModule
-    }
-
     @objc(startScreenShareAudioMixing:reject:)
     public func startScreenShareAudioMixing(
         resolve: @escaping RCTPromiseResolveBlock,
@@ -314,7 +307,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     ) {
         let webRTCModule = webRTCModuleProvider?()
         let options = WebRTCModuleOptions.sharedInstance()
-        let mixer = audioDeviceModule(of: webRTCModule)?.screenShareAudioMixer
+        let mixer = webRTCModule?.audioDeviceModule?.screenShareAudioMixer
 
         // Wire mixer as capturePostProcessingDelegate on the audio processing module.
         if let apm = options.audioProcessingModule as? RTCDefaultAudioProcessingModule {
@@ -356,7 +349,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
             capture.stop()
         }
 
-        audioDeviceModule(of: webRTCModule)?.screenShareAudioMixer.stopMixing()
+        webRTCModule?.audioDeviceModule?.screenShareAudioMixer.stopMixing()
 
         // Clear capturePostProcessingDelegate
         if let apm = options.audioProcessingModule as? RTCDefaultAudioProcessingModule {

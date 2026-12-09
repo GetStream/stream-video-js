@@ -1223,12 +1223,7 @@ private enum AudioDeviceId {
 
         // Follow the live call's ADM; fall back to the default only when no call factory is
         // active (bare-fork, or an in-call-manager op firing outside the join↔leave window).
-        // Sent by selector: `WebRTCModule.h` declares the return type (a Swift class) with `@class`,
-        // so with Swift Package Manager, where the Objective-C and Swift webrtc sources are separate
-        // modules, Swift does not import the method.
-        return webrtcModule
-            .perform(NSSelectorFromString("currentAudioDeviceModuleOrNil"))?
-            .takeUnretainedValue() as? AudioDeviceModule
+        return webrtcModule.currentAudioDeviceModuleOrNil()
     }
 
     private func getCurrentWindow() -> UIWindow? {
