@@ -225,10 +225,7 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
 
     override fun showAudioRoutePicker() {}
 
-    override fun reapplyAudioRoute() {}
-
     override fun getAudioSessionState(): WritableMap = Arguments.createMap()
-
 
     override fun onHostResume() {
     }

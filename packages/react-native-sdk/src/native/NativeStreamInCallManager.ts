@@ -50,9 +50,6 @@ export interface Spec extends TurboModule {
 
   chooseAudioDeviceEndpoint(deviceId: string): void;
 
-  /** iOS only. */
-  reapplyAudioRoute(): void;
-
   setForceSpeakerphoneOn(enable: boolean): void;
 
   logAudioState(): void;
