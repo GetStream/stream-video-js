@@ -24,9 +24,17 @@ import java.lang.ref.WeakReference
 internal class MicrophoneMusicMode(private val context: ReactApplicationContext) :
     AudioManager.AudioRecordingCallback() {
 
+    // Android's audio service; tells us when any app starts or stops recording.
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    // The call's audio module that still waits for its echo and noise filters to be set.
+    // Empty when nothing is waiting. A weak reference, so a call that has ended can be freed.
     private var pendingAdm = WeakReference<JavaAudioDeviceModule>(null)
+
+    // What the waiting filters should become: true = on (voice), false = off (music).
     private var pendingEffects = false
+
+    // True while we are listening to Android for "recording started" events.
     private var observing = false
 
     private fun currentAdm(): JavaAudioDeviceModule? =
@@ -35,7 +43,9 @@ internal class MicrophoneMusicMode(private val context: ReactApplicationContext)
 
     fun apply(music: Boolean, bypassVoiceProcessing: Boolean) {
         val adm = checkNotNull(currentAdm()) { "The call has no live audio device module." }
-        // Matches the voice ADM the fork builds: hardware effects on from Android 10.
+        // Whether the phone's built-in echo and noise filters should be on.
+        // Off for music and for listeners. For voice, on from Android 10, the same as
+        // when the call started.
         val effects = !bypassVoiceProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         // Effects first: a successful toggle survives the AudioRecord rebuild that
         // setAudioSource triggers on a running capture.
@@ -43,7 +53,11 @@ internal class MicrophoneMusicMode(private val context: ReactApplicationContext)
         adm.setAudioSource(if (music) AudioSource.MIC else AudioSource.VOICE_COMMUNICATION)
     }
 
+    // Returns true when both filters are now as wanted. A phone without a filter counts as
+    // done. Setting a filter fails while nothing is recording, because the filter only
+    // exists during a recording.
     private fun applyEffects(adm: JavaAudioDeviceModule, enabled: Boolean): Boolean {
+        // aec: the echo filter is set. ns: the noise filter is set.
         val aec = !JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported() ||
             adm.setAcousticEchoCancelerEnabled(enabled)
         val ns = !JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported() ||
