@@ -4,6 +4,7 @@ import { sleep } from '../coordinator/connection/utils';
 export type MigrationDecisionReason =
   | 'rtt_improvement'
   | 'stability_improvement'
+  | 'call_affinity'
   | 'below_threshold'
   | 'current_is_best'
   | 'insufficient_samples'
@@ -456,6 +457,19 @@ export const evaluateMigrationDecision = (
       bestSfuId: best.sfu_id,
       targetSfuId: best.sfu_id,
       reason: 'stability_improvement',
+    };
+  }
+
+  // Keep participants pinned to the same call SFU (or explicitly pinned SFU)
+  // while that connection is healthy; only severe instability overrides pinning.
+  if (
+    current.selection_reason === 'call_affinity' ||
+    current.selection_reason === 'pinned'
+  ) {
+    return {
+      shouldMigrate: false,
+      bestSfuId: best.sfu_id,
+      reason: 'call_affinity',
     };
   }
 

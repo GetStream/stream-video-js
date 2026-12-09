@@ -291,6 +291,33 @@ describe('evaluateMigrationDecision', () => {
     });
   });
 
+  it('does NOT migrate away from a healthy call_affinity or pinned SFU for lower RTT alone', () => {
+    for (const selectionReason of ['call_affinity', 'pinned']) {
+      const probes = [
+        { ...probe('sfu-0', 95, 4, 0, 5), selection_reason: selectionReason },
+        { ...probe('sfu-1', 12, 2, 0, 5), selection_reason: 'geoip_nearest' },
+      ];
+      expect(evaluateMigrationDecision(probes, 'sfu-0')).toEqual({
+        shouldMigrate: false,
+        bestSfuId: 'sfu-1',
+        reason: 'call_affinity',
+      });
+    }
+  });
+
+  it('still migrates away from a call_affinity SFU when severely unstable', () => {
+    const probes = [
+      { ...probe('sfu-0', 95, 10, 0.4, 3), selection_reason: 'call_affinity' },
+      { ...probe('sfu-1', 15, 2, 0, 5), selection_reason: 'geoip_nearest' },
+    ];
+    expect(evaluateMigrationDecision(probes, 'sfu-0')).toEqual({
+      shouldMigrate: true,
+      bestSfuId: 'sfu-1',
+      targetSfuId: 'sfu-1',
+      reason: 'stability_improvement',
+    });
+  });
+
   it('summarizeCandidateProbe computes jitter and loss accurately', () => {
     const summary = summarizeCandidateProbe({
       candidate: makeCandidate('sfu-x', 'https://sfu-x.test', 'exploration'),
