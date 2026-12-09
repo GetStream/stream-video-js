@@ -4,7 +4,8 @@
 # workspaces), so the committed CocoaPods project stays untouched. The copy is a sibling of dogfood so the
 # workspace-relative paths (`../../..`) used by Metro and the autolinked `workspace:` packages still resolve.
 # Native deps that ship no Package.swift are dropped from iOS autolinking (STREAM_VIDEO_SPM_ONLY=1, see
-# react-native.config.js); the app code guards their imports.
+# react-native.config.js), except the SDK's required ones (netinfo, svg), which get a scaffolded manifest in
+# the copy; the app code guards the other imports.
 # Prerequisites: `yarn install` and `yarn build:react-native:deps` at the repo root.
 # Usage: scripts/ios-spm-build.sh <Debug|Release>
 #   ENTRY_FILE=index.spm.js  bundle the SPM smoke-test entry point (Release) instead of index.js
@@ -50,6 +51,68 @@ rsync -a \
 cp -cR "$src/node_modules" "$dst/node_modules"
 
 cd "$dst/ios"
+# Generate a Package.swift for the SPM_SCAFFOLDED deps of react-native.config.js (required by the SDK, ship
+# none). Writes into the copy's node_modules only (APFS clone), never into the shared installs.
+# After scaffolding, the command also runs the full SPM setup, which refuses the still CocoaPods-integrated
+# project; `spm add --deintegrate` below cannot run first (it needs the manifests). Tolerate only that error.
+if ! scaffold_log="$(npx react-native spm scaffold 2>&1)"; then
+  echo "$scaffold_log"
+  if ! grep -qF 'xcodeproj setup failed: CocoaPods-integrated project' <<<"$scaffold_log"; then
+    echo "error: \`react-native spm scaffold\` failed" >&2
+    exit 1
+  fi
+else
+  echo "$scaffold_log"
+fi
+scaffold_marker='// AUTO-SCAFFOLDED by react-native spm scaffold'
+for dep in @react-native-community/netinfo react-native-svg; do
+  if ! grep -qF "$scaffold_marker" "$dst/node_modules/$dep/Package.swift" 2>/dev/null; then
+    echo "error: \`react-native spm scaffold\` did not generate $dst/node_modules/$dep/Package.swift" >&2
+    exit 1
+  fi
+done
+repo_root="$(cd "$src/../../.." && pwd)"
+if leaked="$(grep -rlF --include=Package.swift "$scaffold_marker" "$repo_root/node_modules" "$src/node_modules")"; then
+  echo "error: scaffolded manifests leaked into shared node_modules:" >&2
+  echo "$leaked" >&2
+  exit 1
+fi
+
+# Small fixes to the scaffolded manifests (react-native 0.88.0 scaffolder):
+# - it does not define RCT_NEW_ARCH_ENABLED (CocoaPods' install_modules_dependencies does), so the
+#   libraries compile their old-architecture code: svg's Fabric views then crash the app at launch
+#   (EXC_BAD_ACCESS in ComponentDescriptorRegistry::add) and netinfo is no TurboModule;
+# - the RNSVG target (`path: "."`) compiles react-native-svg's .metal shaders as SPM resources, which needs
+#   the optional Metal Toolchain ("cannot execute tool 'metal' due to missing Metal Toolchain"). CocoaPods
+#   never compiles them (its podspec bundles the prebuilt *.metallib), so exclude them;
+# - new-arch headers the podspecs expose through CocoaPods-only paths: netinfo's flat
+#   `#import "RNCNetInfoSpec.h"` (codegen header, at <RNCNetInfoSpec/RNCNetInfoSpec.h> under SPM; a shim
+#   next to the importing file wins quoted-include lookup) and svg's `<rnsvg/...>` (podspec `header_dir`).
+for dep in @react-native-community/netinfo react-native-svg; do
+  manifest="$dst/node_modules/$dep/Package.swift"
+  sed -i '' -E 's/(c|cxx)Settings: \[/&.define("RCT_NEW_ARCH_ENABLED", to: "1"), /' "$manifest"
+  if [[ "$(grep -c 'define("RCT_NEW_ARCH_ENABLED"' "$manifest")" -lt 2 ]]; then
+    echo "error: could not define RCT_NEW_ARCH_ENABLED in $manifest" >&2
+    exit 1
+  fi
+done
+echo '#import <RNCNetInfoSpec/RNCNetInfoSpec.h>' >"$dst/node_modules/@react-native-community/netinfo/ios/RNCNetInfoSpec.h"
+svg_manifest="$dst/node_modules/react-native-svg/Package.swift"
+sed -i '' -E 's/(c|cxx)Settings: \[/&.headerSearchPath("common\/cpp\/react\/renderer\/components"), /' "$svg_manifest"
+if [[ "$(grep -c 'headerSearchPath("common/cpp/react/renderer/components")' "$svg_manifest")" -lt 2 ]]; then
+  echo "error: could not add the rnsvg header search path to $svg_manifest" >&2
+  exit 1
+fi
+svg_metal="$(cd "$dst/node_modules/react-native-svg" && find apple -name '*.metal' | sort | sed 's/.*/"&"/' | paste -sd, -)"
+if [[ -n "$svg_metal" ]]; then
+  sed -i '' "s|^\\( *\\)path: \".\",\$|&\\
+\\1exclude: [$svg_metal],|" "$svg_manifest"
+  if ! grep -qF "exclude: [$svg_metal]" "$svg_manifest"; then
+    echo "error: could not exclude .metal files from $svg_manifest" >&2
+    exit 1
+  fi
+fi
+
 npx react-native spm add --deintegrate --yes
 
 if [[ ! -f "$scheme.xcodeproj/.spm-injected.json" ]]; then

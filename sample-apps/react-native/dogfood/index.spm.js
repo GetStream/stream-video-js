@@ -4,13 +4,19 @@
  *
  * Resolves each Stream TurboModule, calls one Swift-backed method per linked
  * library and logs `STREAM_SPM_SMOKE_OK` or `STREAM_SPM_SMOKE_FAIL <reason>`.
- * Imports stay minimal: the SPM build excludes native libraries that ship no
- * Package.swift, and their JS may throw at import time.
+ * Imports only the SDK and libraries linked in the SPM build: it excludes
+ * native libraries that ship no Package.swift, and their JS may throw at
+ * import time. The SDK root import is static on purpose: it loads the SDK's
+ * native deps (netinfo needs its TurboModule at import) at app start.
  */
 import { useEffect } from 'react';
 import { AppRegistry, Text, TurboModuleRegistry, View } from 'react-native';
-// The codegen spec only (imports nothing but react-native), not the SDK entry point.
+import {
+  StreamVideo,
+  StreamVideoClient,
+} from '@stream-io/video-react-native-sdk';
 import RTCViewPip from '@stream-io/video-react-native-sdk/src/native/RTCViewPipNativeComponent';
+import Svg, { Rect } from 'react-native-svg';
 import { name as appName } from './app.json';
 
 // Stream libraries linked through their Package.swift in the SPM build.
@@ -51,6 +57,16 @@ const CHECKS = [
 ];
 
 const runSmoke = async () => {
+  // Fails if the SDK root import was tree-shaken or resolved to nothing.
+  if (typeof StreamVideo !== 'function' || !StreamVideoClient) {
+    throw new Error('SDK root exports missing');
+  }
+  // SDK dependencies linked through a scaffolded Package.swift.
+  for (const module of ['RNCNetInfo', 'RNSVGSvgViewModule']) {
+    if (!TurboModuleRegistry.get(module)) {
+      throw new Error(`${module} is not registered`);
+    }
+  }
   for (const { lib, module, call } of CHECKS) {
     if (!LINKED_LIBS.has(lib)) {
       console.log(`STREAM_SPM_SMOKE skip ${module}: ${lib} not linked`);
@@ -81,6 +97,10 @@ const SmokeApp = () => {
       <Text>Stream SPM smoke test</Text>
       {/* Mounts the RTCViewPip Fabric component (an unregistered one renders a red box). */}
       <RTCViewPip style={{ width: 1, height: 1 }} />
+      {/* Mounts react-native-svg's Fabric components (scaffolded manifest). */}
+      <Svg width={1} height={1}>
+        <Rect width={1} height={1} fill="black" />
+      </Svg>
     </View>
   );
 };
