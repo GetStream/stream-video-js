@@ -19,6 +19,7 @@ import { useOrientation } from '../hooks/useOrientation';
 import { isCallEncrypted } from '../utils/e2ee';
 import { useLobbyE2EE } from '../contexts/LobbyE2EEContext';
 import { LobbyEncryption } from './LobbyEncryption';
+import { LobbyHiFiAudio } from './LobbyHiFiAudio';
 import { useAppI18n } from '../hooks/useAppI18n';
 import { NavigationHeader } from './NavigationHeader';
 import { ComponentTestIds } from '../constants/TestIds';
@@ -79,6 +80,7 @@ const LobbyJoinSection = ({ onJoinCallHandler }: JoinCallButtonProps) => {
           })}
         </Text>
       )}
+      <LobbyHiFiAudio />
       <LobbyEncryption />
       {route.name !== 'MeetingScreen' && (
         <Pressable

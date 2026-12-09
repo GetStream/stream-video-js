@@ -35,6 +35,7 @@ import Stats from '../../../assets/Stats';
 import ClosedCaptions from '../../../assets/ClosedCaptions';
 import Screenshot from '../../../assets/Screenshot';
 import Hearing from '../../../assets/Hearing';
+import MusicNote from '../../../assets/MusicNote';
 import { AudioOutput } from '../../../assets/AudioOutput';
 import { AudioRoutePickerDrawer } from './AudioRoutePickerDrawer';
 import { useAppI18n } from '../../../hooks/useAppI18n';
@@ -160,31 +161,6 @@ export const MoreActionsButton = ({
   };
 
   const options: DrawerOption[] = [
-    ...(settings?.audio.hifi_audio_enabled && canPublishAudio
-      ? [
-          {
-            id: 'music-mode',
-            label: musicMode
-              ? t('meeting.switchToVoice.label', 'Switch microphone to voice')
-              : t('meeting.switchToMusic.label', 'Switch microphone to music'),
-            onPress: () => {
-              microphone
-                .setAudioBitrateProfile(
-                  musicMode ? VOICE_STANDARD_UNSPECIFIED : MUSIC_HIGH_QUALITY,
-                )
-                .catch((error: Error) =>
-                  Alert.alert(
-                    t(
-                      'meeting.microphoneProfileError.title',
-                      'Microphone profile change failed',
-                    ),
-                    error.message,
-                  ),
-                );
-            },
-          },
-        ]
-      : []),
     {
       id: '1',
       label: 'Feedback',
@@ -261,6 +237,44 @@ export const MoreActionsButton = ({
               </IconWrapper>
             ),
             onPress: toggleNoiseCancellation,
+          },
+        ]
+      : []),
+    ...(settings?.audio.hifi_audio_enabled && canPublishAudio
+      ? [
+          {
+            id: 'hifi-audio',
+            // on = microphone sent as music (high quality, no voice filters)
+            label: musicMode
+              ? t('meeting.disableHiFiAudio.label', 'Disable HiFi audio')
+              : t('meeting.enableHiFiAudio.label', 'Enable HiFi audio'),
+            icon: (
+              <IconWrapper>
+                <MusicNote
+                  color={
+                    musicMode
+                      ? semantics.accentPrimary
+                      : semantics.accentNeutral
+                  }
+                  size={components.iconSizeMd}
+                />
+              </IconWrapper>
+            ),
+            onPress: () => {
+              microphone
+                .setAudioBitrateProfile(
+                  musicMode ? VOICE_STANDARD_UNSPECIFIED : MUSIC_HIGH_QUALITY,
+                )
+                .catch((error: Error) =>
+                  Alert.alert(
+                    t(
+                      'meeting.microphoneProfileError.title',
+                      'Microphone profile change failed',
+                    ),
+                    error.message,
+                  ),
+                );
+            },
           },
         ]
       : []),
