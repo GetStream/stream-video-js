@@ -2618,7 +2618,10 @@ export class Call {
             });
           } catch (err) {
             precreatedSubPc?.close();
-            sfuClient.close(StreamSfuClient.JOIN_FAILED, 'applyFastJoin failed');
+            sfuClient.close(
+              StreamSfuClient.JOIN_FAILED,
+              'applyFastJoin failed',
+            );
             throw err;
           }
           if (candidates.length > 1 && !supersededByLeave()) {
@@ -2915,20 +2918,14 @@ export class Call {
       startPostIceBackground();
     }
 
-    if (
-      !this.watching &&
-      this.streamClient.user?.type !== 'anonymous'
-    ) {
+    if (!this.watching && this.streamClient.user?.type !== 'anonymous') {
       // Subscribe the coordinator WebSocket to call events (both cold and warm
       // fast joins, since `/fast_join` does not subscribe `connection_id`).
       // Retry transient failures so coordinator call events are not silently lost.
       this.streamClient.connectionIdPromise
         ?.then(async () => {
           for (let attempt = 0; attempt < 3; attempt++) {
-            if (
-              this.leaveGeneration !== joinLeaveGeneration ||
-              this.watching
-            ) {
+            if (this.leaveGeneration !== joinLeaveGeneration || this.watching) {
               return;
             }
             try {

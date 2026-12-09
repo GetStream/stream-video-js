@@ -58,7 +58,9 @@ describe('FastJoin bugfix regressions', () => {
 
   it('decrypts E2EE orphaned tracks reconciled during CallState.updateFromSfuCallState', () => {
     const state = new CallState();
-    const fakeReceiver = { track: { kind: 'audio' } } as unknown as RTCRtpReceiver;
+    const fakeReceiver = {
+      track: { kind: 'audio' },
+    } as unknown as RTCRtpReceiver;
     const mediaStream = { id: 'stream-1' } as unknown as MediaStream;
     state.registerOrphanedTrack({
       id: 'prefix-1:TRACK_TYPE_AUDIO',
