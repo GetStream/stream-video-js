@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
+import {
+  LayoutChangeEvent,
+  Platform,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import type { MediaStream } from '@stream-io/react-native-webrtc';
 import { RTCView } from '@stream-io/react-native-webrtc';
 import type { ParticipantViewProps } from '../ParticipantView';
@@ -43,7 +50,9 @@ export type VideoRendererProps = Pick<
   | 'objectFit'
   | 'videoZOrder'
   | 'mirror'
->;
+> & {
+  style?: StyleProp<ViewStyle>;
+};
 
 /**
  * This component is used to display the video of the participant and fallback when the video is muted.
@@ -59,6 +68,7 @@ export const VideoRenderer = React.memo(
     objectFit,
     videoZOrder = 0,
     mirror: mirrorOverride,
+    style,
   }: VideoRendererProps) => {
     const {
       theme: { videoRenderer },
@@ -221,7 +231,7 @@ export const VideoRenderer = React.memo(
     return (
       <View
         onLayout={onLayout}
-        style={[StyleSheet.absoluteFill, videoRenderer.container]}
+        style={[StyleSheet.absoluteFill, videoRenderer.container, style]}
       >
         {call && !isLocalParticipant && (
           <TrackSubscriber
