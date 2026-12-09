@@ -1,8 +1,10 @@
-import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import type {
   AudioDeviceEndpointType,
   AudioDevicesState,
   IOSAudioInterruptionEvent,
+  IOSAudioSessionDiagnosticEvent,
+  IOSAudioSessionState,
   StreamInCallManagerConfig,
 } from './types';
 import type {
@@ -11,11 +13,9 @@ import type {
 } from '@stream-io/react-native-callingx';
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { getCallingxLibIfAvailable } from '../../utils/push/libs';
+import NativeManager from '../../native/NativeStreamInCallManager';
 
-const NativeManager = NativeModules.StreamInCallManager;
 const CallingxModule = getCallingxLibIfAvailable();
-const AUDIO_INTERRUPTION_EVENT = 'StreamInCallManagerAudioInterruption';
-const AUDIO_DEVICE_CHANGED_EVENT = 'onAudioDeviceChanged';
 
 const invariant = (condition: boolean, message: string) => {
   if (!condition) throw new Error(message);
@@ -103,11 +103,10 @@ const snapshotToState = (
  * Cross-platform audio output device picker.
  */
 class AudioDevicesManager {
-  private eventEmitter?: NativeEventEmitter;
   private interruptionReassertSetup = false;
 
   /**
-   * iOS + CallKit only: re-assert the user's output pick after an interruption ends.
+   * iOS + callingx only: re-assert the user's output pick after an interruption ends.
    *
    * On interruption-end iOS clears the ephemeral route override (`setPreferredInput` /
    * `overrideOutputAudioPort`) and doesn't restore it, and callingx re-applies its config
@@ -180,7 +179,7 @@ class AudioDevicesManager {
     let active = true;
     const unsubscribes: Array<() => void> = [];
 
-    // callingx-owned route changes (Android Telecom + iOS CallKit). The event is
+    // callingx-owned route changes (Android Telecom + iOS CallKit/LiveCommunicationKit). The event is
     // signal-only, so re-read the current state — ignoring a resolve that lands
     // after unsubscribe, and swallowing bridge rejections.
     if (CallingxModule) {
@@ -202,12 +201,7 @@ class AudioDevicesManager {
     }
 
     // SDK-managed route changes (non-callingx calls).
-    this.eventEmitter =
-      this.eventEmitter ?? new NativeEventEmitter(NativeManager);
-    const sdkSub = this.eventEmitter.addListener(
-      AUDIO_DEVICE_CHANGED_EVENT,
-      onChange,
-    );
+    const sdkSub = NativeManager.onAudioDeviceChanged(onChange);
     unsubscribes.push(() => sdkSub.remove());
 
     return () => {
@@ -218,8 +212,6 @@ class AudioDevicesManager {
 }
 
 class IOSCallManager {
-  private eventEmitter?: NativeEventEmitter;
-
   /**
    * Will trigger the iOS device selector.
    */
@@ -237,12 +229,49 @@ class IOSCallManager {
     onInterruption: (event: IOSAudioInterruptionEvent) => void,
   ): (() => void) => {
     invariant(Platform.OS === 'ios', 'Supported only on iOS');
-    this.eventEmitter ??= new NativeEventEmitter(NativeManager);
-    const s = this.eventEmitter.addListener(
-      AUDIO_INTERRUPTION_EVENT,
-      onInterruption,
+    const s = NativeManager.onAudioInterruption((event) =>
+      onInterruption(event as IOSAudioInterruptionEvent),
     );
     return () => s.remove();
+  };
+
+  /**
+   * Register a listener for iOS audio session diagnostics (configuration,
+   * activation and engine start results of the in-call manager).
+   *
+   * @param onDiagnostic callback to be called for every diagnostic event.
+   * @internal used by the SDK's audio session diagnostics tracer.
+   */
+  addAudioSessionDiagnosticListener = (
+    onDiagnostic: (event: IOSAudioSessionDiagnosticEvent) => void,
+  ): (() => void) => {
+    invariant(Platform.OS === 'ios', 'Supported only on iOS');
+    const s = NativeManager.onAudioSessionDiagnostic((event) =>
+      onDiagnostic(event as IOSAudioSessionDiagnosticEvent),
+    );
+    return () => s.remove();
+  };
+
+  /**
+   * Returns a snapshot of the shared iOS audio session.
+   * Meant for debugging purposes.
+   * @internal used by the SDK's audio session diagnostics tracer.
+   */
+  getAudioSessionState = (): IOSAudioSessionState => {
+    invariant(Platform.OS === 'ios', 'Supported only on iOS');
+    return NativeManager.getAudioSessionState() as IOSAudioSessionState;
+  };
+
+  /**
+   * Re-activates the SDK-owned iOS audio session when iOS cleared it.
+   * Resolves whether the session is active afterwards; rejects with the
+   * AVAudioSession error (`code` is the OSStatus as a string, e.g.
+   * `'561017449'` while another app owns the audio).
+   * @internal used by the SDK's audio session diagnostics tracer.
+   */
+  reactivateAudioSession = (): Promise<boolean> => {
+    invariant(Platform.OS === 'ios', 'Supported only on iOS');
+    return NativeManager.reactivateAudioSession();
   };
 }
 

@@ -28,6 +28,7 @@ export abstract class DeviceManagerState<C = MediaTrackConstraints> {
   protected defaultConstraintsSubject = new BehaviorSubject<C | undefined>(
     undefined,
   );
+  protected errorSubject = new BehaviorSubject<Error | undefined>(undefined);
 
   /**
    * @internal
@@ -71,6 +72,14 @@ export abstract class DeviceManagerState<C = MediaTrackConstraints> {
   defaultConstraints$ = this.defaultConstraintsSubject.asObservable();
 
   /**
+   * An Observable that emits the error of the last failed attempt to start
+   * the device (e.g. the device is in use by another app), or `undefined`.
+   * For screen share, this includes the user dismissing the picker.
+   * Cleared when the device is started again or disabled.
+   */
+  error$ = this.errorSubject.asObservable().pipe(distinctUntilChanged());
+
+  /**
    * An observable that will emit `true` if browser/system permission
    * is granted (or at least hasn't been denied), `false` otherwise.
    */
@@ -81,6 +90,15 @@ export abstract class DeviceManagerState<C = MediaTrackConstraints> {
    * Gives more granular visiblity than hasBrowserPermission$.
    */
   browserPermissionState$: Observable<BrowserPermissionState>;
+
+  /**
+   * Emits `true` only when the browser itself reports the permission as
+   * denied, so asking again can't succeed. A denial recorded from a failed
+   * request emits `false`, since starting the device asks again.
+   *
+   * @internal used by the SDK's toggle buttons.
+   */
+  isBrowserPermissionBlocked$: Observable<boolean>;
 
   /**
    * An observable that emits `true` when SDK is prompting for browser permission
@@ -109,6 +127,10 @@ export abstract class DeviceManagerState<C = MediaTrackConstraints> {
     this.browserPermissionState$ = permission
       ? permission.asStateObservable().pipe(shareReplay(1))
       : of('prompt');
+
+    this.isBrowserPermissionBlocked$ = permission
+      ? permission.asIsBlockedObservable().pipe(shareReplay(1))
+      : of(false);
 
     this.isPromptingPermission$ = permission
       ? permission.getIsPromptingObservable().pipe(shareReplay(1))
@@ -150,6 +172,21 @@ export abstract class DeviceManagerState<C = MediaTrackConstraints> {
    */
   get rootMediaStream() {
     return RxUtils.getCurrentValue(this.rootMediaStream$);
+  }
+
+  /**
+   * The error of the last failed attempt to start the device, or `undefined`.
+   */
+  get error() {
+    return RxUtils.getCurrentValue(this.error$);
+  }
+
+  /**
+   * @internal
+   * @param error the error to set.
+   */
+  setError(error: Error | undefined) {
+    RxUtils.setCurrentValue(this.errorSubject, error);
   }
 
   /**

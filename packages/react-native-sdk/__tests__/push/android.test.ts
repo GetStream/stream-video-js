@@ -12,18 +12,23 @@ const RING_DATA = {
   type: 'call.ring',
 };
 
-/** Loads the handler with the given client factory. `calls` records the callingx sequence. */
+/**
+ * Loads the handler with the given client factory. `calls` records the callingx and keep-alive
+ * sequence.
+ */
 const setup = (
   createStreamVideoClient: jest.Mock,
   { listenToWS = true, mustEndCall = false } = {},
 ) => {
   const calls: string[] = [];
-  const callingx = {
-    log: jest.fn(),
-    acquireBackgroundTask: jest.fn(),
-    releaseBackgroundTask: jest.fn(() => {
+  const keepAliveController = {
+    acquire: jest.fn(() => Promise.resolve(true)),
+    release: jest.fn(() => {
       calls.push('release');
     }),
+  };
+  const callingx = {
+    log: jest.fn(),
     endCallWithReason: jest.fn(() => {
       calls.push('end');
     }),
@@ -47,15 +52,22 @@ const setup = (
       getCallingxLib: () => callingx,
       getCallingxLibIfAvailable: () => callingx,
     }));
+    jest.doMock('../../src/utils/keepCallAliveController', () => ({
+      keepAliveController,
+    }));
     jest.doMock('../../src/utils/push/internal/utils', () => ({
       canListenToWS: () => listenToWS,
       shouldCallBeClosed: () => ({ mustEndCall, endCallReason: 'remote' }),
     }));
+    jest.doMock('../../src/utils/StreamVideoRN', () => ({
+      StreamVideoRN: {
+        getConfig: () => ({ push: { createStreamVideoClient } }),
+      },
+    }));
     const {
       onRingNotificationReceived,
     } = require('../../src/utils/push/internal/android');
-    handler = (data) =>
-      onRingNotificationReceived(data, { createStreamVideoClient });
+    handler = (data) => onRingNotificationReceived(data);
     subscriptions =
       require('../../src/utils/push/internal/constants').pushUnsubscriptionCallbacks;
   });
@@ -107,6 +119,30 @@ describe('onRingNotificationReceived — abandoning a push', () => {
       'error',
     );
     // a retained entry would make every later push for this cid look like a duplicate
+    expect(subscriptions.has(CALL_CID)).toBe(false);
+  });
+});
+
+describe('onRingNotificationReceived — failing to fetch the ringing call', () => {
+  afterEach(() => {
+    jest.resetModules();
+  });
+
+  it('abandons the push when onRingingCall throws in the background', async () => {
+    const client = {
+      onRingingCall: jest.fn().mockRejectedValue(new Error('boom')),
+    };
+    const { handler, calls, callingx, subscriptions } = setup(
+      jest.fn().mockResolvedValue(client),
+    );
+
+    await handler(RING_DATA);
+    // the background watcher runs detached from the handler
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+
+    // nothing in JS tracks the call any more, so it must not stay ringing in Telecom
+    expect(calls).toEqual(['release', 'end', 'stop']);
+    expect(callingx.endCallWithReason).toHaveBeenCalledWith(CALL_CID, 'error');
     expect(subscriptions.has(CALL_CID)).toBe(false);
   });
 });

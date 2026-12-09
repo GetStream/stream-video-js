@@ -1,5 +1,5 @@
 import { CallingState } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useCall, useCallCallingState } from '@stream-io/video-react-bindings';
 import React, { useRef } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import {
@@ -106,9 +106,7 @@ const RingingCallPanel = ({
 
   if (isPreJoin) {
     return isCallCreatedByMe
-      ? OutgoingCall && (
-          <OutgoingCall landscape={landscape} style={insetStyle} />
-        )
+      ? OutgoingCall && <OutgoingCall style={insetStyle} />
       : IncomingCall && (
           <IncomingCall
             landscape={landscape}
@@ -136,7 +134,6 @@ export const RingingCallContent = (props: RingingCallContentProps) => {
   const {
     theme: { ringingCallContent },
   } = useTheme();
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
 
   return (

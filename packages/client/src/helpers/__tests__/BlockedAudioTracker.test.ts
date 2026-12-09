@@ -109,8 +109,8 @@ describe('BlockedAudioTracker', () => {
   it('resumeAudio plays each element with srcObject and clears successful ones', async () => {
     const el1 = createAudioElement();
     const el2 = createAudioElement();
-    const play1 = vi.spyOn(el1, 'play').mockResolvedValue();
-    const play2 = vi.spyOn(el2, 'play').mockResolvedValue();
+    const play1 = vi.spyOn(el1, 'play');
+    const play2 = vi.spyOn(el2, 'play');
 
     tracker.markBlocked(el1, true, 'session-id-1');
     tracker.markBlocked(el2, true, 'session-id-2');
@@ -125,8 +125,7 @@ describe('BlockedAudioTracker', () => {
   it('resumeAudio keeps elements whose play() still rejects', async () => {
     const ok = createAudioElement();
     const stillBlocked = createAudioElement();
-    vi.spyOn(ok, 'play').mockResolvedValue();
-    vi.spyOn(stillBlocked, 'play').mockRejectedValue(
+    vi.spyOn(stillBlocked, 'play').mockRejectedValueOnce(
       new DOMException('', 'NotAllowedError'),
     );
 
@@ -138,10 +137,23 @@ describe('BlockedAudioTracker', () => {
     expect(getCurrentValue(tracker.autoplayBlocked$)).toBe(true);
 
     // Resuming again with the now-cooperative element should clear the flag.
-    vi.spyOn(stillBlocked, 'play').mockResolvedValue();
     await tracker.resumeAudio();
 
     expect(getCurrentValue(tracker.autoplayBlocked$)).toBe(false);
+  });
+
+  it('keeps paused audio blocked until a later gesture starts playback', async () => {
+    const el = createAudioElement();
+    vi.spyOn(el, 'play').mockResolvedValueOnce();
+    tracker.markBlocked(el, true, 'remote');
+
+    await tracker.resumeAudio();
+    expect(el.paused).toBe(true);
+    expect(getCurrentValue(tracker.blockedSessionIds$)).toEqual(['remote']);
+
+    await tracker.resumeAudio();
+    expect(el.paused).toBe(false);
+    expect(getCurrentValue(tracker.blockedSessionIds$)).toEqual([]);
   });
 
   it('resumeAudio drops elements without srcObject without calling play()', async () => {
@@ -153,6 +165,69 @@ describe('BlockedAudioTracker', () => {
 
     expect(play).not.toHaveBeenCalled();
     expect(getCurrentValue(tracker.autoplayBlocked$)).toBe(false);
+  });
+
+  it('resumeAudio uses the resume callback instead of play() when given', async () => {
+    const el = createAudioElement();
+    const play = vi.spyOn(el, 'play').mockResolvedValue();
+    const resume = vi.fn().mockRejectedValueOnce(new Error('still suspended'));
+    tracker.markBlocked(el, true, 'session-id', resume);
+
+    await tracker.resumeAudio();
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(getCurrentValue(tracker.autoplayBlocked$)).toBe(true);
+
+    resume.mockResolvedValue(undefined);
+    await tracker.resumeAudio();
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(play).not.toHaveBeenCalled();
+    expect(getCurrentValue(tracker.autoplayBlocked$)).toBe(false);
+  });
+
+  it.each(['click', 'touchend', 'keydown'])(
+    'resumes blocked audio on a %s anywhere on the page',
+    async (type) => {
+      const el = createAudioElement();
+      const play = vi.spyOn(el, 'play');
+      tracker.markBlocked(el, true, 'session-id');
+
+      document.body.dispatchEvent(new Event(type, { bubbles: true }));
+
+      expect(play).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() =>
+        expect(getCurrentValue(tracker.autoplayBlocked$)).toBe(false),
+      );
+    },
+  );
+
+  it('stops listening for touchend once nothing is blocked', () => {
+    const el = createAudioElement();
+    const play = vi.spyOn(el, 'play').mockResolvedValue();
+    tracker.markBlocked(el, true, 'session-id');
+    tracker.markBlocked(el, false);
+    document.body.dispatchEvent(new Event('touchend', { bubbles: true }));
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('stops listening for user gestures once nothing is blocked', () => {
+    const el = createAudioElement();
+    const play = vi.spyOn(el, 'play').mockResolvedValue();
+    tracker.markBlocked(el, true, 'session-id');
+    tracker.markBlocked(el, false);
+
+    document.body.dispatchEvent(new Event('click', { bubbles: true }));
+
+    expect(play).not.toHaveBeenCalled();
+    expect(tracer.trace).not.toHaveBeenCalledWith('resumeAudio', null);
+  });
+
+  it('stops listening for user gestures after reset', () => {
+    tracker.markBlocked(createAudioElement(), true, 'session-id');
+    tracker.reset();
+
+    document.body.dispatchEvent(new Event('click', { bubbles: true }));
+
+    expect(tracer.trace).not.toHaveBeenCalledWith('resumeAudio', null);
   });
 
   it('traces resumeAudio', async () => {

@@ -4,15 +4,13 @@ import {
   CallingState,
   StreamVideoClient,
 } from '@stream-io/video-client';
+import type { RingCallPushPayload } from '@stream-io/react-native-callingx';
 import { AppState, Platform } from 'react-native';
-import {
-  type FirebaseRemoteMessage,
-  getCallingxLib,
-  getCallingxLibIfAvailable,
-} from '../libs';
-import type { StreamVideoConfig } from '../../StreamVideoRN/types';
+import { getCallingxLib, getCallingxLibIfAvailable } from '../libs';
+import { StreamVideoRN } from '../../StreamVideoRN';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { canListenToWS, shouldCallBeClosed } from './utils';
+import { keepAliveController } from '../../keepCallAliveController';
 
 /**
  * Handles a Stream Video `call.ring` push payload: connects the WS to watch the ringing call
@@ -20,8 +18,7 @@ import { canListenToWS, shouldCallBeClosed } from './utils';
  * ignored (their display is app responsibility). Android-only; a no-op on other platforms.
  */
 export const onRingNotificationReceived = async (
-  data: FirebaseRemoteMessage['data'],
-  pushConfig: NonNullable<StreamVideoConfig['push']>,
+  data: RingCallPushPayload | undefined,
 ) => {
   /* Example data from firebase
     "message": {
@@ -49,11 +46,18 @@ export const onRingNotificationReceived = async (
       level,
     );
 
-  if (!data || data.sender !== 'stream.video' || data.type !== 'call.ring') {
+  const pushConfig = StreamVideoRN.getConfig().push;
+  if (
+    !pushConfig ||
+    !data ||
+    data.sender !== 'stream.video' ||
+    data.type !== 'call.ring' ||
+    !data.call_cid
+  ) {
     return;
   }
 
-  const call_cid = data.call_cid as string;
+  const call_cid = data.call_cid;
   const callingx = getCallingxLib();
 
   if (pushUnsubscriptionCallbacks.has(call_cid)) {
@@ -71,7 +75,7 @@ export const onRingNotificationReceived = async (
 
   const finishBackgroundTask = () => {
     nativeLog(`Finishing background task for callCid: ${call_cid}`);
-    callingx.releaseBackgroundTask(backgroundTaskOwner);
+    keepAliveController.release(backgroundTaskOwner, 'callingx');
   };
 
   /**
@@ -107,14 +111,14 @@ export const onRingNotificationReceived = async (
     // initialize the callback array immediately to avoid race condition
     pushUnsubscriptionCallbacks.set(call_cid, []);
     nativeLog(`acquiring background task for callCid: ${call_cid}`);
-    try {
-      callingx.acquireBackgroundTask(backgroundTaskOwner);
-    } catch (e) {
-      nativeLog(
-        `Failed to acquire background task for callCid: ${call_cid} error: ${e}`,
-        'error',
-      );
-    }
+    keepAliveController.acquire(backgroundTaskOwner, 'callingx').then((ok) => {
+      if (!ok) {
+        nativeLog(
+          `Failed to acquire background task for callCid: ${call_cid}`,
+          'error',
+        );
+      }
+    });
   }
 
   let client: StreamVideoClient | undefined;
@@ -246,8 +250,7 @@ export const onRingNotificationReceived = async (
           `Failed to start background task with callCid: ${call_cid} error: ${error}`,
           'error',
         );
-        pushUnsubscriptionCallbacks.delete(call_cid);
-        finishBackgroundTask();
+        await abandonPush();
       }
     })();
   }

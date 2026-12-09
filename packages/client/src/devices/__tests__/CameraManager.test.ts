@@ -98,11 +98,101 @@ describe('CameraManager', () => {
     manager = new CameraManager(call, devicePersistence);
   });
 
+  it('keeps the camera on when a second select() overlaps the first', async () => {
+    await manager.enable();
+
+    await Promise.all([
+      manager.select(mockVideoDevices[1].deviceId),
+      manager.select(mockVideoDevices[2].deviceId),
+    ]);
+    await manager.statusChangeSettled();
+
+    expect(manager.state.status).toBe('enabled');
+    expect(manager.state.optimisticStatus).toBe('enabled');
+    expect(manager.state.mediaStream).toBeDefined();
+    expect((getVideoStream as Mock).mock.lastCall[0]).toMatchObject({
+      deviceId: { exact: mockVideoDevices[2].deviceId },
+    });
+  });
+
+  it('keeps the status enabled while select() switches the device', async () => {
+    await manager.enable();
+    const statuses: (string | undefined)[] = [];
+    const subscription = manager.state.status$.subscribe((s) =>
+      statuses.push(s),
+    );
+
+    await manager.select(mockVideoDevices[1].deviceId);
+    subscription.unsubscribe();
+
+    expect(statuses).toEqual(['enabled']);
+  });
+
+  it('stays off when disable() is queued behind an overlapping select()', async () => {
+    await manager.enable();
+
+    await Promise.all([
+      manager.select(mockVideoDevices[1].deviceId),
+      manager.disable(),
+    ]);
+    await manager.statusChangeSettled();
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.optimisticStatus).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+  });
+
+  it('keeps a queued disable when another camera is selected', async () => {
+    await manager.enable();
+    const nextDeviceId = mockVideoDevices[2].deviceId;
+
+    await Promise.all([
+      manager.select(mockVideoDevices[1].deviceId),
+      manager.disable(),
+      manager.select(nextDeviceId),
+    ]);
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.optimisticStatus).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(manager.state.selectedDevice).toBe(nextDeviceId);
+
+    await manager.enable();
+    expect(getVideoStream.mock.lastCall?.[0]).toMatchObject({
+      deviceId: { exact: nextDeviceId },
+    });
+  });
+
   it('list devices', () => {
     const spy = vi.fn();
     manager.listDevices().subscribe(spy);
 
     expect(spy).toHaveBeenCalledWith(mockVideoDevices);
+  });
+
+  it('uses the capture window for future captures and supports resetting it', async () => {
+    const mediaDevices = {} as MediaDevices;
+    const win = {
+      closed: false,
+      document: { hasFocus: () => true },
+      navigator: { mediaDevices },
+    } as unknown as Window;
+    manager.setCaptureWindow(win);
+    await manager.enable();
+    expect(getVideoStream).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      expect.any(Tracer),
+      mediaDevices,
+    );
+
+    await manager.disable();
+    manager.setCaptureWindow(undefined);
+    await manager.enable();
+    expect(getVideoStream).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      expect.any(Tracer),
+      undefined,
+    );
   });
 
   it('get stream', async () => {
@@ -115,6 +205,7 @@ describe('CameraManager', () => {
         height: 720,
       },
       expect.any(Tracer),
+      undefined,
     );
   });
 
@@ -174,6 +265,7 @@ describe('CameraManager', () => {
         height: 720,
       },
       expect.any(Tracer),
+      undefined,
     );
 
     await manager.selectDirection('front');
@@ -186,6 +278,7 @@ describe('CameraManager', () => {
         facingMode: 'user',
       },
       expect.any(Tracer),
+      undefined,
     );
 
     await manager.selectDirection('back');
@@ -198,6 +291,7 @@ describe('CameraManager', () => {
         height: 720,
       },
       expect.any(Tracer),
+      undefined,
     );
   });
 
@@ -213,6 +307,7 @@ describe('CameraManager', () => {
         height: 720,
       },
       expect.any(Tracer),
+      undefined,
     );
 
     const deviceId = mockVideoDevices[1].deviceId;
@@ -277,6 +372,68 @@ describe('CameraManager', () => {
     await manager.selectTargetResolution({ width: 1280, height: 720 });
 
     expect(getVideoStream).toHaveBeenCalledOnce();
+  });
+
+  it('should not restart a portrait track that has the target resolution', async () => {
+    const portrait = mockVideoStream();
+    const [track] = portrait.getVideoTracks();
+    const settings = track.getSettings();
+    track.getSettings = () => ({ ...settings, width: 720, height: 1280 });
+    getVideoStream.mockResolvedValueOnce(portrait);
+    await manager.enable();
+
+    expect(getVideoStream).toHaveBeenCalledOnce();
+
+    await manager.selectTargetResolution({ width: 1280, height: 720 });
+
+    expect(getVideoStream).toHaveBeenCalledOnce();
+  });
+
+  describe('selectDirection when the camera is busy', () => {
+    const notReadable = () =>
+      Object.assign(new Error('busy'), { name: 'NotReadableError' });
+
+    const spyOnStream = () => {
+      const target = manager as unknown as {
+        muteStream: () => Promise<void>;
+        unmuteStream: () => Promise<void>;
+      };
+      return {
+        mute: vi.spyOn(target, 'muteStream').mockResolvedValue(),
+        unmute: vi.spyOn(target, 'unmuteStream'),
+      };
+    };
+
+    it('resolves when the restart after a NotReadableError succeeds', async () => {
+      const { mute, unmute } = spyOnStream();
+      unmute.mockRejectedValueOnce(notReadable()).mockResolvedValueOnce();
+
+      await expect(manager.selectDirection('back')).resolves.toBeUndefined();
+      expect(mute).toHaveBeenCalledTimes(1);
+      expect(unmute).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects with the restart error when the restart fails', async () => {
+      const { unmute } = spyOnStream();
+      const restartError = new Error('restart failed');
+      unmute
+        .mockRejectedValueOnce(notReadable())
+        .mockRejectedValueOnce(restartError);
+
+      await expect(manager.selectDirection('back')).rejects.toBe(restartError);
+    });
+
+    it('rethrows other errors without restarting the camera', async () => {
+      const { mute, unmute } = spyOnStream();
+      const error = Object.assign(new Error('denied'), {
+        name: 'NotAllowedError',
+      });
+      unmute.mockRejectedValueOnce(error);
+
+      await expect(manager.selectDirection('back')).rejects.toBe(error);
+      expect(mute).not.toHaveBeenCalled();
+      expect(unmute).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('Video Settings', () => {

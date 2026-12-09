@@ -6,13 +6,31 @@
 
 - [Register](https://getstream.io/chat/trial/) to get an API key for Stream Video
 - [React Video Tutorial](https://getstream.io/video/sdk/react/tutorial/video-calling/)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-react/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
 - [Sample application](https://getstream.io/video/demos/)
+
+## Current Version
+
+**v1** is the current major version of `@stream-io/video-react-sdk`; v2 is in beta. Read the [documentation](https://getstream.io/video/docs/react/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-js/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**, including Document Picture-in-Picture
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls**
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **Call statistics**
+- **Speaking while muted** detection
 
 ## What is Stream?
 
-Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
+Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app.
 
-With Stream's video components, you can use their SDK to build in-app video calling, audio rooms, audio calls, or live streaming. The best place to get started is with their tutorials:
+The best place to get started is with the tutorials:
 
 - [Video & Audio Calling Tutorial](https://getstream.io/video/sdk/react/tutorial/video-calling/)
 - [Audio Rooms Tutorial](https://getstream.io/video/sdk/react/tutorial/audio-room/)

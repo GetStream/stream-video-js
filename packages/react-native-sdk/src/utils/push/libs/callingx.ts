@@ -60,6 +60,10 @@ export function extractCallingExpOptions(
       iosOptions.defaultDeviceEndpointType =
         pushConfig.ios.defaultDeviceEndpointType;
     }
+    if (pushConfig.ios.useLiveCommunicationKit !== undefined) {
+      iosOptions.useLiveCommunicationKit =
+        pushConfig.ios.useLiveCommunicationKit;
+    }
 
     if (Object.keys(iosOptions).length > 0) {
       callingExpOptions.ios = iosOptions;
@@ -83,6 +87,9 @@ export function extractCallingExpOptions(
     if (pushConfig.android.skipIncomingPushInForeground !== undefined) {
       androidOptions.skipIncomingPushInForeground =
         pushConfig.android.skipIncomingPushInForeground;
+    }
+    if (pushConfig.android.callsHistory !== undefined) {
+      androidOptions.callsHistory = pushConfig.android.callsHistory;
     }
     if (pushConfig.android.defaultDeviceEndpointType !== undefined) {
       androidOptions.defaultDeviceEndpointType =

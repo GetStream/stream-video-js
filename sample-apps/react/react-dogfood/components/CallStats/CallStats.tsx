@@ -4,7 +4,7 @@ import {
   CallStatsReport,
   Icon,
   SfuModels,
-  useCallStateHooks,
+  useCallStatsReport,
 } from '@stream-io/video-react-sdk';
 import { StatCard, StatCardGrid } from '../StatCard';
 import { useAppI18n } from '../../hooks/useAppI18n';
@@ -46,7 +46,6 @@ export const CallStats = (props: CallStatsProps) => {
   const [publishAudioBitrate, setPublishAudioBitrate] = useState('-');
   const [subscribeAudioBitrate, setSubscribeAudioBitrate] = useState('-');
   const previousStats = useRef<CallStatsReport>(undefined);
-  const { useCallStatsReport } = useCallStateHooks();
   const callStatsReport = useCallStatsReport();
 
   useEffect(() => {
@@ -175,6 +174,10 @@ export const CallStats = (props: CallStatsProps) => {
               value={toFrameSize(callStatsReport.publisherStats)}
             />
             <StatCard
+              label={t('callStats.cameraResolution.label', 'Camera resolution')}
+              value={toCameraFrameSize(callStatsReport.publisherStats)}
+            />
+            <StatCard
               label={t(
                 'callStats.publishQualityDropReason.label',
                 'Publish quality drop reason',
@@ -271,21 +274,24 @@ export const CallStats = (props: CallStatsProps) => {
   );
 };
 
-const toFrameSize = (stats: AggregatedStatsReport) => {
-  const {
-    highestFrameWidth: w,
-    highestFrameHeight: h,
-    highestFramesPerSecond: fps,
-  } = stats;
-  let size = `-`;
-  if (w && h) {
-    size = `${w}x${h}`;
-    if (fps) {
-      size += `@${fps}fps.`;
-    }
-  }
-  return size;
+const formatFrameSize = (w?: number, h?: number, fps?: number) => {
+  if (!w || !h) return '-';
+  return fps == null ? `${w}x${h}` : `${w}x${h}@${Math.round(fps)}fps.`;
 };
+
+const toFrameSize = (stats: AggregatedStatsReport) =>
+  formatFrameSize(
+    stats.highestFrameWidth,
+    stats.highestFrameHeight,
+    stats.highestFramesPerSecond || undefined,
+  );
+
+/**
+ * The resolution and frame rate the camera captures, before any video filters.
+ * A camera that is on but frozen reports 0 fps, which is worth showing.
+ */
+const toCameraFrameSize = ({ cameraCapture: c }: AggregatedStatsReport) =>
+  formatFrameSize(c?.frameWidth, c?.frameHeight, c?.frameRate);
 
 const formatCodec = (callStatsReport: CallStatsReport): string => {
   const { codecPerTrackType } = callStatsReport.publisherStats;

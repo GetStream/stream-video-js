@@ -1,8 +1,10 @@
 import { OwnCapability, SfuModels } from '@stream-io/video-client';
 import {
   Restricted,
-  useCallStateHooks,
   type UseInputMediaDeviceOptions,
+  useMicrophoneState,
+  useLocalParticipant,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
@@ -10,7 +12,6 @@ import { Badge } from '../Badge';
 import { CompositeButton, CompositeButtonProps } from '../Button';
 import { DeviceSelectorAudioInput } from '../DeviceSettings';
 import { PermissionNotification } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
@@ -39,10 +40,10 @@ export const ToggleAudioPreviewButton = (
     ...restCompositeButtonProps
   } = props;
   const { t } = useI18n();
-  const { useMicrophoneState, useLocalParticipant } = useCallStateHooks();
   const {
     microphone,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     optionsAwareIsMute,
     isTogglePending,
@@ -84,7 +85,7 @@ export const ToggleAudioPreviewButton = (
         )}
         variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
         disabled={
-          !hasBrowserPermission || (!optimisticUpdates && isTogglePending)
+          isBrowserPermissionBlocked || (!optimisticUpdates && isTogglePending)
         }
         data-testid={
           optionsAwareIsMute
@@ -135,10 +136,10 @@ export const ToggleAudioPublishingButton = (
   const { hasPermission, requestPermission, isAwaitingPermission } =
     useRequestPermission('send-audio');
 
-  const { useMicrophoneState, useLocalParticipant } = useCallStateHooks();
   const {
     microphone,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     isTogglePending,
     optionsAwareIsMute,
@@ -204,7 +205,7 @@ export const ToggleAudioPublishingButton = (
             caption={caption}
             variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
             disabled={
-              !hasBrowserPermission ||
+              isBrowserPermissionBlocked ||
               !hasPermission ||
               // disable button while the toggle action is pending when not using optimistic updates
               (!optimisticUpdates && isTogglePending)

@@ -33,6 +33,18 @@ export const isWebKit = () => {
 };
 
 /**
+ * Checks whether the current runtime is iOS or iPadOS, in any browser or
+ * WebView (all of them run on WebKit there).
+ */
+export const isIOS = () => {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/.test(ua)) return true;
+  // iPadOS requests desktop sites by default and reports itself as a Mac
+  return /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+};
+
+/**
  * Checks whether the current browser is Firefox.
  */
 export const isFirefox = () => {
@@ -46,6 +58,17 @@ export const isFirefox = () => {
 export const isChrome = () => {
   if (typeof navigator === 'undefined') return false;
   return navigator.userAgent?.includes('Chrome');
+};
+
+/**
+ * Checks whether the current runtime is a Chromium-based browser or WebView
+ * on Android (Chrome, Samsung Internet, Edge, Android WebView, ...). They all
+ * share Chromium's Android audio stack.
+ */
+export const isAndroidChromium = () => {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /Android/.test(ua) && /Chrome\//.test(ua);
 };
 
 /**

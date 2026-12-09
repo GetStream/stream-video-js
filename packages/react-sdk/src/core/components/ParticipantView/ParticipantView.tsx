@@ -9,12 +9,11 @@ import {
 import clsx from 'clsx';
 import {
   hasAudio,
-  hasScreenShareAudio,
   hasVideo,
   StreamVideoParticipant,
   VideoTrackType,
 } from '@stream-io/video-client';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useIncomingVideoSettings } from '@stream-io/video-react-bindings';
 
 import { Audio } from '../Audio';
 import { Video, VideoProps } from '../Video';
@@ -87,12 +86,17 @@ export const ParticipantView = memo(
       },
       ref,
     ) {
-      const { isLocalParticipant, isSpeaking, isDominantSpeaker, sessionId } =
-        participant;
+      const {
+        isLocalParticipant,
+        isSpeaking,
+        isDominantSpeaker,
+        sessionId,
+        audioStream,
+        screenShareAudioStream,
+      } = participant;
 
       const hasAudioTrack = hasAudio(participant);
       const hasVideoTrack = hasVideo(participant);
-      const hasScreenShareAudioTrack = hasScreenShareAudio(participant);
 
       const [trackedElement, setTrackedElement] =
         useState<HTMLDivElement | null>(null);
@@ -111,7 +115,6 @@ export const ParticipantView = memo(
         trackType,
       });
 
-      const { useIncomingVideoSettings } = useCallStateHooks();
       const { isParticipantVideoEnabled } = useIncomingVideoSettings();
 
       const participantViewContextValue = useMemo(
@@ -166,10 +169,10 @@ export const ParticipantView = memo(
             {/* mute the local participant, as we don't want to hear ourselves */}
             {!isLocalParticipant && !muteAudio && (
               <>
-                {hasAudioTrack && (
+                {audioStream && (
                   <Audio participant={participant} trackType="audioTrack" />
                 )}
-                {hasScreenShareAudioTrack && (
+                {screenShareAudioStream && (
                   <Audio
                     participant={participant}
                     trackType="screenShareAudioTrack"

@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-  xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
   <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -17,6 +16,23 @@
       android:taskAffinity=""
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+    <!-- Opts the app into the system call log. Disabled by default; toggled at runtime by the
+         `callsHistory` setup option (see CallBackActivity). -->
+    <activity
+      android:name="io.getstream.rn.callingx.CallBackActivity"
+      android:enabled="false"
+      android:excludeFromRecents="true"
+      android:exported="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.telecom.action.CALL_BACK" />
+        <!-- Required: Telecom resolves the callback as an implicit activity intent. -->
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+
     <service
       android:name="io.getstream.rn.callingx.notifications.NotificationReceiverService"
       android:exported="false" />
@@ -26,12 +42,12 @@
       android:enabled="true"
       android:exported="false"
       android:foregroundServiceType="phoneCall|microphone|camera"
-      android:stopWithTask="true" />
+      />
 
     <service
       android:name="io.getstream.rn.callingx.StreamMessagingService"
       android:exported="false">
-      <intent-filter>
+      <intent-filter android:priority="0">
         <action android:name="com.google.firebase.MESSAGING_EVENT" />
       </intent-filter>
     </service>
@@ -53,9 +69,5 @@
       </intent-filter>
     </receiver>
 
-    <!-- Remove default FCM service so StreamMessagingService is the single handler -->
-    <service
-      android:name="io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService"
-      tools:node="remove" />
   </application>
 </manifest>

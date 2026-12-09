@@ -5,8 +5,8 @@ import {
   GenericMenu,
   GenericMenuButtonItem,
   Icon,
-  useCallStateHooks,
   useMenuContext,
+  useHasOngoingScreenShare,
 } from '@stream-io/video-react-sdk';
 import { LayoutMap } from '../hooks';
 import { useAppI18n } from '../hooks/useAppI18n';
@@ -112,10 +112,10 @@ const DropdownMenu = ({
   return (
     <DropDownSelect
       icon={LayoutMap[selectedLayout].icon || 'grid'}
-      defaultSelectedIndex={Object.keys(LayoutMap).findIndex(
+      selectedIndex={Object.keys(LayoutMap).findIndex(
         (k) => k === selectedLayout,
       )}
-      defaultSelectedLabel={layoutLabel(t, selectedLayout)}
+      selectedLabel={layoutLabel(t, selectedLayout)}
       handleSelect={handleSelect}
     >
       {(Object.keys(LayoutMap) as Array<keyof typeof LayoutMap>)
@@ -137,7 +137,6 @@ const Menu = ({
   selectedLayout,
   visualType = LayoutSelectorType.DROPDOWN,
 }: LayoutSelectorProps) => {
-  const { useHasOngoingScreenShare } = useCallStateHooks();
   const hasScreenShare = useHasOngoingScreenShare();
 
   const canScreenshare = (key: string) =>

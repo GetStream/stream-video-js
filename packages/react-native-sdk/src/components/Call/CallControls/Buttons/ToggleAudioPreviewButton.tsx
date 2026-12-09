@@ -1,7 +1,8 @@
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useMicrophoneState } from '@stream-io/video-react-bindings';
 import React from 'react';
 import { Mic, MicOff, ControlButtonIcon } from '../../../../icons';
 import { CallControlsButton } from './CallControlsButton';
+import { ButtonTestIds } from '../../../../constants/TestIds';
 
 /**
  * Props for the Toggle Audio preview button
@@ -20,7 +21,6 @@ export type ToggleAudioPreviewButtonProps = {
 export const ToggleAudioPreviewButton = ({
   onPressHandler,
 }: ToggleAudioPreviewButtonProps) => {
-  const { useMicrophoneState } = useCallStateHooks();
   const { optimisticIsMute, microphone } = useMicrophoneState();
 
   const onPress = async () => {
@@ -32,7 +32,15 @@ export const ToggleAudioPreviewButton = ({
   };
 
   return (
-    <CallControlsButton onPress={onPress} turnedOn={!optimisticIsMute}>
+    <CallControlsButton
+      onPress={onPress}
+      testID={
+        optimisticIsMute
+          ? ButtonTestIds.MICROPHONE_DISABLED
+          : ButtonTestIds.MICROPHONE_ENABLED
+      }
+      turnedOn={!optimisticIsMute}
+    >
       <ControlButtonIcon
         icon={Mic}
         iconOff={MicOff}

@@ -33,7 +33,7 @@ static BOOL isAppInForeground(void) {
     return state != UIApplicationStateBackground;
 }
 
-// Extracts CallKit-display fields from the Stream payload and reports the
+// Extracts system-call-display fields from the Stream payload and reports the
 // incoming call via Callingx.
 static void reportIncomingCallFromStreamPayload(NSDictionary *streamPayload,
                                                 void (^_Nullable completion)(void)) {
@@ -42,8 +42,7 @@ static void reportIncomingCallFromStreamPayload(NSDictionary *streamPayload,
     NSString *createdByDisplayName = streamPayload[@"created_by_display_name"];
     NSString *createdCallerName = callDisplayName.length > 0 ? callDisplayName : createdByDisplayName;
     NSString *localizedCallerName = createdCallerName.length > 0 ? createdCallerName : DEFAULT_DISPLAY_NAME;
-    NSString *createdById = streamPayload[@"created_by_id"];
-    NSString *handle = createdById.length > 0 ? createdById : localizedCallerName;
+    NSString *handle = callCid;
     NSString *videoIncluded = streamPayload[@"video"];
     BOOL hasVideo = [videoIncluded isEqualToString:@"false"] ? NO : YES;
 
@@ -163,7 +162,7 @@ static void reportIncomingCallFromStreamPayload(NSDictionary *streamPayload,
     if (!mustReport &&
         [Callingx shouldSkipIncomingPushInForeground] &&
         isAppInForeground()) {
-        // Foreground skip: hide CallKit, let JS render the ringing UI.
+        // Foreground skip: hide the system call UI, let JS render the ringing UI.
         [VoipNotificationsManager didReceiveIncomingPushWithPayload:payload forType:type];
         if (completion) {
             completion();

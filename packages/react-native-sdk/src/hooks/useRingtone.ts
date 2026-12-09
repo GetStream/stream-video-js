@@ -1,15 +1,15 @@
 import { useEffect } from 'react';
-import { AppState, NativeModules, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import {
   useCall,
-  useCallStateHooks,
   useCalls,
+  useCallCallingState,
 } from '@stream-io/video-react-bindings';
 import { StreamVideoRN } from '../utils/StreamVideoRN';
 import { getCallingxLibIfAvailable } from '../utils/push/libs/callingx';
+import NativeManager from '../native/NativeStreamInCallManager';
 
-const NativeManager = NativeModules.StreamInCallManager;
 const CallingxModule = getCallingxLibIfAvailable();
 
 const ACTIVE_CALLING_STATES: CallingState[] = [
@@ -81,7 +81,6 @@ export const useRingtone = ({
   const call = useCall();
   const cid = call?.cid;
   const isCallCreatedByMe = call?.isCreatedByMe;
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const calls = useCalls();
 

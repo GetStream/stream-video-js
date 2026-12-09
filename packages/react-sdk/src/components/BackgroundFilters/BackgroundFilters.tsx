@@ -7,15 +7,20 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useCameraState,
+  useCallStatsReport,
+} from '@stream-io/video-react-bindings';
 import { Call, disposeOfMediaStream } from '@stream-io/video-client';
 import {
   BackgroundBlurLevel,
   BackgroundEffectOptions,
+  BackgroundProcessor,
+  createVirtualBackground,
   isMediaPipePlatformSupported,
   loadMediaPipe,
   PerformanceStats,
-  VirtualBackground,
 } from '@stream-io/video-filters-web';
 import type {
   BackgroundFiltersPerformance,
@@ -78,7 +83,6 @@ const determineEngine = async (
  * `MediaStreamTrack.stats` (currently Chromium-only).
  */
 const useTrackFramesPerSecond = (call: Call | undefined) => {
-  const { useCameraState } = useCallStateHooks();
   const { rootMediaStream } = useCameraState();
   const [fps, setFps] = useState<number | undefined>(undefined);
   const trackId = rootMediaStream?.getVideoTracks()[0]?.id;
@@ -169,7 +173,6 @@ export const BackgroundFiltersProvider = (
   } = props;
 
   const call = useCall();
-  const { useCallStatsReport } = useCallStateHooks();
   const callStatsReport = useCallStatsReport();
 
   const [backgroundFilter, setBackgroundFilter] = useState(bgFilterFromProps);
@@ -442,7 +445,7 @@ const useRenderer = (
     segmentationOptions,
   };
 
-  const processorRef = useRef<VirtualBackground | undefined>(undefined);
+  const processorRef = useRef<BackgroundProcessor | undefined>(undefined);
 
   const start = useCallback(
     (
@@ -451,7 +454,7 @@ const useRenderer = (
       onStats?: (stats: PerformanceStats) => void,
     ) => {
       let outputStream: MediaStream | undefined;
-      let processor: VirtualBackground | undefined;
+      let processor: BackgroundProcessor | undefined;
 
       const output = new Promise<MediaStream>((resolve, reject) => {
         const options = optionsRef.current;
@@ -472,7 +475,7 @@ const useRenderer = (
           modelFilePath,
         });
 
-        processor = new VirtualBackground(
+        processor = createVirtualBackground(
           track,
           { ...options, basePath, modelPath: modelFilePath },
           { onError, onStats },

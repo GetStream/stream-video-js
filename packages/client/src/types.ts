@@ -274,6 +274,11 @@ export type ScreenShareSettings = {
    * Defaults to '' (no hint, browser's default behavior).
    * Use 'motion' for video content, 'detail' for presentations or documents, and 'text' for text-heavy content.
    *
+   * The hint also decides what the encoder gives up when bandwidth is short:
+   * 'motion' keeps the frame rate and lowers the resolution, while 'detail'
+   * and 'text' keep the resolution and lower the frame rate. Without a hint,
+   * the screen share keeps its resolution.
+   *
    * Please read the documentation for more information on content hints:
    * - https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/contentHint
    */
@@ -414,15 +419,14 @@ type StreamRNVideoSDKCallManagerRingingParams = {
   isRingingTypeCall: boolean;
 };
 
-type StreamRNVideoSDKCallManagerSetupParams =
-  StreamRNVideoSDKCallManagerRingingParams & {
-    cid: string;
-    defaultDevice: AudioSettingsRequest['default_device'];
-  };
-
 type StreamRNVideoSDKCallManagerStartParams =
   StreamRNVideoSDKCallManagerRingingParams & {
     cid: string;
+    /**
+     * The default audio output derived from the call settings
+     * (`getRNDefaultAudioDevice`); the stored call manager config may override it.
+     */
+    defaultDevice: AudioSettingsRequest['default_device'];
   };
 
 type StreamRNVideoSDKCallManagerStopParams =
@@ -453,6 +457,8 @@ type StreamRNVideoSDKEndCallReason =
   | 'unknown';
 
 type StreamRNVideoSDKCallingX = {
+  /** Releases native calling resources after this client's calls have left. */
+  terminateClient?: () => Promise<void>;
   /**
    * @param isCancelled - polled around the bridge's waits: registration is
    *   skipped, or undone, when it returns true. Supplied by the join attempt
@@ -469,8 +475,6 @@ type StreamRNVideoSDKCallingX = {
     reason?: StreamRNVideoSDKEndCallReason,
   ) => Promise<void>;
   registerOutgoingCall: (call: Call) => Promise<void>;
-  wireAudioEngineSubscription: () => void;
-  unwireAudioEngineSubscription: () => void;
 };
 
 /**
@@ -503,20 +507,14 @@ export type StreamRNVideoSDKGlobals = {
   ringingCallLifecycle: StreamRNVideoSDKRingingCallLifecycle;
   callManager: {
     /**
-     * Sets up the in call manager.
-     */
-    setup({
-      defaultDevice,
-      isRingingTypeCall,
-      cid,
-    }: StreamRNVideoSDKCallManagerSetupParams): void;
-
-    /**
-     * Starts the in call manager.
+     * Starts the in call manager (fire-and-forget), once per join before the
+     * first publish. On iOS the native side gates the audio engine until the
+     * audio session is active, so the publish order does not matter.
      */
     start({
       isRingingTypeCall,
       cid,
+      defaultDevice,
     }: StreamRNVideoSDKCallManagerStartParams): void;
 
     /**
@@ -544,6 +542,15 @@ export type StreamRNVideoSDKGlobals = {
      * Checks whether a native device permission has been granted.
      */
     check(permission: 'microphone' | 'camera'): Promise<boolean>;
+
+    /**
+     * Reads the real native permission status. Read-only, never prompts.
+     * On Android, a denied permission is reported as `prompt`: a read-only
+     * check can't tell it apart from a never-requested one.
+     */
+    query?(
+      permission: 'microphone' | 'camera',
+    ): Promise<'granted' | 'denied' | 'prompt'>;
   };
   nativeEvents: {
     speechActivity: {
@@ -552,6 +559,13 @@ export type StreamRNVideoSDKGlobals = {
        * Returns an unsubscribe function.
        */
       subscribe(cb: (state: { isSoundDetected: boolean }) => void): () => void;
+    };
+    appForeground?: {
+      /**
+       * Subscribes to the app returning to the foreground (becoming active).
+       * Returns an unsubscribe function.
+       */
+      subscribe(cb: () => void): () => void;
     };
   };
 };
