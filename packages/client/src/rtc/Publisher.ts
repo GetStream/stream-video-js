@@ -773,9 +773,12 @@ export class Publisher extends BasePeerConnection {
       mid: extractMid(transceiver, transceiverIndex, sdp),
       stereo,
       dtx: isAudioTrack && !!audioSettings?.opus_dtx_enabled,
-      // Default RED to enabled when call settings have not arrived yet (e.g.
-      // during fast join) while still honoring explicit `false` from settings.
-      red: isAudioTrack && (audioSettings?.redundant_coding_enabled ?? true),
+      // Default RED to enabled only during fast join before call settings arrive;
+      // legacy calls keep opt-in behavior from audioSettings.redundant_coding_enabled.
+      red:
+        isAudioTrack &&
+        (audioSettings?.redundant_coding_enabled ??
+          this.sfuClient.isFastJoined),
       muted: !isTrackLive,
       codec: publishOption.codec,
       publishOptionId: publishOption.id,

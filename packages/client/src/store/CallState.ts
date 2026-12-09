@@ -17,6 +17,7 @@ import { CallingState } from './CallingState';
 import { isHttpsUrl } from '../coordinator/connection/utils';
 import type { HlsPlaybackState } from '../hls/types';
 import type { HlsPlaybackError } from '../hls/HLSPlayer';
+import type { E2EEManager } from '../rtc/e2ee/E2EEManager';
 import {
   type CallRecordingType,
   type ClosedCaptionsSettings,
@@ -1225,6 +1226,7 @@ export class CallState {
     callState: SfuCallState,
     currentSessionId: string,
     reconnectDetails?: ReconnectDetails,
+    e2ee?: E2EEManager,
   ) => {
     const { participants, participantCount, startedAt, pins, e2EeEnabled } =
       callState;
@@ -1244,6 +1246,13 @@ export class CallState {
             const key = trackTypeToParticipantStreamKey(orphan.trackType);
             if (key) {
               reconciledTracks[key] = orphan.track;
+              if (e2ee && orphan.receiver) {
+                e2ee.decrypt(
+                  orphan.receiver,
+                  p.userId,
+                  TrackType[orphan.trackType],
+                );
+              }
             }
           }
         }

@@ -102,6 +102,20 @@ export class Subscriber extends BasePeerConnection {
     if (state === 'closed') {
       return;
     }
+    const escalateFailedIceIfNeeded = () => {
+      if (
+        this.isDisposed ||
+        this.iceHasEverConnected ||
+        this.pc.iceConnectionState !== 'failed'
+      ) {
+        return;
+      }
+      this.onReconnectionNeeded?.(
+        WebsocketReconnectStrategy.REJOIN,
+        ReconnectReason.ICE_NEVER_CONNECTED,
+        this.peerType,
+      );
+    };
     const triggerFallback = () => {
       this.clearTurnFallback();
       if (this.isDisposed) return;
@@ -112,9 +126,13 @@ export class Subscriber extends BasePeerConnection {
       }
       if (s === 'closed') return;
       onBeforeFallback?.();
-      if (!this.applyTurnConfig(fullConfig)) return;
+      if (!this.applyTurnConfig(fullConfig)) {
+        escalateFailedIceIfNeeded();
+        return;
+      }
       void this.restartIce({ force: true }).catch((err) => {
         this.logger.warn('Failed to restart ICE for TURN fallback', err);
+        escalateFailedIceIfNeeded();
       });
     };
     if (state === 'failed') {
@@ -265,6 +283,7 @@ export class Subscriber extends BasePeerConnection {
    * instance with a new one (in case of migration).
    */
   detachEventHandlers() {
+    this.clearTurnFallback();
     super.detachEventHandlers();
     this.pc.removeEventListener('track', this.handleOnTrack);
     this.resolveOfferWait(true);
@@ -504,15 +523,27 @@ export class Subscriber extends BasePeerConnection {
           );
         }
       }
-      const sldPromise = this.pc.setLocalDescription(answer);
-      const sendAnswerPromise = this.sfuClient.sendAnswer({
-        peerType: PeerType.SUBSCRIBER,
-        sdp: answer.sdp || '',
-        negotiationId: subscriberOffer.negotiationId,
-      });
-      await sldPromise;
-      this.fireFirstAnswerDispatched();
-      await sendAnswerPromise;
+      if (this.sfuClient.isFastJoined) {
+        const sldPromise = this.pc.setLocalDescription(answer);
+        const sendAnswerPromise = this.sfuClient.sendAnswer({
+          peerType: PeerType.SUBSCRIBER,
+          sdp: answer.sdp || '',
+          negotiationId: subscriberOffer.negotiationId,
+        });
+        // Prevent unhandled rejection if setLocalDescription rejects before sendAnswerPromise is awaited.
+        void sendAnswerPromise.catch(() => undefined);
+        await sldPromise;
+        this.fireFirstAnswerDispatched();
+        await sendAnswerPromise;
+      } else {
+        await this.pc.setLocalDescription(answer);
+        this.fireFirstAnswerDispatched();
+        await this.sfuClient.sendAnswer({
+          peerType: PeerType.SUBSCRIBER,
+          sdp: answer.sdp || '',
+          negotiationId: subscriberOffer.negotiationId,
+        });
+      }
     } catch (err) {
       this.fireFirstAnswerDispatched();
       if (this.pc.signalingState === 'have-remote-offer') {

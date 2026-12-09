@@ -322,7 +322,11 @@ export class StreamSfuClient {
       this.logger.getLogLevel() === 'trace' && withRequestLogger(this.logger),
       withTimeout(rpcRequestTimeout, this.tracer?.trace),
     ].filter((v) => !!v);
-    this.rpc = createSignalClient({ baseUrl: server.url, interceptors });
+    this.rpc = createSignalClient({
+      baseUrl: server.url,
+      interceptors,
+      useCorsSimple: () => this.isFastJoined,
+    });
     this.fastJoinRpc = createFastJoinClient({
       baseUrl: server.url,
       interceptors,
@@ -490,6 +494,10 @@ export class StreamSfuClient {
     const timers = getTimers();
     timers.clearInterval(this.keepAliveInterval);
     timers.clearInterval(this.connectionCheckInterval);
+    clearTimeout(this.attachTimeout);
+    this.attachUnsubscribe?.();
+    this.attachUnsubscribe = undefined;
+    this.settleFastJoinAttach(false);
     this.onSignalClose?.(reason.trim());
   };
 
@@ -567,7 +575,13 @@ export class StreamSfuClient {
           sleep(StreamSfuClient.LEAVE_NOTIFY_GRACE_MS),
         ]);
       }
-      if (this.joinResponseTask.isResolved()) {
+      if (this.isFastJoined && !this.fastJoinAttached) {
+        // Leaving before the background FastJoin WS was even opened: skip
+        // notifyLeave so we do not open a brand-new WebSocket just to leave.
+        this.logger.debug(
+          '[leaveAndClose] fast-join WS not attached yet, skipping notifyLeave',
+        );
+      } else if (this.joinResponseTask.isResolved()) {
         await this.notifyLeave(reason);
       } else {
         this.logger.debug(
@@ -811,26 +825,29 @@ export class StreamSfuClient {
     if (this.fastJoinAttached || this.isLeaving || this.signalClosed) return;
     this.fastJoinAttached = true;
     this.ensureWebSocket();
-    const unsubscribe = this.dispatcher.on('joinResponse', this.tag, () => {
-      unsubscribe();
-      if (this.attachUnsubscribe === unsubscribe) {
+    const cleanupAttach = () => {
+      unsubscribeJoin();
+      unsubscribeError();
+      if (this.attachUnsubscribe === cleanupAttach) {
         this.attachUnsubscribe = undefined;
       }
       clearTimeout(this.attachTimeout);
-      this.settleFastJoinAttach(true);
-      this.keepAlive();
-    });
-    this.attachUnsubscribe = unsubscribe;
+    };
     const fail = (reason: string) => {
-      unsubscribe();
-      if (this.attachUnsubscribe === unsubscribe) {
-        this.attachUnsubscribe = undefined;
-      }
-      clearTimeout(this.attachTimeout);
+      cleanupAttach();
       this.settleFastJoinAttach(false);
       this.tracer?.trace('fastJoinAttachFailed', reason);
       this.close(StreamSfuClient.ERROR_CONNECTION_UNHEALTHY, reason);
     };
+    const unsubscribeJoin = this.dispatcher.on('joinResponse', this.tag, () => {
+      cleanupAttach();
+      this.settleFastJoinAttach(true);
+      this.keepAlive();
+    });
+    const unsubscribeError = this.dispatcher.on('error', this.tag, (e) => {
+      fail(`Fast join attach rejected: ${e.error?.message ?? 'unknown error'}`);
+    });
+    this.attachUnsubscribe = cleanupAttach;
     this.attachTimeout = setTimeout(
       () => fail('Fast join attach timed out'),
       StreamSfuClient.FAST_JOIN_ATTACH_TIMEOUT_MS,

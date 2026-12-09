@@ -145,7 +145,10 @@ export const requestFastJoin = async (
   for (let attempt = 0; ; attempt++) {
     if (isSuperseded()) return;
     try {
-      await streamClient.tokenManager.tokenReady();
+      await Promise.all([
+        streamClient.tokenManager.tokenReady(),
+        streamClient.guestUserCreatePromise,
+      ]);
       const { data } = await streamClient.doAxiosRequest<
         FastJoinCallResponse,
         FastJoinCallRequest
@@ -223,9 +226,14 @@ export const requestPinnedJoin = async (
   body: JoinCallRequest,
   targetSfuId: string,
 ): Promise<JoinCallResponse> => {
-  await streamClient.tokenManager.tokenReady();
+  await Promise.all([
+    streamClient.tokenManager.tokenReady(),
+    streamClient.guestUserCreatePromise,
+  ]);
   const params = new URLSearchParams({ sfu_id: targetSfuId });
-  const connectionId = (streamClient as { connectionId?: string }).connectionId;
+  const connectionId =
+    streamClient._getConnectionID?.() ??
+    (streamClient as { connectionId?: string }).connectionId;
   if (connectionId) {
     params.set('connection_id', connectionId);
   }
@@ -249,7 +257,10 @@ export const reportSfuProbeFeedback = async (
   body: ReportSFUProbeFeedbackRequest,
 ): Promise<void> => {
   if (!body.probes.length) return;
-  await streamClient.tokenManager.tokenReady();
+  await Promise.all([
+    streamClient.tokenManager.tokenReady(),
+    streamClient.guestUserCreatePromise,
+  ]);
   const url = `${streamClient.baseURL}/api/v2/video/call/${encodeURIComponent(type)}/${encodeURIComponent(id)}/sfu_probe_feedback`;
   await streamClient.doAxiosRequest<
     Record<string, never>,

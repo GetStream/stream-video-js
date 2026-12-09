@@ -234,6 +234,14 @@ export class AdaptiveAudioJitterBufferController {
       return;
     }
 
+    if (
+      this.disposed ||
+      this.tracked.get(entry.receiver) !== entry ||
+      (entry.track.readyState as MediaStreamTrackState) === 'ended'
+    ) {
+      return;
+    }
+
     if (!snapshot) return;
     const prev = entry.prev;
     entry.prev = snapshot;

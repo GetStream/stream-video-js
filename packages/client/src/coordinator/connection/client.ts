@@ -145,6 +145,7 @@ export class StreamClient {
   private static readonly LOCATION_HINT_FAILURE_COOLDOWN_MS = 30_000;
   private resolvedLocationHint?: string;
   private locationHintFailedAt = 0;
+  private locationHintInFlight?: Promise<string>;
 
   /**
    * Returns the last successfully resolved location hint (non-'ERR'), if any,
@@ -162,6 +163,9 @@ export class StreamClient {
       this.resolvedLocationHint = hint;
       return hint;
     }
+    if (this.locationHintInFlight) {
+      return this.locationHintInFlight;
+    }
     const now = Date.now();
     if (
       this.locationHintFailedAt > 0 &&
@@ -174,15 +178,22 @@ export class StreamClient {
       hintUrl ?? this.options.locationHintUrl,
       timeout ?? this.options.locationHintTimeout,
       this.options.locationHintMaxAttempts,
-    ).then((result) => {
-      if (result && result !== 'ERR') {
-        this.resolvedLocationHint = result;
-        this.locationHintFailedAt = 0;
-      } else {
-        this.locationHintFailedAt = Date.now();
-      }
-      return result;
-    });
+    )
+      .then((result) => {
+        if (result && result !== 'ERR') {
+          this.resolvedLocationHint = result;
+          this.locationHintFailedAt = 0;
+        } else {
+          this.locationHintFailedAt = Date.now();
+        }
+        return result;
+      })
+      .finally(() => {
+        if (this.locationHintInFlight === pending) {
+          this.locationHintInFlight = undefined;
+        }
+      });
+    this.locationHintInFlight = pending;
     this.locationHint = pending;
     return pending;
   };
@@ -276,22 +287,36 @@ export class StreamClient {
     // we generate the client id client side
     this.userID = user.id;
     this.anonymous = false;
-    await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, false);
-    this._setUser(user);
+    // Set up connectionIdPromise BEFORE any async yield (including deferWs hold)
+    // so both legacy doAxiosRequest() callers and fast_join watch/retry callers
+    // always observe a pending connectionIdPromise rather than `undefined`.
+    this._setupConnectionIdPromise();
 
-    if (opts?.deferWs) {
-      await this.waitForFastJoinWsHold();
+    const task = (async () => {
+      await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, false);
       if (this.userID !== user.id) {
         return;
       }
-    }
+      this._setUser(user);
 
-    this.connectUserTask = this.openConnection();
+      if (opts?.deferWs) {
+        await this.waitForFastJoinWsHold();
+        if (this.userID !== user.id) {
+          return;
+        }
+      }
+
+      addConnectionEventListeners(this.updateNetworkConnectionStatus);
+      return await this.openConnection();
+    })();
+    this.connectUserTask = task;
 
     try {
-      addConnectionEventListeners(this.updateNetworkConnectionStatus);
-      return await this.connectUserTask;
+      return await task;
     } catch (err) {
+      if (this.connectUserTask === task) {
+        this.connectUserTask = null;
+      }
       if (this.persistUserOnConnectionFailure) {
         // cleanup client to allow the user to retry connectUser again
         await this.closeConnection();
@@ -356,7 +381,9 @@ export class StreamClient {
       return;
     }
 
-    this._setupConnectionIdPromise();
+    if (!this.isConnectionIdPromisePending) {
+      this._setupConnectionIdPromise();
+    }
 
     this.clientID = `${this.userID}--${generateUUIDv4()}`;
     const newWsPromise = this.connect();
@@ -379,12 +406,22 @@ export class StreamClient {
     delete this.userID;
 
     this.anonymous = false;
+    this.connectUserTask = null;
+    // Flush any deferred WS hold waiters so an in-flight connectUser() exits promptly.
+    this.fastJoinWsHoldCount = 0;
+    if (this.deferredWsResolvers.length) {
+      const resolvers = this.deferredWsResolvers.splice(0);
+      resolvers.forEach((r) => r());
+    }
 
     await this.closeConnection(timeout);
     removeConnectionEventListeners(this.updateNetworkConnectionStatus);
 
     this.tokenManager.reset();
 
+    if (this.isConnectionIdPromisePending) {
+      this.rejectConnectionId?.(new Error('User disconnected'));
+    }
     this.connectionIdPromiseSafe = undefined;
     this.rejectConnectionId = undefined;
     this.resolveConnectionId = undefined;
@@ -421,7 +458,9 @@ export class StreamClient {
     tokenOrProvider: TokenOrProvider,
   ) => {
     addConnectionEventListeners(this.updateNetworkConnectionStatus);
-    this._setupConnectionIdPromise();
+    if (!this.isConnectionIdPromisePending) {
+      this._setupConnectionIdPromise();
+    }
 
     this.anonymous = true;
     await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, true);

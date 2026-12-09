@@ -159,8 +159,19 @@ export const withRequestTracer = (trace: Trace): RpcInterceptor => {
  * back to standard `application/json` TwirpFetchTransport for that call and
  * all subsequent calls on this transport instance.
  */
+type CorsSimpleTwirpOptions = TwirpOptions & {
+  useCorsSimple?: () => boolean;
+};
+
 class CorsSimpleTwirpTransport extends TwirpFetchTransport {
   private fallbackToStandard = false;
+  private readonly useCorsSimple?: () => boolean;
+
+  constructor(options: CorsSimpleTwirpOptions) {
+    const { useCorsSimple, ...twirpOptions } = options;
+    super(twirpOptions);
+    this.useCorsSimple = useCorsSimple;
+  }
 
   override unary<I extends object, O extends object>(
     method: MethodInfo<I, O>,
@@ -170,6 +181,7 @@ class CorsSimpleTwirpTransport extends TwirpFetchTransport {
     if (
       this.fallbackToStandard ||
       typeof window === 'undefined' ||
+      (this.useCorsSimple && !this.useCorsSimple()) ||
       (options as TwirpOptions).sendJson === false
     ) {
       return super.unary(method, input, options);
@@ -213,6 +225,7 @@ class CorsSimpleTwirpTransport extends TwirpFetchTransport {
             const std = super.unary(method, input, options);
             void std.status.catch(() => undefined);
             void std.trailers.catch(() => undefined);
+            void std.response.catch(() => undefined);
             defHeader.resolve(await std.headers);
             return await std.response;
           }
@@ -240,7 +253,7 @@ class CorsSimpleTwirpTransport extends TwirpFetchTransport {
           if ((reason as { name?: string })?.name === 'AbortError') {
             const msg =
               reason instanceof Error ? reason.message : String(reason);
-            throw new RpcError(msg, 'canceled');
+            throw new RpcError(msg, 'cancelled');
           }
           throw new RpcError(
             reason instanceof Error ? reason.message : String(reason),
@@ -285,11 +298,14 @@ class CorsSimpleTwirpTransport extends TwirpFetchTransport {
  *
  * @param options the twirp options.
  */
-export const createSignalClient = (options?: TwirpOptions) => {
-  const transport = new CorsSimpleTwirpTransport({
+export const createSignalClient = (options?: CorsSimpleTwirpOptions) => {
+  const merged = {
     ...defaultOptions,
     ...options,
-  });
+  };
+  const transport = options?.useCorsSimple
+    ? new CorsSimpleTwirpTransport(merged)
+    : new TwirpFetchTransport(merged);
 
   return new SignalServerClient(transport);
 };

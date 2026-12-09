@@ -48,7 +48,7 @@ export abstract class BasePeerConnection {
   private onPeerConnectionStateChange?: OnPeerConnectionStateChange;
   protected onRemoteTrackUnmute?: OnRemoteTrackUnmute;
   private readonly iceRestartDelay: number;
-  private iceHasEverConnected = false;
+  protected iceHasEverConnected = false;
   private localCandidatesGathered = 0;
   private iceRestartTimeout?: NodeJS.Timeout;
   private preConnectStuckTimeout?: NodeJS.Timeout;
@@ -84,7 +84,7 @@ export abstract class BasePeerConnection {
       enableTracing,
       clientPublishOptions,
       e2ee,
-      iceRestartDelay = 1000,
+      iceRestartDelay = 2500,
       statsTimestampDriftThresholdMs = 0,
       precreatedPeerConnection,
     }: BasePeerConnectionOpts,
@@ -411,8 +411,25 @@ export abstract class BasePeerConnection {
       }
     }
 
+    if (this.isDisposed) return;
+
     // we can't recover from a failed connection state (contrary to ICE)
     if (state === 'failed') {
+      const { callingState } = this.state;
+      if (
+        callingState === CallingState.OFFLINE ||
+        callingState === CallingState.RECONNECTING ||
+        (callingState === CallingState.JOINING && this.iceHasEverConnected) ||
+        this.isIceRestarting
+      ) {
+        return;
+      }
+      if (!this.iceHasEverConnected && this.shouldDeferPreConnectIceFailure()) {
+        this.logger.info(
+          'PeerConnection failed before connected while TURN fallback is pending, deferring REJOIN',
+        );
+        return;
+      }
       const reason = this.iceHasEverConnected
         ? ReconnectReason.CONNECTION_FAILED
         : ReconnectReason.ICE_NEVER_CONNECTED;
