@@ -6987,7 +6987,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typescript: "npm:^6.0.3"
   peerDependencies:
-    "@stream-io/react-native-webrtc": ^145.4.2 || ^156.0.0
+    "@stream-io/react-native-webrtc": ^156.0.0
     react-native: "*"
   languageName: unknown
   linkType: soft
@@ -7009,7 +7009,7 @@ __metadata:
   peerDependencies:
     "@react-native-firebase/app": ">=23.0.0"
     "@react-native-firebase/messaging": ">=23.0.0"
-    "@stream-io/react-native-webrtc": ^145.4.2 || ^156.0.0
+    "@stream-io/react-native-webrtc": ^156.0.0
     react: "*"
     react-native: "*"
   languageName: unknown
@@ -7131,7 +7131,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typescript: "npm:^6.0.3"
   peerDependencies:
-    "@stream-io/react-native-webrtc": ^145.4.2 || ^156.0.0
+    "@stream-io/react-native-webrtc": ^156.0.0
     react-native: "*"
   languageName: unknown
   linkType: soft
@@ -7431,7 +7431,7 @@ __metadata:
     "@react-native-firebase/messaging": ">=17.5.0"
     "@stream-io/noise-cancellation-react-native": ">=0.1.0"
     "@stream-io/react-native-callingx": ">=0.1.0"
-    "@stream-io/react-native-webrtc": ^145.4.2 || ^156.0.0
+    "@stream-io/react-native-webrtc": ^156.0.0
     "@stream-io/video-filters-react-native": ">=0.1.0"
     expo: ">=47.0.0"
     expo-notifications: "*"
