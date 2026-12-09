@@ -10,11 +10,10 @@ import { ErrorCode } from '../gen/video/sfu/models/models';
 import { sleep } from '../coordinator/connection/utils';
 
 /**
- * One SFU offered by the coordinator's `fast_join`. The token and the setup
- * grant are valid for this SFU only.
+ * One SFU offered by the coordinator's `fast_join`. The token is valid for this
+ * SFU only; call creation settings live on the shard bus.
  */
 export type FastJoinCandidate = Credentials & {
-  setup_grant: string;
   selection_reason?: string;
 };
 
