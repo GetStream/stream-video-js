@@ -32,6 +32,16 @@ const candidate = {
 
 describe('isFastJoinUnavailable', () => {
   it('detects coordinators and apps without the fast join', () => {
+    expect(isFastJoinUnavailable(apiError(404, 143))).toBe(true);
+    expect(
+      isFastJoinUnavailable(
+        apiError(
+          404,
+          143,
+          'FastJoinCall failed with error: "fast_join is turned off for this app; join with join"',
+        ),
+      ),
+    ).toBe(true);
     expect(isFastJoinUnavailable(apiError(404, 114))).toBe(true);
     expect(isFastJoinUnavailable(apiError(404, null))).toBe(true);
     expect(isFastJoinUnavailable(apiError(404, 16, 'route not found'))).toBe(

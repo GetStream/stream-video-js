@@ -211,6 +211,8 @@ export class StreamSfuClient {
   private migrateAwayTimeout?: NodeJS.Timeout;
   private attachTimeout?: NodeJS.Timeout;
   private attachUnsubscribe?: () => void;
+  private fastJoinAttachTask = promiseWithResolvers<boolean>();
+  private fastJoinAttachSettled = false;
   private readonly pingIntervalInMs = 5 * 1000;
   private readonly unhealthyTimeoutInMs = this.pingIntervalInMs * 2 + 2 * 1000;
   private readonly connectionCheckIntervalInMs = Math.round(
@@ -525,6 +527,7 @@ export class StreamSfuClient {
     clearTimeout(this.attachTimeout);
     this.attachUnsubscribe?.();
     this.attachUnsubscribe = undefined;
+    this.settleFastJoinAttach(false);
     this.abortController.abort();
     this.migrationTask?.resolve();
     // Settle a pending `joinResponseTask` so `leaveAndClose`, `join()`, and
@@ -769,6 +772,36 @@ export class StreamSfuClient {
     }
   };
 
+  private settleFastJoinAttach = (attached: boolean) => {
+    if (this.fastJoinAttachSettled) return;
+    this.fastJoinAttachSettled = true;
+    this.fastJoinAttachTask.resolve(attached);
+  };
+
+  /**
+   * Waits for the background `attachFastJoin` WebSocket handshake to finish.
+   * Resolves `true` immediately if this client did not use FastJoin or already
+   * attached, and `false` on attach failure, disposal, or timeout.
+   */
+  waitForFastJoinAttach = async (
+    timeoutMs: number = StreamSfuClient.FAST_JOIN_ATTACH_TIMEOUT_MS,
+  ): Promise<boolean> => {
+    if (!this.isFastJoined) return true;
+    if (this.signalClosed || this.isLeaving) return false;
+    if (this.fastJoinAttachSettled) return this.fastJoinAttachTask.promise;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.fastJoinAttachTask.promise,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   /**
    * Attaches the websocket to the participant that `FastJoin` created.
    * The SFU holds the events until then, and removes the participant if no
@@ -784,6 +817,7 @@ export class StreamSfuClient {
         this.attachUnsubscribe = undefined;
       }
       clearTimeout(this.attachTimeout);
+      this.settleFastJoinAttach(true);
       this.keepAlive();
     });
     this.attachUnsubscribe = unsubscribe;
@@ -793,6 +827,7 @@ export class StreamSfuClient {
         this.attachUnsubscribe = undefined;
       }
       clearTimeout(this.attachTimeout);
+      this.settleFastJoinAttach(false);
       this.tracer?.trace('fastJoinAttachFailed', reason);
       this.close(StreamSfuClient.ERROR_CONNECTION_UNHEALTHY, reason);
     };

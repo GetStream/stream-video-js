@@ -80,7 +80,10 @@ export type FastJoinOutcome =
 const MAX_SERVER_UNAVAILABLE_ATTEMPTS = 5;
 const MAX_RETRYABLE_ATTEMPTS = 5;
 const CODE_NO_SERVER_AVAILABLE = 101;
-const CODE_FAST_JOIN_DISABLED = 114;
+const CODE_FAST_JOIN_DISABLED = 143;
+// Factory/3RTT coordinators returned 114 before fast_join reached master (where
+// 114 is a chat code). Only read on 404 from the fast_join route.
+const CODE_FAST_JOIN_DISABLED_LEGACY = 114;
 const CODE_NOT_FOUND = 16;
 
 /**
@@ -91,7 +94,13 @@ export const isFastJoinUnavailable = (err: unknown): boolean => {
   const status = getStatus(err);
   if (status !== 404) return false;
   if (!(err instanceof ErrorFromResponse)) return true; // not a JSON error
-  if (err.code === CODE_FAST_JOIN_DISABLED || !err.code) return true;
+  if (
+    err.code === CODE_FAST_JOIN_DISABLED ||
+    err.code === CODE_FAST_JOIN_DISABLED_LEGACY ||
+    !err.code
+  ) {
+    return true;
+  }
   // with the handler name, the call or the user is gone: the join fails
   return (
     err.code === CODE_NOT_FOUND &&

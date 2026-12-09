@@ -1528,6 +1528,7 @@ export class Call {
     if (
       this.fastJoinRequested &&
       !this.hasJoinedOnce &&
+      !this.enableHlsPlayback &&
       this.reconnectStrategy === WebsocketReconnectStrategy.UNSPECIFIED &&
       !data?.migrating_from
     ) {
@@ -1559,6 +1560,11 @@ export class Call {
         }
         return;
       }
+      // Release any held coordinator WS immediately so the legacy join fallback
+      // does not stall waiting for the fast-join hold timer.
+      const release = this.pendingFastJoinCoordWsRelease;
+      this.pendingFastJoinCoordWsRelease = undefined;
+      release?.();
       // this attempt and the next ones use the regular join
       this.fastJoinRequested = false;
     }
@@ -2391,7 +2397,9 @@ export class Call {
   private applyCoordinatorJoinResponse = async (
     response: Pick<JoinCallResponse, 'call' | 'members' | 'own_capabilities'>,
     data: JoinCallData | undefined,
+    opts?: { subscribedToCall?: boolean; skipAccept?: boolean },
   ) => {
+    const subscribedToCall = opts?.subscribedToCall ?? true;
     const joinLeaveGeneration = this.leaveGeneration;
     this.state.updateFromCallResponse(response.call);
     this.state.setMembers(response.members);
@@ -2404,14 +2412,25 @@ export class Call {
     const isReconnecting =
       this.reconnectStrategy !== WebsocketReconnectStrategy.UNSPECIFIED;
 
-    if (!isReconnecting && this.ringing && !this.isCreatedByMe) {
+    if (
+      !opts?.skipAccept &&
+      !isReconnecting &&
+      this.ringing &&
+      !this.isCreatedByMe
+    ) {
       // signals other users that I have accepted the incoming call.
       await this.accept();
       if (this.leaveGeneration !== joinLeaveGeneration) return;
     }
 
     if (this.streamClient._hasConnectionID()) {
-      this.watching = true;
+      // Only regular `/join` passes `connection_id` and subscribes the
+      // coordinator WebSocket to call events. A `fast_join` response must not
+      // mark `this.watching = true` before `applyFastJoin` subscribes via
+      // `this.api.get()`, otherwise warm clients silently miss all call events.
+      if (subscribedToCall) {
+        this.watching = true;
+      }
       this.clientState.registerOrUpdateCall(this);
     }
   };
@@ -2438,6 +2457,7 @@ export class Call {
     ]);
     const user = this.streamClient.user;
     const failedSfus: string[] = [];
+    let acceptedDuringFastJoin = false;
     for (let round = 0; round < 2; round++) {
       let response: FastJoinCallResponse | undefined;
       try {
@@ -2451,7 +2471,7 @@ export class Call {
               this.id,
               {
                 ...data,
-                location: 'auto',
+                location: this.streamClient.getCachedLocationHint?.() ?? 'auto',
                 e2ee: !!this.e2eeManager,
                 user_details: user
                   ? { id: user.id, name: user.name }
@@ -2469,7 +2489,11 @@ export class Call {
             );
             // the success event needs the call session from the response
             if (res && !supersededByLeave()) {
-              await this.applyCoordinatorJoinResponse(res, data);
+              await this.applyCoordinatorJoinResponse(res, data, {
+                subscribedToCall: false,
+                skipAccept: acceptedDuringFastJoin,
+              });
+              acceptedDuringFastJoin = true;
             }
             return res;
           },
@@ -2690,6 +2714,19 @@ export class Call {
       });
 
       if (canMigrate && decision.targetSfuId) {
+        if (this.sfuClient && !(await this.sfuClient.waitForFastJoinAttach())) {
+          this.logger.debug(
+            '[FastJoin] Skipping proactive migration: FastJoin WebSocket did not attach',
+          );
+          return;
+        }
+        if (
+          controller.signal.aborted ||
+          this.leaveGeneration !== probeLeaveGeneration ||
+          this.state.callingState !== CallingState.JOINED
+        ) {
+          return;
+        }
         this.hasMigratedForBetterSfu = true;
         this.logger.info(
           `[FastJoin] Probing found substantially better SFU (${decision.targetSfuId} over ${connectedSfuId}, reason=${decision.reason}); migrating`,
@@ -2774,10 +2811,13 @@ export class Call {
       this.sfuStatsReporter?.start();
     };
 
+    // Give direct UDP enough room to complete ICE on high-RTT / mobile links
+    // (180–350ms RTT) before restarting ICE for TURN; blocked-UDP `failed`
+    // transitions still trigger TURN fallback immediately in Subscriber.
     const turnFallbackDelayMs =
       sfuRpcMs !== undefined
-        ? Math.min(500, Math.max(250, Math.round(sfuRpcMs * 1.5)))
-        : 350;
+        ? Math.min(2500, Math.max(1500, Math.round(sfuRpcMs * 4)))
+        : 1500;
 
     await this.initPublisherAndSubscriber({
       sfuClient,
@@ -2841,14 +2881,36 @@ export class Call {
     }
 
     if (!this.watching) {
-      // the coordinator websocket may connect after the fast join
+      // Subscribe the coordinator WebSocket to call events (both cold and warm
+      // fast joins, since `/fast_join` does not subscribe `connection_id`).
+      // Retry transient failures so coordinator call events are not silently lost.
       const watchLeaveGeneration = this.leaveGeneration;
       this.streamClient.connectionIdPromise
         ?.then(async () => {
-          if (this.leaveGeneration !== watchLeaveGeneration) return;
-          await this.api.get();
-          this.watching = true;
-          this.clientState.registerOrUpdateCall(this);
+          for (let attempt = 0; attempt < 3; attempt++) {
+            if (
+              this.leaveGeneration !== watchLeaveGeneration ||
+              this.watching
+            ) {
+              return;
+            }
+            try {
+              await this.api.get();
+              if (this.leaveGeneration !== watchLeaveGeneration) return;
+              this.watching = true;
+              this.clientState.registerOrUpdateCall(this);
+              return;
+            } catch (err) {
+              if (
+                attempt === 2 ||
+                (err instanceof ErrorFromResponse && err.unrecoverable)
+              ) {
+                this.logger.warn('Failed to watch the call', err);
+                return;
+              }
+              await sleep(250 * 2 ** attempt);
+            }
+          }
         })
         .catch((err) => this.logger.warn('Failed to watch the call', err));
     }
