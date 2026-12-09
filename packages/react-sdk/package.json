@@ -1,6 +1,18 @@
 {
   "name": "@stream-io/video-react-sdk",
   "version": "1.47.1",
+  "description": "React components and hooks for building video calls, audio rooms and livestreams with Stream Video",
+  "keywords": [
+    "react",
+    "react-hooks",
+    "video",
+    "video-calling",
+    "audio-calling",
+    "audio-rooms",
+    "livestreaming",
+    "webrtc"
+  ],
+  "homepage": "https://getstream.io/video/docs/react/",
   "main": "./dist/index.cjs.js",
   "module": "./dist/esm/index.js",
   "types": "./dist/index.d.ts",
