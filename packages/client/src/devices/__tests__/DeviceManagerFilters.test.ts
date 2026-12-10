@@ -130,6 +130,25 @@ describe('MediaStream Filters', () => {
     expect(filtered.getTracks()[0].readyState).toBe('ended');
   });
 
+  it('stops the device and the filter output when the filter cleanup throws', async () => {
+    await manager.enable();
+    const [rootTrack] = manager.state.rootMediaStream!.getTracks();
+    const filtered = mockVideoStream();
+    const stopFilter = vi.fn(() => {
+      throw new Error('cleanup failed');
+    });
+    await manager.registerFilter(() => ({ output: filtered, stop: stopFilter }))
+      .registered;
+
+    await manager.disable();
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(rootTrack.readyState).toBe('ended');
+    expect(filtered.getTracks()[0].readyState).toBe('ended');
+    expect(stopFilter).toHaveBeenCalledTimes(1);
+  });
+
   it('captures again on enable when the device stream ended while paused', async () => {
     Object.assign(manager.state, { disableMode: 'disable-tracks' });
     await manager.registerFilter(() => ({ output: mockVideoStream() }))

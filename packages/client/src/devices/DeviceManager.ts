@@ -600,8 +600,14 @@ export abstract class DeviceManager<
     output?: MediaStream,
     source?: MediaStream,
   ) => {
-    filter?.stop?.();
+    const stop = filter?.stop;
     if (filter) filter.stop = undefined;
+    try {
+      stop?.();
+    } catch (error) {
+      // the tracks still have to stop
+      this.logger.warn('Filter cleanup failed', error);
+    }
     const sourceTracks = source?.getTracks() ?? [];
     output?.getTracks().forEach((track) => {
       if (!sourceTracks.includes(track)) track.stop();
