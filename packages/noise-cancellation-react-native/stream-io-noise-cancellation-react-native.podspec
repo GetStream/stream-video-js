@@ -18,7 +18,7 @@ Pod::Spec.new do |s|
   # The headers in `ios/interfaces/include` stay public so the Swift sources can use them
   # (Package.swift builds them as a separate target).
   s.dependency "stream-react-native-webrtc"
-  s.dependency 'StreamVideoNoiseCancellation'
+  s.dependency 'StreamVideoNoiseCancellation', '~> 1.0', '>= 1.0.3'
 
   # Swift/Objective-C compatibility https://blog.cocoapods.org/CocoaPods-1.5.0/
   s.pod_target_xcconfig = {

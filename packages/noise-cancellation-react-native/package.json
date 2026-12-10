@@ -15,7 +15,6 @@
     "cpp",
     "*.podspec",
     "Package.swift",
-    "spm",
     "!ios/build",
     "!android/build",
     "!android/gradle",

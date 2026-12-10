@@ -2,34 +2,24 @@
 
 import PackageDescription
 
-// Swift Package Manager manifest, for apps that React Native 0.88+ builds with SwiftPM
-// (`npx react-native spm`). CocoaPods builds use stream-io-noise-cancellation-react-native.podspec
-// and never read it.
-//
-// React Native links this package through
-// `<app>/ios/build/generated/autolinking/libs/stream_io_noise_cancellation_react_native`, so the
-// relative paths below point at the app's prebuilt React Native and codegen packages and at the
-// sibling `@stream-io/react-native-webrtc` package. The manifest is not in `ios/` because the
-// podspec's `ios/**/*.swift` glob would compile it; for the same reason the umbrella target lives in
-// `spm/`.
+// Swift Package Manager manifest for React Native 0.88+ SwiftPM builds (`npx react-native spm`);
+// CocoaPods uses the podspec. Kept out of `ios/` (the podspec's `ios/**/*.swift` glob would compile
+// it). Layout: see packages/react-native-sdk/CLAUDE.md (Swift Package Manager).
 
 let packageName = "stream_io_noise_cancellation_react_native"
 
-// SwiftPM cannot compile Swift and Objective-C(++) in one target, so the sources are split:
-//   NoiseCancellationReactNativeInterfaces - the plain Objective-C classes the Swift code uses
-//                (`AudioManager`, `AudioProcessingAdapter`) and the Objective-C protocols the Swift
-//                classes conform to; the Objective-C(++) code calls Swift through these protocols
-//                instead of the generated Swift header.
-//   NoiseCancellationReactNativeSwift - the Swift sources.
-//   NoiseCancellationReactNativeObjC  - the TurboModule (Objective-C++) and `NoiseCancellationManagerObjc`.
-//   stream_io_noise_cancellation_react_native - re-exports all of the above, so apps keep
-//                `import stream_io_noise_cancellation_react_native` as with CocoaPods.
+// SwiftPM cannot mix Swift and Objective-C(++) in one target:
+//   NoiseCancellationReactNativeInterfaces - plain ObjC types the Swift code uses + the ObjC
+//                protocols the Swift classes conform to (ObjC calls Swift through them).
+//   NoiseCancellationReactNativeObjC - the TurboModule and `NoiseCancellationManagerObjc`.
+//   stream_io_noise_cancellation_react_native - the Swift sources, named like the CocoaPods module;
+//                `NoiseCancellationReactNativeExports.swift` re-exports the two ObjC targets.
 let interfacesTargetName = "NoiseCancellationReactNativeInterfaces"
-let swiftTargetName = "NoiseCancellationReactNativeSwift"
 let objcTargetName = "NoiseCancellationReactNativeObjC"
 let swiftSources = [
   "NoiseCancellationManager.swift",
   "NoiseCancellationReactNativeImpl.swift",
+  "NoiseCancellationReactNativeExports.swift",
   "Classes/AudioFilters.swift",
   "Classes/NeuralEngineProvider.swift",
   "Classes/NoiseCancellationFilter.swift",
@@ -47,16 +37,16 @@ let package = Package(
   name: packageName,
   platforms: [.iOS("15.1")],
   products: [
-    .library(name: packageName, targets: [packageName]),
+    .library(name: packageName, targets: [packageName, objcTargetName]),
   ],
   dependencies: [
     .package(name: "ReactNative", path: "../../../../xcframeworks"),
     .package(name: "React-GeneratedCode", path: "../../../ios"),
     .package(name: "stream_react_native_webrtc", path: "../stream_react_native_webrtc"),
-    // The podspec depends on the StreamVideoNoiseCancellation pod, released from the same repository.
+    // Same repo + minimum as the podspec's StreamVideoNoiseCancellation pod (1.0.3 = latest CocoaPods spec).
     .package(
       url: "https://github.com/GetStream/stream-video-noise-cancellation-swift",
-      from: "1.0.4"
+      from: "1.0.3"
     ),
   ],
   targets: [
@@ -68,9 +58,12 @@ let package = Package(
       publicHeadersPath: "include"
     ),
     .target(
-      name: swiftTargetName,
+      name: packageName,
       dependencies: [
         .target(name: interfacesTargetName),
+        // Calls into Swift go through the interfaces protocols, so the ObjC target does not depend
+        // on this one; this dependency only lets `import <module>` re-export it.
+        .target(name: objcTargetName),
         webrtc,
         .product(
           name: "StreamVideoNoiseCancellation",
@@ -84,7 +77,6 @@ let package = Package(
       name: objcTargetName,
       dependencies: [
         .target(name: interfacesTargetName),
-        .target(name: swiftTargetName),
         .product(name: "ReactHeaders", package: "ReactNative"),
         .product(name: "ReactNativeHeaders", package: "ReactNative"),
         .product(name: "ReactNativeDependenciesHeaders", package: "ReactNative"),
@@ -101,15 +93,6 @@ let package = Package(
         .define("DEBUG", .when(configuration: .debug)),
         .define("NDEBUG", .when(configuration: .release)),
       ]
-    ),
-    .target(
-      name: packageName,
-      dependencies: [
-        .target(name: interfacesTargetName),
-        .target(name: objcTargetName),
-        .target(name: swiftTargetName),
-      ],
-      path: "spm/stream_io_noise_cancellation_react_native"
     ),
   ],
   // The language mode CocoaPods compiles these sources with.

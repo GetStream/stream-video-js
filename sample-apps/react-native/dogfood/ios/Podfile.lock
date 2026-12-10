@@ -2523,7 +2523,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - stream-react-native-webrtc
-    - StreamVideoNoiseCancellation
+    - StreamVideoNoiseCancellation (>= 1.0.3, ~> 1.0)
     - Yoga
   - stream-io-video-filters-react-native (1.0.0-beta.4):
     - hermes-engine
@@ -3098,7 +3098,7 @@ SPEC CHECKSUMS:
   RNWorklets: ec2adca24e3ce8d80b14b976cfe7b8d22b9d7682
   SocketRocket: d57b1af80c029e12a75cd9b218287c67381e4593
   stream-chat-react-native: 75225eb1bf1a4823d7a8f282b0b822edebe47e9d
-  stream-io-noise-cancellation-react-native: aa283f29f6bc6511d1433cb3227e3c14d922a2dd
+  stream-io-noise-cancellation-react-native: 4dd79d690d8720402e260e5362fb125bacdf672b
   stream-io-video-filters-react-native: 669ef657118be6817f346b467a20d31182fca163
   stream-react-native-webrtc: 4a0e3214f7b0b36652c6e9e0bceb515c55b13403
   stream-video-react-native: 0a8955f16800180a6a53823a1c69cfeee009c629
