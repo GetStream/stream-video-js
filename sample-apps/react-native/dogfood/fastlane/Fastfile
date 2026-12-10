@@ -260,7 +260,7 @@ lane :install_video_buddy do
   # The browser build has to match the playwright version stream-video-buddy runs.
   sh("npx -y playwright@#{playwright_version} install chromium")
 
-  stream_video_buddy_version = '1.8.0'
+  stream_video_buddy_version = '1.8.1'
   sh("npm list -g stream-video-buddy | grep -q '#{stream_video_buddy_version}' || " \
      "npm install -g 'https://github.com/GetStream/stream-video-buddy##{stream_video_buddy_version}'")
 end
@@ -375,7 +375,10 @@ lane :impact_analysis do
         'packages/noise-cancellation-react-native/',
         'sample-apps/react-native/dogfood/',
         'package.json',
-        'yarn.lock'
+        'yarn.lock',
+        # The e2e workflow and its actions, so a CI change that breaks the e2e jobs runs them.
+        '.github/workflows/react-native-e2e-test.yml',
+        '.github/actions/rn-e2e-'
       ],
       checks: ['Test E2E Result']
     }

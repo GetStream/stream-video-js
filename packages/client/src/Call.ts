@@ -3,6 +3,7 @@ import { CallApi } from './gen/coordinator/video/CallApi';
 import type { VideoApi } from './gen/coordinator/video/VideoApi';
 import type { StreamResponse } from './coordinator/connection/api-client';
 import { SfuJoinError } from './errors';
+import { UnsupportedPlaybackError } from './errors/UnsupportedPlaybackError';
 import { FastReconnectRejectedError } from './errors/FastReconnectRejectedError';
 import {
   BasePeerConnectionOpts,
@@ -45,7 +46,9 @@ import {
   GetCallSessionParticipantStatsDetailsResponse,
   GetOrCreateCallRequest,
   GoLiveRequest,
+  JoinCallRequest,
   JoinCallResponse,
+  PlaybackResponse,
   BlockUserRequest,
   KickUserRequest,
   UnblockUserRequest,
@@ -74,6 +77,7 @@ import {
   UpdateUserPermissionsRequest,
 } from './gen/coordinator';
 import { OwnCapability } from './gen/coordinator';
+import type { CustomEventData } from './gen/coordinator';
 import {
   AudioTrackType,
   CallConstructor,
@@ -85,7 +89,7 @@ import {
   TrackMuteType,
   VideoTrackType,
 } from './types';
-import { BehaviorSubject, Subject, takeWhile } from 'rxjs';
+import { BehaviorSubject, skip, Subject, takeWhile } from 'rxjs';
 import { ReconnectDetails } from './gen/video/sfu/event/events';
 import type {
   StartNoiseCancellationRequest,
@@ -111,6 +115,8 @@ import {
   StatsReporter,
   Tracer,
 } from './stats';
+import { HlsPlaybackManager } from './hls/HlsPlaybackManager';
+import type { HlsJsConstructor } from './hls';
 import type { ClientEventReporter, JoinReason, JoinSource } from './reporting';
 import { AudioBindingsWatchdog } from './helpers/AudioBindingsWatchdog';
 import { BlockedAudioTracker } from './helpers/BlockedAudioTracker';
@@ -119,6 +125,7 @@ import { MuteStateSync } from './helpers/MuteStateSync';
 import { DynascaleManager } from './helpers/DynascaleManager';
 import { createFirstVideoFrameDetector } from './helpers/firstVideoFrame';
 import { createInboundAudioStallDetector } from './helpers/inboundAudioStallDetector';
+import { isAndroidChromium } from './helpers/browsers';
 import { ViewportTracker } from './helpers/ViewportTracker';
 import { tracePageLifecycle } from './helpers/pageLifecycle';
 import {
@@ -130,7 +137,12 @@ import { PermissionsContext } from './permissions';
 import { RingStatePoller, RingTimeout, resolveOwnRingOutcome } from './ringing';
 import { CallTypes } from './CallType';
 import { StreamClient } from './coordinator/connection/client';
-import { retryInterval, sleep } from './coordinator/connection/utils';
+import {
+  generateUUIDv4,
+  isHttpsUrl,
+  retryInterval,
+  sleep,
+} from './coordinator/connection/utils';
 import { SlidingWindowRateLimiter } from './helpers/SlidingWindowRateLimiter';
 import {
   AllCallEvents,
@@ -142,7 +154,9 @@ import {
 import { getClientDetails } from './helpers/client-details';
 import {
   CameraManager,
+  getAudioBrowserPermission,
   getRNDefaultAudioDevice,
+  getVideoBrowserPermission,
   MicrophoneManager,
   ScreenShareManager,
   SpeakerManager,
@@ -281,6 +295,8 @@ export class Call {
   private fastReconnectOffer?: Promise<boolean>;
   private sfuStatsReporter?: SfuStatsReporter;
   private lastStatsOptions?: StatsOptions;
+  /** Plays the call's HLS stream, when the server sent this viewer to HLS. */
+  private hlsPlaybackManager?: HlsPlaybackManager;
   private ringTimeout: RingTimeout | undefined;
   private ringStatePoller: RingStatePoller | undefined;
 
@@ -300,6 +316,11 @@ export class Call {
   private readonly offlineState: CallOfflineState;
 
   // (10 attempts per rolling 120 s window).
+  // Sequence numbers of sent data messages, per topic, for one SFU session.
+  // Created on the first `sendData` call.
+  private dataSeq?: Map<string, number>;
+  private dataSeqSessionId?: string;
+
   private readonly rejoinRateLimiter = new SlidingWindowRateLimiter(10, 120000);
   // Backstop for slow REJOIN loops that stay under the short window
   // (20 attempts per rolling 30 min window). Dropped once the integrator
@@ -323,6 +344,7 @@ export class Call {
   private trackPublishOrder: TrackType[] = [];
   private joinResponseTimeout?: number;
   private rpcRequestTimeout?: number;
+  private enableHlsPlayback = false;
   private joinCallData?: JoinCallData;
   private allowOwnTracksLoopback = false;
   private hasJoinedOnce = false;
@@ -507,12 +529,49 @@ export class Call {
     });
   };
 
+  /**
+   * React Native only: traces the real OS microphone/camera permission status
+   * into this call's tracer, once on setup and then on every change.
+   * The permission singletons are bound to the first call's tracer, and their
+   * behavioral state is always `granted` on React Native.
+   */
+  private traceNativePermissions = () => {
+    const permissions = {
+      microphone: getAudioBrowserPermission(this.tracer),
+      camera: getVideoBrowserPermission(this.tracer),
+    };
+    for (const [name, permission] of Object.entries(permissions)) {
+      let previous: PermissionState | undefined;
+      this.leaveCallHooks.add(
+        permission.listenNative((state) => {
+          this.tracer.trace(`navigator.mediaDevices.${name}.permission`, {
+            previous,
+            state,
+          });
+          previous = state;
+        }),
+      );
+      void permission.refreshNativeState();
+    }
+  };
+
   private registerEffects = () => {
     this.leaveCallHooks.add(
       // handles updating the permissions context when the settings change.
       createSubscription(this.state.settings$, (settings) => {
         if (!settings) return;
         this.permissionsContext.setCallSettings(settings);
+      }),
+    );
+
+    let hadMicrophoneStream = false;
+    this.leaveCallHooks.add(
+      // on iOS, a released mic restarts the silent audio element
+      createSubscription(this.microphone.state.mediaStream$, (stream) => {
+        if (hadMicrophoneStream && !stream) {
+          this.dynascaleManager?.onMicrophoneReleased();
+        }
+        hadMicrophoneStream = !!stream;
       }),
     );
 
@@ -538,6 +597,8 @@ export class Call {
         }
       }),
     );
+
+    if (isReactNative()) this.traceNativePermissions();
 
     if (this.ringing) {
       // if the call is ringing, we need to register the ringing call effects
@@ -573,6 +634,31 @@ export class Call {
             'Could not leave a call that was accepted or rejected elsewhere',
           );
         });
+      }),
+    );
+
+    this.leaveCallHooks.add(
+      createSubscription(this.state.session$, (session) => {
+        if (this.state.playbackType.type !== 'hls') return;
+        if (!session?.ended_at || this.leavesInProgress > 0) return;
+        this.leave({
+          message: 'call ended during HLS playback',
+          reason: 'ended',
+        }).catch((err) =>
+          this.logger.warn('Failed to leave an ended call', err),
+        );
+      }),
+    );
+
+    this.leaveCallHooks.add(
+      createSubscription(this.state.backstage$.pipe(skip(1)), (backstage) => {
+        if (!backstage || this.state.playbackType.type !== 'hls') return;
+        if (this.permissionsContext.hasPermission(OwnCapability.JOIN_BACKSTAGE))
+          return;
+        if (this.leavesInProgress > 0) return;
+        this.leave({ message: 'live ended during HLS playback' }).catch((err) =>
+          this.logger.warn('Failed to leave after the live ended', err),
+        );
       }),
     );
   };
@@ -801,6 +887,11 @@ export class Call {
       this.sfuStatsReporter?.stop();
       this.sfuStatsReporter = undefined;
       this.lastStatsOptions = undefined;
+      this.hlsPlaybackManager?.dispose();
+      this.hlsPlaybackManager = undefined;
+      if (this.state.playbackType.type === 'hls') {
+        this.state.setPlaybackType({ type: 'webrtc' });
+      }
 
       await this.subscriber?.dispose();
       this.clientEventReporter.abort(this.cid, {
@@ -1171,6 +1262,7 @@ export class Call {
       rpcRequestTimeout,
       allowOwnTracksLoopback = false,
       joinSource,
+      enableHlsPlayback = false,
       ...data
     }: JoinCallData & {
       maxJoinRetries?: number;
@@ -1178,6 +1270,7 @@ export class Call {
       rpcRequestTimeout?: number;
       allowOwnTracksLoopback?: boolean;
       joinSource?: JoinSource;
+      enableHlsPlayback?: boolean;
     } = {}): Promise<void> => {
       const callingState = this.state.callingState;
 
@@ -1249,6 +1342,7 @@ export class Call {
 
         this.joinResponseTimeout = joinResponseTimeout;
         this.rpcRequestTimeout = rpcRequestTimeout;
+        this.enableHlsPlayback = enableHlsPlayback;
         // we will count the number of join failures per SFU.
         // once the number of failures reaches 2, we will piggyback on the `migrating_from`
         // field to force the coordinator to provide us another SFU
@@ -1279,7 +1373,8 @@ export class Call {
                 this.logger.warn(`Failed to join call (${attempt})`, this.cid);
                 if (
                   (err instanceof ErrorFromResponse && err.unrecoverable) ||
-                  (err instanceof SfuJoinError && err.unrecoverable)
+                  (err instanceof SfuJoinError && err.unrecoverable) ||
+                  err instanceof UnsupportedPlaybackError
                 ) {
                   throw err;
                 }
@@ -1392,6 +1487,13 @@ export class Call {
           );
           return;
         }
+        const { playback } = joinResponse;
+        if (playback) {
+          const clientDetails = await getClientDetails();
+          if (supersededByLeave()) return;
+          this.joinHlsPlayback(joinResponse, playback, clientDetails);
+          return;
+        }
         this.credentials = joinResponse.credentials;
         statsOptions = joinResponse.stats_options;
         this.lastStatsOptions = statsOptions;
@@ -1424,8 +1526,12 @@ export class Call {
             joinResponseTimeout: this.joinResponseTimeout,
             rpcRequestTimeout: this.rpcRequestTimeout,
             // a new session_id is necessary for the REJOIN strategy.
-            // we use the previous session_id if available
-            sessionId: performingRejoin ? undefined : previousSessionId,
+            // we use the previous session_id if available. The first session
+            // takes the unified session id when a join that declared HLS
+            // created it, so the unified id stays the first session's id.
+            sessionId: performingRejoin
+              ? undefined
+              : (previousSessionId ?? this.unifiedSessionId),
             onSignalClose: (reason) =>
               this.handleSfuSignalClose(sfuClient, reason),
           })
@@ -1657,6 +1763,45 @@ export class Call {
   };
 
   /**
+   * Completes a join for a viewer whom the coordinator sent to HLS.
+   *
+   * The call is reported as joined, but no SFU connection, peer connections
+   * or local media are set up: the viewer plays the granted playlist instead.
+   * The coordinator WebSocket keeps delivering call events as usual.
+   *
+   * @param joinResponse the join response that carries the playback grant.
+   * @param playback the playback response
+   * @param clientDetails this SDK, browser and OS, for the HLS stats reports.
+   */
+  private joinHlsPlayback = (
+    joinResponse: JoinCallResponse,
+    playback: PlaybackResponse,
+    clientDetails: ClientDetails,
+  ) => {
+    const manager = new HlsPlaybackManager({
+      state: this.state,
+      speaker: this.speaker.state,
+      blockedAudioTracker: this.blockedAudioTracker,
+      api: this.api,
+      joinResponse,
+      playback,
+      clientDetails,
+      unifiedSessionId: this.unifiedSessionId,
+    });
+
+    this.hlsPlaybackManager = manager;
+    this.state.setPlaybackType({
+      type: 'hls',
+      playlistUrl: manager.playlistUrl,
+    });
+    this.state.setCallingState(CallingState.JOINED);
+
+    this.logger.info(
+      `Joined call ${this.cid} with HLS playback (reason: ${joinResponse.playback?.reason})`,
+    );
+  };
+
+  /**
    * Prepares Reconnect Details object.
    * @internal
    */
@@ -1884,12 +2029,28 @@ export class Call {
     }
 
     this.stopInboundAudioStallDetector?.();
+    const dynascaleManager = this.dynascaleManager;
+    const recoverStalledAudio = isAndroidChromium()
+      ? dynascaleManager?.recoverStalledAudio
+      : undefined;
     this.stopInboundAudioStallDetector =
-      enableTracing && this.subscriber
+      this.subscriber && (enableTracing || recoverStalledAudio)
         ? createInboundAudioStallDetector({
             state: this.state,
             subscriber: this.subscriber,
             tracer: this.tracer,
+            onPlayoutStalled: recoverStalledAudio,
+            // the recovery detaches the audio elements for a while: judge
+            // a stall only on the stats read once they play again
+            ...(recoverStalledAudio && {
+              canPlayOut: dynascaleManager?.hasPlayingAudioElements,
+            }),
+            // without tracing, it only recovers playback, so poll less
+            // often and only while there is audio to recover
+            ...(!enableTracing && {
+              pollingIntervalMs: 5000,
+              shouldCheck: dynascaleManager?.hasPlayingAudioElements,
+            }),
           })
         : undefined;
 
@@ -2010,13 +2171,44 @@ export class Call {
       return;
     }
     const e2ee = !!this.e2eeManager;
-    const joinResponse = await this.api.join({ ...data, location, e2ee });
+    const declaresHls =
+      this.reconnectStrategy === WebsocketReconnectStrategy.UNSPECIFIED &&
+      this.enableHlsPlayback &&
+      !isReactNative();
+
+    const request: JoinCallRequest = {
+      ...data,
+      location,
+      e2ee,
+      ...(declaresHls && {
+        playback_capabilities: ['hls'],
+        unified_session_id: (this.unifiedSessionId ??= generateUUIDv4()),
+      }),
+    };
+    const joinResponse = await this.api.join(request);
 
     if (this.leaveGeneration !== joinLeaveGeneration) {
       this.logger.debug(
         'Join superseded by leave; not applying coordinator response',
       );
       return joinResponse;
+    }
+
+    // Only a playback this join asked for, and can play: a grant comes
+    // without SFU credentials, so the join can't fall back to WebRTC.
+    const { playback } = joinResponse;
+    if (playback) {
+      if (!declaresHls || playback.type !== 'hls') {
+        throw new UnsupportedPlaybackError(
+          `Received a ${playback.type} playback grant that this join did not ask for`,
+        );
+      }
+      // the error doesn't echo the URL: it may carry a signature
+      if (!isHttpsUrl(playback.playlist_url)) {
+        throw new UnsupportedPlaybackError(
+          'Received an HLS playback grant without an https URL',
+        );
+      }
     }
 
     this.state.updateFromCallResponse(joinResponse.call);
@@ -2354,7 +2546,10 @@ export class Call {
             // we don't need to handle the error if the call is offline
             // network change event will trigger the reconnection
           }
-          if (error instanceof ErrorFromResponse && error.unrecoverable) {
+          if (
+            (error instanceof ErrorFromResponse && error.unrecoverable) ||
+            error instanceof UnsupportedPlaybackError
+          ) {
             this.logger.warn(
               `[Reconnect] Can't reconnect due to coordinator unrecoverable error`,
               error,
@@ -2612,6 +2807,9 @@ export class Call {
       'network.changed',
       (e) => {
         this.tracer.trace('network.changed', e);
+        // an HLS viewer has no SFU session to reconnect: its player retries
+        // the playlist and segment loads until the network returns
+        if (this.state.playbackType.type === 'hls') return;
         if (!e.online) {
           this.logger.debug('[Reconnect] Going offline');
           if (!this.hasJoinedOnce) return;
@@ -3463,8 +3661,58 @@ export class Call {
    *
    * @param payload the payload to send.
    */
-  sendCustomEvent = async (payload: { [key: string]: any }) => {
+  sendCustomEvent = async (payload: CustomEventData) => {
     return this.api.sendCallEvent({ custom: payload });
+  };
+
+  /**
+   * Sends a data message on a topic to the other participants who are
+   * currently joined to the call. Receive data with `call.on('call.data', ...)`.
+   *
+   * Delivery is best effort: a message is not stored, not retried and not
+   * replayed after a reconnect, and the sender does not receive its own message.
+   * Every message carries a sequence number, counted per topic for the time
+   * this client stays joined with the same session. A receiver that sees a gap
+   * in `seq` from one `user_session_id` on one topic has missed a message.
+   * A refused message uses up its sequence number, so receivers see the gap.
+   *
+   * Requires the `send-data` capability, and the caller has to be joined.
+   *
+   * This API is in beta. It is built for small calls, and its names and
+   * behavior can still change.
+   *
+   * @param topic the topic, chosen by the application: letters, digits, dashes
+   * and underscores, up to 64 characters.
+   * @param data the payload. The encoded request can be at most 8 KB.
+   * @returns the sequence number the message was sent with.
+   * @throws ErrorFromResponse when the server refuses the message. For a rate
+   * limit (`status` 429), `metadata.rate_limit` has `retry_after_ms` and
+   * `rate_limit_hit_context` (`app`, `user` or `call`).
+   */
+  sendData = async (
+    topic: string,
+    data: { [key: string]: any },
+  ): Promise<{ seq: number }> => {
+    // The SFU client exists before the join completes, so its session id
+    // alone does not mean the call is joined.
+    const sessionId = this.sfuClient?.sessionId;
+    if (!sessionId || this.state.callingState !== CallingState.JOINED) {
+      throw new Error('Data can be sent only while joined to the call');
+    }
+    if (!this.dataSeq || this.dataSeqSessionId !== sessionId) {
+      this.dataSeqSessionId = sessionId;
+      this.dataSeq = new Map();
+    }
+    const seq = (this.dataSeq.get(topic) ?? 0) + 1;
+    this.dataSeq.set(topic, seq);
+
+    await this.api.sendCallData({
+      topic,
+      seq,
+      user_session_id: sessionId,
+      data,
+    });
+    return { seq };
   };
 
   /**
@@ -3726,6 +3974,59 @@ export class Call {
     };
   };
 
+  /**
+   * Binds a DOM `<video>` element to the call's HLS stream, when the backend
+   * sent this viewer to HLS at join time (`state.playbackType.type === 'hls'`).
+   * Web only, like `bindVideoElement()`.
+   *
+   * The stream comes from the call: the playlist the join granted, followed
+   * to its new URL when the broadcast restarts. The call also reports the
+   * playback stats (stalls, watch time, resolution) for viewers that never
+   * join an SFU.
+   *
+   * One element plays the stream at a time. Binding another element restarts
+   * playback in it and stops the previous one, so render one `<video>` per
+   * call. The player's state and error are call state
+   * (`state.hlsPlaybackState$`, `state.hlsPlaybackError$`). The call stops
+   * playback when it leaves.
+   *
+   * Pass the `Hls` class of hls.js 1.x (tested with 1.6): the client doesn't
+   * depend on hls.js, so the app (or the React SDK's `<HlsVideo />`) loads it.
+   * Where hls.js isn't supported, the browser's native HLS playback is used
+   * (Safari without Media Source Extensions).
+   *
+   * When the browser blocks autoplay, the stream is reported like blocked
+   * WebRTC audio: `blockedAudioTracker.autoplayBlocked$` turns true, and
+   * `call.resumeAudio()` from a user gesture, or any tap on the page, starts
+   * it.
+   *
+   * ```ts
+   * const { default: Hls } = await import('hls.js');
+   * const unbind = call.bindHlsVideoElement(videoElement, Hls);
+   * call.state.hlsPlaybackState$.subscribe((state) => {}); // 'loading', 'playing', 'buffering'…
+   * call.state.hlsPlaybackError$.subscribe((error) => {});
+   * call.blockedAudioTracker.autoplayBlocked$.subscribe((blocked) => {
+   *   // show a "Tap to play" button that calls call.resumeAudio()
+   * });
+   * // later
+   * unbind();
+   * ```
+   *
+   * @param videoElement the video element to play the stream in.
+   * @param Hls the `Hls` class of hls.js 1.x.
+   * @returns a function that stops playback in this element.
+   * @throws when the call is not on HLS playback.
+   */
+  bindHlsVideoElement = (
+    videoElement: HTMLVideoElement,
+    Hls: HlsJsConstructor,
+  ): (() => void) => {
+    if (!this.hlsPlaybackManager) {
+      throw new Error('The call is not on HLS playback');
+    }
+    return this.hlsPlaybackManager.bind(videoElement, Hls);
+  };
+
   private bindFirstVideoFrameDetector = (
     videoElement: HTMLVideoElement,
     sessionId: string,
@@ -3787,8 +4088,9 @@ export class Call {
   };
 
   /**
-   * Plays all audio elements blocked by the browser's autoplay policy.
-   * Must be called from within a user gesture (e.g., click handler).
+   * Plays all audio elements blocked by the browser's autoplay policy, and
+   * the HLS stream when its autoplay was blocked. Must be called from within
+   * a user gesture (e.g., click handler).
    *
    * Subscribe to `call.blockedAudioTracker.autoplayBlocked$` to know when a
    * gesture is required.

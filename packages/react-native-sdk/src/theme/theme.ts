@@ -47,12 +47,6 @@ export type Theme = {
   acceptCallButton?: Partial<CallControlsButtonStyle>;
   hangupCallButton?: Partial<CallControlsButtonStyle>;
   rejectCallButton?: Partial<CallControlsButtonStyle>;
-  screenShareToggleButton?: Partial<CallControlsButtonStyle>;
-  toggleAudioPreviewButton?: Partial<CallControlsButtonStyle>;
-  toggleAudioPublishingButton?: Partial<CallControlsButtonStyle>;
-  toggleCameraFaceButton?: Partial<CallControlsButtonStyle>;
-  toggleVideoPreviewButton?: Partial<CallControlsButtonStyle>;
-  toggleVideoPublishingButton?: Partial<CallControlsButtonStyle>;
 
   callDurationIndicator: {
     container: ViewStyle;

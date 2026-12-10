@@ -153,8 +153,8 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         return true
     }
 
-    override fun startBackgroundTask(taskName: String, timeout: Double): Boolean {
-        impl.startBackgroundTask(taskName, timeout)
+    override fun startBackgroundTask(): Boolean {
+        impl.startBackgroundTask()
         return true
     }
 
@@ -176,5 +176,9 @@ class CallingxModule(reactContext: ReactApplicationContext) :
 
     override fun stopService() {
         impl.stopService()
+    }
+
+    override fun terminateClient(promise: Promise) {
+        impl.terminateClient(promise)
     }
 }

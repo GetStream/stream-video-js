@@ -208,6 +208,13 @@ export type StreamVideoConfig = {
        */
       skipIncomingPushInForeground?: boolean;
       /**
+       * Enable calls history. When enabled, the call will be added to the system call log.
+       * Requires Android 16 QPR2 (API 36.1) or newer and a dialer that shows VoIP calls;
+       * no-op on older versions. Tapping a call log entry opens the app.
+       * @default false
+       */
+      callsHistory?: boolean;
+      /**
        * Default audio endpoint for Telecom-managed calls on Android.
        * @default 'speaker'
        */
@@ -248,10 +255,6 @@ export type StreamVideoConfig = {
        * The texts shown in the notification to keep call alive in the background
        */
       notificationTexts: KeepAliveAndroidNotificationTexts;
-      /**
-       * The task to run in the foreground service.
-       */
-      taskToRun: (call: Call) => Promise<void>;
     };
   };
 };
