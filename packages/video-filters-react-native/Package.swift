@@ -2,25 +2,23 @@
 
 import PackageDescription
 
-// Swift Package Manager manifest, for apps that React Native 0.88+ builds with SwiftPM
-// (`npx react-native spm`). CocoaPods builds use stream-io-video-filters-react-native.podspec and
-// never read it.
-//
-// React Native links this package through
-// `<app>/ios/build/generated/autolinking/libs/stream_io_video_filters_react_native`, so the relative
-// paths below point at the app's prebuilt React Native and codegen packages and at the sibling
-// `@stream-io/react-native-webrtc` package. The manifest is not in `ios/` because the podspec's
-// `ios/**/*.swift` glob would compile it.
+// Swift Package Manager manifest for React Native 0.88+ SwiftPM builds (`npx react-native spm`);
+// CocoaPods uses the podspec. Kept out of `ios/` (the podspec's `ios/**/*.swift` glob would compile
+// it). Layout: see packages/react-native-sdk/CLAUDE.md (Swift Package Manager).
 
 let packageName = "stream_io_video_filters_react_native"
-let swiftTargetName = "VideoFiltersReactNativeSwift"
 
-// SwiftPM cannot compile Swift and Objective-C++ in one target, so the Swift sources get their own
-// target. The Objective-C++ module reaches the Swift classes through the Objective-C protocols in
-// `ios/interfaces`, which the Swift classes conform to, instead of the generated Swift header.
+// SwiftPM cannot mix Swift and Objective-C++ in one target:
+//   VideoFiltersReactNativeInterfaces - the ObjC protocols the Swift classes conform to (ObjC calls
+//                Swift through them).
+//   VideoFiltersReactNativeObjC - the TurboModule (Objective-C++).
+//   stream_io_video_filters_react_native - the Swift sources (`open class VideoFilter`), named like
+//                the CocoaPods module; `VideoFiltersReactNativeExports.swift` re-exports interfaces.
 let interfacesTargetName = "VideoFiltersReactNativeInterfaces"
+let objcTargetName = "VideoFiltersReactNativeObjC"
 let swiftSources = [
   "VideoFiltersReactNativeImpl.swift",
+  "VideoFiltersReactNativeExports.swift",
   "VideoFrameProcessors",
 ]
 
@@ -33,7 +31,7 @@ let package = Package(
   name: packageName,
   platforms: [.iOS("15.1")],
   products: [
-    .library(name: packageName, targets: [packageName]),
+    .library(name: packageName, targets: [packageName, objcTargetName]),
   ],
   dependencies: [
     .package(name: "ReactNative", path: "../../../../xcframeworks"),
@@ -47,7 +45,7 @@ let package = Package(
       publicHeadersPath: "include"
     ),
     .target(
-      name: swiftTargetName,
+      name: packageName,
       dependencies: [
         .target(name: interfacesTargetName),
         webrtc,
@@ -58,10 +56,10 @@ let package = Package(
       sources: swiftSources
     ),
     .target(
-      name: packageName,
+      name: objcTargetName,
       dependencies: [
         .target(name: interfacesTargetName),
-        .target(name: swiftTargetName),
+        .target(name: packageName),
         webrtc,
         .product(name: "ReactHeaders", package: "ReactNative"),
         .product(name: "ReactNativeHeaders", package: "ReactNative"),
