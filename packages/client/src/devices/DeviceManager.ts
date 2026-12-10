@@ -434,13 +434,14 @@ export abstract class DeviceManager<
    *
    * @param filter the filter to register.
    * @returns `registered` resolves once the filter is applied, and
-   * `unregister` removes it. Unregistering a filter that a newer one
-   * replaced does nothing.
+   * `unregister` removes it without restoring an earlier filter.
+   * Unregistering a filter that a newer one replaced does nothing.
    */
-  registerFilter = (
+  registerFilter(
     filter: MediaStreamFilter,
-  ): MediaStreamFilterRegistrationResult =>
-    this.registerFilterWithConstraints(filter);
+  ): MediaStreamFilterRegistrationResult {
+    return this.registerFilterWithConstraints(filter);
+  }
 
   /** Registers a built-in filter with its required capture constraints. */
   protected registerFilterWithConstraints = (

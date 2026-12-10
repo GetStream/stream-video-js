@@ -35,6 +35,9 @@ class TestInputMediaDeviceManager extends DeviceManager<TestInputMediaDeviceMana
   public registerConstrainedFilter = (filter: MediaStreamFilter) =>
     this.registerFilterWithConstraints(filter, { noiseSuppression: false });
 
+  public registerFilterFromSubclass = (filter: MediaStreamFilter) =>
+    super.registerFilter(filter);
+
   constructor(call: Call) {
     const devicePersistence = { enabled: false, storageKey: '' };
     super(
@@ -64,6 +67,15 @@ describe('MediaStream Filters', () => {
         clientState: new ClientState(),
       }),
     );
+  });
+
+  it('lets a subclass register a filter through super', async () => {
+    await manager.enable();
+    const output = mockVideoStream();
+
+    await manager.registerFilterFromSubclass(() => ({ output })).registered;
+
+    expect(manager.state.mediaStream).toBe(output);
   });
 
   it('should support registering and unregistering of filters', async () => {
