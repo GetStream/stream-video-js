@@ -141,6 +141,49 @@ if [[ ! -f "$scheme.xcodeproj/.spm-injected.json" ]]; then
   exit 1
 fi
 
+# App-facing import check (compile-only, copy only): the module imports / headers apps use must resolve
+# under SPM as they do under CocoaPods. A missing module or symbol fails the build below.
+swift_check="$dst/ios/FoldRegionObserver.swift"
+{
+  cat <<'EOF'
+import Callingx
+import WebRTC
+import stream_io_noise_cancellation_react_native
+import stream_io_video_filters_react_native
+import stream_react_native_webrtc
+import stream_video_react_native
+
+private enum StreamSPMImportCheck {
+  static func run() {
+    _ = StreamVideoReactNative.self
+    _ = Callingx.hasAnyActiveCall()
+    _ = VoipPushHandler.self
+    _ = NoiseCancellationManager.self
+    _ = NoiseCancellationManagerObjc.self
+    _ = stream_io_video_filters_react_native.VideoFilter.self
+    _ = WebRTCModuleOptions.sharedInstance()
+    _ = RTCVideoFrame.self
+  }
+}
+EOF
+  cat "$swift_check"
+} >"$swift_check.tmp"
+mv "$swift_check.tmp" "$swift_check"
+cat >>"$dst/ios/RCTFoldRegion.mm" <<'EOF'
+
+#import "StreamVideoReactNative.h"
+#import "NoiseCancellationManagerObjc.h"
+#import <Callingx/CallingxPublic.h>
+#import <Callingx/VoipPushHandler.h>
+
+__attribute__((unused)) static void StreamSPMImportCheck(void) {
+  (void)[StreamVideoReactNative class];
+  (void)[NoiseCancellationManagerObjc sharedInstance];
+  (void)[Callingx hasAnyActiveCall];
+  (void)[VoipPushHandler sharedInstance];
+}
+EOF
+
 # ENTRY_FILE is read by the "Bundle React Native code and images" build phase (Release).
 if [[ -n "$device_udid" ]]; then
   # The committed Release config signs manually with an App Store profile: switch both targets (app +
