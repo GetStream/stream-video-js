@@ -26,7 +26,8 @@ export LC_ALL=en_US.UTF-8
 export ENTRY_FILE=index.spm.js
 
 cd "$app_dir/ios"
-bundle exec pod install
+# Bundler finds ../Gemfile; fall back to the global pod when the bundle is incomplete.
+if bundle check >/dev/null 2>&1; then bundle exec pod install; else pod install; fi
 
 team="${DEVELOPMENT_TEAM:-$(sed -n '/^[[:space:]]*DEVELOPMENT_TEAM = [A-Z0-9]\{10\};$/{s/.*= \([A-Z0-9]\{10\}\);$/\1/p;q;}' "$scheme.xcodeproj/project.pbxproj")}"
 if [[ -z "$team" ]]; then
