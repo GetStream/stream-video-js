@@ -26,7 +26,7 @@ import CallingxInterfaces
 }
 
 // MARK: - Callingx Implementation
-// Fixed Objective-C name: `Callingx.mm` and `CallingxModule.mm` declare it through `CallingxImplAPI`.
+// Fixed ObjC name (used by the ObjC(++) glue via its `*API` protocol).
 @objc(CallingxImpl) public class CallingxImpl: NSObject {
 
     // MARK: - Shared State

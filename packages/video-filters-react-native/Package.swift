@@ -2,18 +2,12 @@
 
 import PackageDescription
 
-// Swift Package Manager manifest for React Native 0.88+ SwiftPM builds (`npx react-native spm`);
-// CocoaPods uses the podspec. Kept out of `ios/` (the podspec's `ios/**/*.swift` glob would compile
-// it). Layout: see packages/react-native-sdk/CLAUDE.md (Swift Package Manager).
+// SwiftPM manifest for React Native 0.88+ (`npx react-native spm`); CocoaPods uses the podspec. Not in `ios/`
+// (the podspec glob `ios/**/*.swift` would compile it). Targets: <Lib>Interfaces -> Swift (named like the
+// CocoaPods module) -> <Lib>ObjC; see packages/react-native-sdk/CLAUDE.md (Swift Package Manager).
 
 let packageName = "stream_io_video_filters_react_native"
 
-// SwiftPM cannot mix Swift and Objective-C++ in one target:
-//   VideoFiltersReactNativeInterfaces - the ObjC protocols the Swift classes conform to (ObjC calls
-//                Swift through them).
-//   VideoFiltersReactNativeObjC - the TurboModule (Objective-C++).
-//   stream_io_video_filters_react_native - the Swift sources (`open class VideoFilter`), named like
-//                the CocoaPods module; `VideoFiltersReactNativeExports.swift` re-exports interfaces.
 let interfacesTargetName = "VideoFiltersReactNativeInterfaces"
 let objcTargetName = "VideoFiltersReactNativeObjC"
 let swiftSources = [

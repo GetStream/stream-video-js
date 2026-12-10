@@ -53,7 +53,7 @@ private enum AudioDeviceId {
     static let speaker = "speaker"
 }
 
-// Fixed Objective-C name: `StreamInCallManagerModule.mm` declares it through `StreamInCallManagerImplAPI`.
+// Fixed ObjC name (used by the ObjC(++) glue via its `*API` protocol).
 @objc(StreamInCallManagerImpl) public class StreamInCallManagerImpl: NSObject {
 
     /// The TurboModule adapter; events are dropped when it is gone. Public only under SPM (protocol
@@ -1300,7 +1300,7 @@ private enum AudioDeviceId {
 
 }
 
-// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
 #if canImport(StreamVideoReactNativeInterfaces)
 extension StreamInCallManagerImpl: StreamInCallManagerImplAPI {}
 #endif

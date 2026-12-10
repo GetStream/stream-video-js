@@ -15,9 +15,7 @@ Pod::Spec.new do |s|
 
   s.source_files = "ios/**/*.{h,m,mm,swift,cpp}"
   s.private_header_files = "ios/CallingxModule.h"
-  # App-facing API, plus the Objective-C protocols the Swift sources use (`CallingxEventEmitters.h`).
-  # The `*API.h` protocols, which only the Objective-C(++) sources use, stay private. The
-  # `ios/interfaces` layout is shared with Package.swift (Swift Package Manager).
+  # Public: app-facing API + `CallingxEventEmitters.h` (used by Swift). `*API.h` protocols stay private.
   s.public_header_files = "ios/interfaces/include/Callingx/CallingxPublic.h",
                           "ios/interfaces/include/Callingx/VoipPushHandler.h",
                           "ios/interfaces/include/Callingx/CallingxEventEmitters.h"

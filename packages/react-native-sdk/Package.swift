@@ -2,27 +2,12 @@
 
 import PackageDescription
 
-// Swift Package Manager manifest, for apps that React Native 0.88+ builds with SwiftPM
-// (`npx react-native spm`). CocoaPods builds use stream-video-react-native.podspec and never read it.
-//
-// React Native links this package through
-// `<app>/ios/build/generated/autolinking/libs/stream_video_react_native`, so the relative paths below
-// point at the app's prebuilt React Native and codegen packages and at the sibling
-// `@stream-io/react-native-webrtc` package. The manifest is not in `ios/` because the podspec's
-// `ios/**/*.swift` glob would compile it.
+// SwiftPM manifest for React Native 0.88+ (`npx react-native spm`); CocoaPods uses the podspec. Not in `ios/`
+// (the podspec glob `ios/**/*.swift` would compile it). Targets: <Lib>Interfaces -> Swift (named like the
+// CocoaPods module) -> <Lib>ObjC; see packages/react-native-sdk/CLAUDE.md (Swift Package Manager).
 
 let packageName = "stream_video_react_native"
 
-// SwiftPM cannot compile Swift and Objective-C(++) in one target, so the sources are split:
-//   StreamVideoReactNativeInterfaces - `StreamVideoReactNative` (the plain Objective-C API that apps
-//                and the Swift code use), the event emitter protocols, and the Objective-C protocols
-//                through which the Objective-C++ code calls the Swift classes instead of the
-//                generated Swift header.
-//   stream_video_react_native - the Swift sources. Named like the CocoaPods module so the Swift
-//                classes keep their runtime names, and re-exports StreamVideoReactNativeInterfaces,
-//                so apps keep `import stream_video_react_native`.
-//   StreamVideoReactNativeObjC - the TurboModules and the `RTCViewPip` Fabric component view
-//                (Objective-C++).
 let interfacesTargetName = "StreamVideoReactNativeInterfaces"
 let objcTargetName = "StreamVideoReactNativeObjC"
 let swiftSources = [

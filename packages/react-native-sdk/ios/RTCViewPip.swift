@@ -321,7 +321,7 @@ public class RTCViewPip: UIView {
     }
 }
 
-// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
 #if canImport(StreamVideoReactNativeInterfaces)
 extension RTCViewPip: RTCViewPipAPI {}
 #endif

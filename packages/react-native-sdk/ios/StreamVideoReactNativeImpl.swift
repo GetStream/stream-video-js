@@ -17,7 +17,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     this.eventEmitter?.emitScreenShareEvent(["name": name.rawValue as String])
 }
 
-// Fixed Objective-C name: `StreamVideoReactNativeModule.mm` declares it through `StreamVideoReactNativeImplAPI`.
+// Fixed ObjC name (used by the ObjC(++) glue via its `*API` protocol).
 @objc(StreamVideoReactNativeImpl) public class StreamVideoReactNativeImpl: NSObject {
 
     /// The TurboModule adapter; events are dropped when it is gone. Public only under SPM (protocol
@@ -427,7 +427,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     }
 }
 
-// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
 #if canImport(StreamVideoReactNativeInterfaces)
 extension StreamVideoReactNativeImpl: StreamVideoReactNativeImplAPI {}
 #endif

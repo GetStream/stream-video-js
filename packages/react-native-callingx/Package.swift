@@ -2,25 +2,12 @@
 
 import PackageDescription
 
-// Swift Package Manager manifest, for apps that React Native 0.88+ builds with SwiftPM
-// (`npx react-native spm`). CocoaPods builds use Callingx.podspec and never read it.
-//
-// React Native links this package through `<app>/ios/build/generated/autolinking/libs/Callingx`, so
-// the relative paths below point at the app's prebuilt React Native and codegen packages and at the
-// sibling `@stream-io/react-native-webrtc` package. The manifest is not in `ios/` because the
-// podspec's `ios/**/*.swift` glob would compile it.
+// SwiftPM manifest for React Native 0.88+ (`npx react-native spm`); CocoaPods uses the podspec. Not in `ios/`
+// (the podspec glob `ios/**/*.swift` would compile it). Targets: <Lib>Interfaces -> Swift (named like the
+// CocoaPods module) -> <Lib>ObjC; see packages/react-native-sdk/CLAUDE.md (Swift Package Manager).
 
 let packageName = "Callingx"
 
-// SwiftPM cannot compile Swift and Objective-C(++) in one target, so the sources are split:
-//   CallingxInterfaces - the Objective-C API apps use (`<Callingx/CallingxPublic.h>`,
-//                `<Callingx/VoipPushHandler.h>`), `VoipPushHandler` (plain Objective-C that the Swift
-//                code uses) and the Objective-C protocols through which the Objective-C(++) code
-//                calls the Swift classes instead of the generated Swift header.
-//   Callingx     - the Swift sources. Named like the CocoaPods module so the Swift classes keep their
-//                runtime names (react-native-sdk looks up `Callingx.CallingxSessionOwnership`), and
-//                re-exports CallingxInterfaces, so apps keep `import Callingx`.
-//   CallingxObjC - the TurboModule and the `Callingx` class (Objective-C++).
 let interfacesTargetName = "CallingxInterfaces"
 let objcTargetName = "CallingxObjC"
 let objcSources = ["Callingx.mm", "CallingxModule.mm"]

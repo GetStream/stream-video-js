@@ -6,8 +6,7 @@ import UIKit
 import CallingxInterfaces
 #endif
 
-// Fixed Objective-C name (prefixed, `Settings` is too generic): the Objective-C(++) sources declare
-// it through `CallingxSettingsAPI`.
+// Fixed ObjC name, prefixed (`Settings` is too generic).
 @objc(CallingxSettings) @objcMembers public class Settings: NSObject {
     private static let settingsKey = "CallingxSettings"
 
@@ -248,7 +247,7 @@ import CallingxInterfaces
     }
 }
 
-// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
 #if canImport(CallingxInterfaces)
 extension Settings: CallingxSettingsAPI {}
 #endif
