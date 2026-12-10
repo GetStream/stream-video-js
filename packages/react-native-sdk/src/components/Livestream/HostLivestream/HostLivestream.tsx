@@ -66,8 +66,6 @@ export const HostLivestream = ({
   LivestreamLayout = DefaultLivestreamLayout,
   FloatingParticipantView = DefaultFloatingParticipantView,
   ScreenShareOverlay = DefaultScreenShaerOverlay,
-  LiveIndicator,
-  FollowerCount,
   DurationBadge,
   HostStartStreamButton,
   LivestreamMediaControls,
@@ -93,8 +91,6 @@ export const HostLivestream = ({
   const [controlsHeight, setControlsHeight] = React.useState<number>();
 
   const topViewProps: HostLivestreamTopViewProps = {
-    LiveIndicator,
-    FollowerCount,
     DurationBadge,
     onLayout: (event) => {
       setTopViewHeight(event.nativeEvent.layout.height);

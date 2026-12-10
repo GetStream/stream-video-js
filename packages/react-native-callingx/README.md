@@ -72,7 +72,7 @@ await CallingxModule.displayIncomingCall(
 
 ## Main APIs
 
-`displayIncomingCall` and `startCall` return a Promise. The other call controls run synchronously and throw synchronously if the native call fails; `getAvailableAudioEndpoints` and `releaseBackgroundTask` never throw.
+`displayIncomingCall` and `startCall` return a Promise. The other call controls run synchronously and throw synchronously if the native call fails; `getAvailableAudioEndpoints` never throws.
 
 - `setup(options)` - required before any call action.
 - `displayIncomingCall(callId, phoneNumber, callerName, hasVideo)` (async).
@@ -87,7 +87,6 @@ await CallingxModule.displayIncomingCall(
 - `requestAudioEndpointChange(callId, endpointId)` (Android, sync).
 - `addEventListener(eventName, callback)`.
 - `getInitialEvents()` and `getInitialVoipEvents()`.
-- `acquireBackgroundTask(owner)` / `releaseBackgroundTask(owner)` (Android, sync) — ref-counted keep-alive task that keeps the JS runtime/timers alive in the background; the underlying HeadlessJS task starts on the first acquire and stops once all owners release.
 - `stopService()` (Android, sync) — asks the call service to stop. A request, not a command: the service hosts every call, so it stays alive while any call is registered or is being registered. Use `endCallWithReason(callId, reason)` to tear down an individual call.
 
 When used with the Stream Video SDK, `StreamVideoClient.disconnectUser()` automatically requests native client cleanup on Android after leaving calls. React Native invalidation also requests native cleanup. Applications do not need to invoke a separate Callingx termination method.
@@ -96,7 +95,7 @@ When used with the Stream Video SDK, `StreamVideoClient.disconnectUser()` automa
 
 ## Migrating from Promise-based call controls
 
-These methods used to return Promises and are now synchronous: `setCurrentCallActive`, `answerIncomingCall`, `updateDisplay`, `endCallWithReason`, `setMutedCall`, `setOnHoldCall`, `getAvailableAudioEndpoints`, `requestAudioEndpointChange`, `acquireBackgroundTask`, `releaseBackgroundTask` and `stopService`.
+These methods used to return Promises and are now synchronous: `setCurrentCallActive`, `answerIncomingCall`, `updateDisplay`, `endCallWithReason`, `setMutedCall`, `setOnHoldCall`, `getAvailableAudioEndpoints`, `requestAudioEndpointChange` and `stopService`.
 
 They return (or throw) synchronously. Replace `await`, `.then()` and `.catch()` with direct calls and `try`/`catch`:
 

@@ -1,15 +1,13 @@
 import { setClientDetails } from './utils/setClientDetails';
-/** Initialize text encoder/decoder polyfill */
-import 'text-encoding-polyfill';
-/** Initialize URL polyfill */
-import 'react-native-url-polyfill/auto';
+/** Initialize the text encoder/decoder and URL polyfills, only when the runtime lacks them */
+import './utils/internal/polyfills';
 /** i18next polyfill to handle intl format for pluralization. For more info see https://www.i18next.com/misc/json-format#i-18-next-json-v4 */
 import 'intl-pluralrules';
 import { registerGlobals } from '@stream-io/react-native-webrtc';
 import Logger from '@stream-io/react-native-webrtc/src/Logger';
 import { Platform } from 'react-native';
 import { registerSDKGlobals } from './utils/internal/registerSDKGlobals';
-import './utils/keepCallAliveHeadlessTask';
+import { keepAliveController } from './utils/keepCallAliveController';
 
 // We're registering globals, because our video JS client is serving SDKs that use browser based webRTC functions.
 // This will result in creation of 2 global objects: `window` and `navigator`
@@ -18,6 +16,8 @@ if (Platform.OS !== 'web') {
   registerGlobals();
   registerSDKGlobals();
 }
+
+keepAliveController.registerHeadlessTask();
 
 // only enable warning and error logs from webrtc library
 Logger.enable(`${Logger.ROOT_PREFIX}:(WARN|ERROR)`);

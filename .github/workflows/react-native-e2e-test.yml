@@ -51,7 +51,7 @@ jobs:
     name: Build Android
     needs: check
     if: needs.check.outputs.required == 'true'
-    runs-on: { group: github-public-amd64 }
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +108,7 @@ jobs:
     name: Test Android
     needs: [check, android-build, android-allure-launch]
     if: ${{ !cancelled() && needs.android-build.result == 'success' }}
-    runs-on: { group: github-public-amd64 }
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       matrix:
@@ -180,7 +180,7 @@ jobs:
 
   result:
     name: Test E2E Result
-    runs-on: { group: github-public-amd64 }
+    runs-on: ubuntu-latest
     if: always()
     needs:
       - check

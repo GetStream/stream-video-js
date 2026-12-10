@@ -10,12 +10,10 @@ class CallEventBroadcastReceiver : BroadcastReceiver() {
     val action = intent.action ?: return
     val extras = intent.extras ?: Bundle.EMPTY
 
+    // Notification end actions are only forwarded: JS declines/leaves the call first, and its
+    // leave ends the Telecom call. Ending it here would tear down the notification and the
+    // foreground service before the JS decline gets to run.
     CallEventBus.publish(CallEvent(action, extras))
-    // Repository completion events still reach JS, but must not request another disconnect.
-    if (intent.getBooleanExtra(CallingxModuleImpl.EXTRA_ALREADY_DISCONNECTED, false)) return
-    CallingxClient.getOrNull()?.let {
-      it.callEndCoordinator.leaveFromIntent(intent)
-    }
   }
 }
 

@@ -10,11 +10,6 @@ import { ToggleVideoPublishingButton } from './Buttons/ToggleVideoPublishingButt
  */
 export type CallControlProps = Pick<ViewProps, 'style'> & {
   /**
-   * Check if device is in landscape mode.
-   * This will apply the landscape mode styles to the component.
-   */
-  landscape?: boolean;
-  /**
    * Reports the measured height of the controls container whenever it changes.
    *
    * Surfaces that have to sit directly above the controls — a bottom sheet,

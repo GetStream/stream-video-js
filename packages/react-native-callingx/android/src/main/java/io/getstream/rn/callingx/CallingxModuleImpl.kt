@@ -2,7 +2,6 @@ package io.getstream.rn.callingx
 
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import android.os.ParcelUuid
 import android.telecom.DisconnectCause
 import android.util.Log
@@ -16,6 +15,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.google.firebase.messaging.FirebaseMessaging
+import com.streamvideo.reactnative.keepalive.KeepAliveTask
 import io.getstream.rn.callingx.model.CallAction
 import io.getstream.rn.callingx.notifications.NotificationChannelsManager
 import io.getstream.rn.callingx.notifications.NotificationsConfig
@@ -60,8 +60,6 @@ class CallingxModuleImpl(
         const val CALL_RING_PUSH_ACTION = "io.getstream.CALL_RING_PUSH"
         const val CALL_BACK_ACTION = "io.getstream.CALL_BACK"
         const val CALL_FCM_TOKEN_REFRESH_ACTION = "io.getstream.FCM_TOKEN_REFRESH"
-        // Background task name
-        const val HEADLESS_TASK_NAME = "HandleCallBackgroundState"
     }
 
     private var delayedEvents = WritableNativeArray()
@@ -369,14 +367,19 @@ class CallingxModuleImpl(
         executeServiceAction(callId, action)
     }
 
-    fun startBackgroundTask(taskName: String, timeout: Double) {
+    fun startBackgroundTask() {
+        debugLog(TAG, "[keepalive] startBackgroundTask: requesting the keep-alive task from CallService")
         try {
             Intent(reactApplicationContext, CallService::class.java)
                     .apply {
                         this.action = CallService.ACTION_START_BACKGROUND_TASK
-                        putExtra(CallService.EXTRA_TASK_NAME, taskName)
-                        putExtra(CallService.EXTRA_TASK_DATA, Bundle())
-                        putExtra(CallService.EXTRA_TASK_TIMEOUT, timeout.toLong())
+                        putExtra(CallService.EXTRA_TASK_NAME, KeepAliveTask.NAME)
+                        putExtra(
+                                CallService.EXTRA_TASK_DATA,
+                                KeepAliveTask.data(KeepAliveTask.BACKEND_CALLINGX)
+                        )
+                        // 0 = no timeout: the JS task holds until the keep-alive is released.
+                        putExtra(CallService.EXTRA_TASK_TIMEOUT, 0L)
                     }
                     .also { reactApplicationContext.startService(it) }
         } catch (e: Exception) {
@@ -400,11 +403,17 @@ class CallingxModuleImpl(
     }
 
     fun fulfillAnswerCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS accept failed, end the call in Telecom so it doesn't stay answered with no media.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillAnswerCallAction: Accept failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.ERROR.toDouble())
     }
 
     fun fulfillEndCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS decline failed, end the call in Telecom so it doesn't keep ringing.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillEndCallAction: Decline failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.REJECTED.toDouble())
     }
 
     fun log(message: String, level: String) {

@@ -89,7 +89,27 @@ type VideoTrackGeneratorConstructor = new (
 declare class VideoTrackGenerator {
   readonly track: MediaStreamVideoTrack;
   readonly writable: WritableStream<VideoFrame>;
+  muted: boolean;
 }
+
+/**
+ * Restarts the generator's source once its track is listening.
+ *
+ * WebKit starts the source before the track observes it, so the track keeps
+ * reporting that no data is produced (https://bugs.webkit.org/show_bug.cgi?id=332973).
+ * A <video> playing the track then stops updating the frame it hands out:
+ * drawImage() and texImage2D() return the first frame forever, while the
+ * element itself keeps playing. Unmuting starts the source again, and this
+ * time the track hears it. The unmute has to happen in a later task: WebKit
+ * coalesces mute changes made in the same task, and the source then never
+ * sees one.
+ */
+const restartSource = (generator: VideoTrackGenerator) => {
+  generator.muted = true;
+  setTimeout(() => {
+    generator.muted = false;
+  });
+};
 
 /**
  * Adapts VideoTrackGenerator to the MediaStreamTrackGenerator shape.
@@ -97,6 +117,7 @@ declare class VideoTrackGenerator {
 class SpecTrackGenerator {
   constructor({ signalTarget }: TrackGeneratorOptions) {
     const generator = new VideoTrackGenerator();
+    restartSource(generator);
     const track = generator.track as MediaStreamTrackGenerator<VideoFrame>;
     track.writable = generator.writable;
     signalTarget?.addEventListener('ended', () => track.stop());

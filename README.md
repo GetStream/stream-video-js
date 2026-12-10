@@ -8,12 +8,30 @@
 - [React SDK](./packages/react-sdk#official-react-sdk-for-stream-video)
 - [React Native SDK](./packages/react-native-sdk#official-react-native-sdk-for-stream-video)
 - [JavaScript SDK](./packages/client#official-plain-js-sdk-and-low-level-client-for-stream-video)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
+
+## Current Version
+
+**v1** is the current major version of the React SDK (`@stream-io/video-react-sdk`), the React Native SDK (`@stream-io/video-react-native-sdk`) and the JavaScript client (`@stream-io/video-client`); v2 is in beta. Read the documentation for [React](https://getstream.io/video/docs/react/), [React Native](https://getstream.io/video/docs/react-native/) or [JavaScript](https://getstream.io/video/docs/javascript/), and find the latest release of each package on the [releases page](https://github.com/GetStream/stream-video-js/releases).
+
+Newer features include:
+
+- **Closed captions and transcriptions**
+- **Noise cancellation**
+- **Picture in picture**
+- **Livestreaming**: host and watch livestreams, with HLS and RTMP
+- **Ringing calls**
+- **Video filters**, such as background blur
+- **End-to-end encryption**
+- **Call statistics**
+- **Speaking while muted** detection
 
 ## What is Stream?
 
-Stream allows developers to rapidly deploy scalable feeds, chat messaging and video with an industry leading 99.999% uptime SLA guarantee.
+Stream Video is a set of SDKs and a backend API for adding in-app video calling, audio calls, audio rooms and livestreaming to your app.
 
-With Stream's video components, you can use their SDK to build in-app video calling, audio rooms, audio calls, or live streaming. The best place to get started is with their tutorials:
+The best place to get started is with the tutorials:
 
 - Video & Audio Calling Tutorial - [React](https://getstream.io/video/sdk/react/tutorial/video-calling/), [React Native](https://getstream.io/video/docs/reactnative/tutorials/video-calling/), [JavaScript](https://getstream.io/video/sdk/javascript/tutorial/video-calling/)
 - Audio Rooms Tutorial - [React](https://getstream.io/video/sdk/react/tutorial/audio-room/), [React Native](https://getstream.io/video/docs/reactnative/tutorials/audio-room/), [JavaScript](https://getstream.io/video/sdk/javascript/tutorial/audio-room/)
