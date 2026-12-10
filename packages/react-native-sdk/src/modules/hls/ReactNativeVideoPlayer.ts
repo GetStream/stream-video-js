@@ -27,10 +27,18 @@ const RELOAD_BASE_DELAY_MS = 1000;
 const RELOAD_MAX_DELAY_MS = 8000;
 
 /**
- * How far behind the live edge playback may fall, in seconds, before the
- * player jumps back to it after a stall or on returning to the foreground.
+ * How long playback may be paused, or the app away, before resuming reloads
+ * the stream: a reloaded live stream starts at the player's own live
+ * position, instead of where it stopped.
  */
-const LIVE_EDGE_TOLERANCE_S = 10;
+const MAX_RESUME_WITHOUT_RELOAD_MS = 10_000;
+
+/**
+ * `currentPlaybackTime` (the `#EXT-X-PROGRAM-DATE-TIME` of the playhead) is
+ * in seconds on iOS and in milliseconds on Android: values below this are
+ * seconds.
+ */
+const PROGRAM_DATE_TIME_SECONDS_MAX = 1e11;
 
 /** Progress reports further apart than this are gaps, not watched media. */
 const MAX_PROGRESS_STEP_S = 5;
@@ -91,6 +99,28 @@ export const classifyVideoError = ({
   return { reason, code: `${reason} ${raw}` };
 };
 
+/**
+ * How far the playhead is behind live, in milliseconds: by its program date
+ * time (`#EXT-X-PROGRAM-DATE-TIME`) against the device clock where the stream
+ * has one, as the native SDKs report it, otherwise by the end of the seekable
+ * range.
+ */
+export const getLiveLatencyMs = (
+  currentTime: number,
+  seekableDuration: number,
+  programDateTime: number | undefined,
+) => {
+  if (programDateTime && programDateTime > 0) {
+    const programDateTimeMs =
+      programDateTime < PROGRAM_DATE_TIME_SECONDS_MAX
+        ? programDateTime * 1000
+        : programDateTime;
+    return Math.max(0, Math.round(Date.now() - programDateTimeMs));
+  }
+  if (!(seekableDuration > 0)) return 0;
+  return Math.max(0, Math.round((seekableDuration - currentTime) * 1000));
+};
+
 export type ReactNativeVideoPlayerSnapshot = {
   /** Changes to reload the stream: the `<Video>` is re-keyed with it. */
   readonly reloadKey: number;
@@ -103,7 +133,7 @@ let nextPlayerId = 0;
  * Plays one HLS playlist in a `react-native-video` `<Video>`, for
  * `call.bindHlsPlayer()`. `<HlsVideo />` renders the `<Video>` and forwards
  * its events here; the player turns them into the call's playback state,
- * stats and errors, and tells the view when to reload or seek.
+ * stats and errors, and tells the view when to reload or resume.
  *
  * @internal
  */
@@ -141,8 +171,10 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
   private bufferLengthMs = 0;
   private liveLatencyMs = 0;
   private lastProgressTime: number | undefined;
-  private liveEdge: number | undefined;
-  private wasStalled = false;
+  /** When the viewer paused, to reload a resume after a long pause. */
+  private pausedAt: number | undefined;
+  /** When the app left the foreground, to reload after a long time away. */
+  private inactiveSince: number | undefined;
 
   constructor(playlistUrl: string, callbacks: HlsPlayerCallbacks) {
     this.playlistUrl = playlistUrl;
@@ -188,12 +220,16 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
     if (paused === this.isPaused) return;
     this.isPaused = paused;
     if (paused) {
+      this.pausedAt = Date.now();
       if (this.hasPlayed) this.setState('paused');
-    } else if (this.state === 'paused') {
-      // the `<Video>` reports playing again once it resumes
-      this.setState('buffering');
-      this.seekToLiveEdge();
+      return;
     }
+    const { pausedAt } = this;
+    this.pausedAt = undefined;
+    if (this.state !== 'paused') return;
+    // the `<Video>` reports playing again once it resumes
+    this.setState('buffering');
+    if (pausedAt !== undefined && this.isAwayTooLong(pausedAt)) this.reload();
   };
 
   // The view
@@ -208,33 +244,32 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
 
   getSnapshot = () => this.snapshot;
 
-  /** The `<Video>` ref, to seek with. */
+  /** The `<Video>` ref, to resume with. */
   setView = (view: VideoRef | null) => {
     this.view = this.isDestroyed ? null : view;
   };
 
-  /**
-   * Resumes playback when the app becomes active again, unless the viewer
-   * paused it, and jumps to the live edge if playback fell behind it. iOS
-   * pauses the `<Video>` when the app turns inactive (Notification Center,
-   * Control Center) and may not resume it on its own.
-   */
-  resumeAfterInactive = () => {
-    const { view } = this;
-    if (this.isStopped || !view || this.isPaused) return;
-    view.resume();
-    this.seekToLiveEdge();
+  /** When the app leaves the foreground (inactive or in the background). */
+  markInactive = () => {
+    if (this.inactiveSince === undefined) this.inactiveSince = Date.now();
   };
 
   /**
-   * Jumps to the live edge when playback fell behind it, after a stall or
-   * when the app returns to the foreground.
+   * When the app becomes active again: unless the viewer paused, resumes
+   * playback, or reloads the stream after a long time away, so it plays live
+   * again instead of where it stopped. iOS pauses the `<Video>` when the app
+   * turns inactive (Notification Center, Control Center) and may not resume
+   * it on its own.
    */
-  seekToLiveEdge = () => {
-    const { view, liveEdge } = this;
-    if (this.isStopped || !view || liveEdge === undefined) return;
-    if (this.liveLatencyMs / 1000 <= LIVE_EDGE_TOLERANCE_S) return;
-    view.seek(liveEdge);
+  resumeAfterInactive = () => {
+    const { view, inactiveSince } = this;
+    this.inactiveSince = undefined;
+    if (this.isStopped || !view || this.isPaused) return;
+    if (inactiveSince !== undefined && this.isAwayTooLong(inactiveSince)) {
+      this.reload();
+      return;
+    }
+    view.resume();
   };
 
   // `<Video>` events
@@ -250,8 +285,14 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
     this.height = Math.round(data.naturalSize.height);
   };
 
+  /**
+   * The first frame. Android sends it again on every pause and resume (on any
+   * `playWhenReady` change), so after the first frame the state follows
+   * `onPlaybackStateChanged` only.
+   */
   handleReadyForDisplay = () => {
-    if (this.isStopped || this.isPaused || this.isBuffering) return;
+    if (this.isStopped || this.hasPlayed) return;
+    if (this.isPaused || this.isBuffering) return;
     this.setState('playing');
   };
 
@@ -268,6 +309,11 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
       this.setState(this.hasPlayed ? 'seeking' : 'loading');
       return;
     }
+    // paused because the app left the foreground: neither watched nor a stall
+    if (this.inactiveSince !== undefined && this.hasPlayed) {
+      this.setState('paused');
+      return;
+    }
     // not paused by the viewer: waiting for data
     this.setState(this.hasPlayed ? 'buffering' : 'loading');
   };
@@ -276,6 +322,8 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
     if (this.isStopped) return;
     this.isBuffering = data.isBuffering;
     if (!data.isBuffering || this.isPaused || this.state === 'ended') return;
+    // still paused while the app is away
+    if (this.inactiveSince !== undefined && this.state === 'paused') return;
     if (!this.hasPlayed) {
       this.setState('loading');
     } else if (!this.isSeeking) {
@@ -286,17 +334,20 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
   handleProgress = (data: OnProgressData) => {
     if (this.isStopped) return;
     const { currentTime, playableDuration, seekableDuration } = data;
+    // the program date time of the playhead: sent natively, but missing from
+    // the typings (seconds on iOS, milliseconds on Android)
+    const { currentPlaybackTime } = data as OnProgressData & {
+      currentPlaybackTime?: number;
+    };
     this.bufferLengthMs = Math.max(
       0,
       Math.round((playableDuration - currentTime) * 1000),
     );
-    if (seekableDuration > 0) {
-      this.liveEdge = seekableDuration;
-      this.liveLatencyMs = Math.max(
-        0,
-        Math.round((seekableDuration - currentTime) * 1000),
-      );
-    }
+    this.liveLatencyMs = getLiveLatencyMs(
+      currentTime,
+      seekableDuration,
+      currentPlaybackTime,
+    );
 
     // the media bitrate, weighted by the time played at each bitrate
     const previous = this.lastProgressTime;
@@ -335,6 +386,23 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
     this.scheduleReload();
   };
 
+  /** Whether a pause or a time away since `since` calls for a reload. */
+  private isAwayTooLong = (since: number) =>
+    Date.now() - since > MAX_RESUME_WITHOUT_RELOAD_MS;
+
+  /**
+   * Reloads the stream: the view re-keys the `<Video>`, and a live stream
+   * starts again at the player's own live position.
+   */
+  private reload = () => {
+    if (this.isStopped) return;
+    clearTimeout(this.reloadTimer);
+    this.reloadTimer = undefined;
+    this.lastProgressTime = undefined;
+    if (this.hasPlayed && !this.isPaused) this.setState('buffering');
+    this.update({ reloadKey: this.snapshot.reloadKey + 1 });
+  };
+
   /** Destroyed, or failed: events that arrive late are ignored. */
   private get isStopped() {
     return this.isDestroyed || this.hasFailed;
@@ -357,17 +425,11 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
 
   private setState = (state: HlsPlaybackState) => {
     if (state === this.state) return;
-    const wasBuffering = this.state === 'buffering';
-    if (state === 'buffering') this.wasStalled = true;
     this.state = state;
     if (state === 'playing') {
       this.hasPlayed = true;
       this.reloadAttempts = 0;
       clearTimeout(this.firstFrameTimer);
-      if (wasBuffering && this.wasStalled) {
-        this.wasStalled = false;
-        this.seekToLiveEdge();
-      }
     }
     this.stats.onState(state);
     this.onStateChange(state);

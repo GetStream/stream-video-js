@@ -2,9 +2,11 @@ import type {
   HlsPlaybackError,
   HlsPlaybackState,
 } from '@stream-io/video-client';
+import type { VideoRef } from 'react-native-video';
 import {
   classifyVideoError,
   FIRST_FRAME_TIMEOUT_MS,
+  getLiveLatencyMs,
   ReactNativeVideoPlayer,
 } from '../../src/modules/hls';
 
@@ -202,34 +204,171 @@ describe('ReactNativeVideoPlayer', () => {
     expect(player.stats.sample().bitrate_kbps).toBe(3000);
   });
 
-  it('jumps to the live edge after a stall, when far behind it', () => {
-    const { player } = createPlayer();
-    const seek = jest.fn();
-    player.setView({ seek });
-    play(player);
-    player.handleBuffer({ isBuffering: true });
-    player.handleProgress({
-      currentTime: 10,
-      playableDuration: 10,
-      seekableDuration: 30,
-    });
-    play(player);
+  describe('resume', () => {
+    const NOW = 1_800_000_000_000;
 
-    expect(seek).toHaveBeenCalledWith(30);
+    const attachView = (player: ReactNativeVideoPlayer) => {
+      const resume = jest.fn();
+      player.setView({ resume } as unknown as VideoRef);
+      return resume;
+    };
+
+    beforeEach(() => {
+      jest.setSystemTime(NOW);
+    });
+
+    it('resumes in place after a short pause', () => {
+      const { player, states } = createPlayer();
+      play(player);
+      player.setPaused(true);
+      jest.setSystemTime(NOW + 5000);
+      player.setPaused(false);
+
+      expect(player.getSnapshot().reloadKey).toBe(0);
+      expect(states).toEqual(['loading', 'playing', 'paused', 'buffering']);
+    });
+
+    it('reloads after a long pause, to play live again', () => {
+      const { player, states } = createPlayer();
+      play(player);
+      player.setPaused(true);
+      jest.setSystemTime(NOW + 15_000);
+      player.setPaused(false);
+
+      expect(player.getSnapshot().reloadKey).toBe(1);
+      expect(states).toEqual(['loading', 'playing', 'paused', 'buffering']);
+    });
+
+    it('resumes in place after a short time away', () => {
+      const { player } = createPlayer();
+      const resume = attachView(player);
+      play(player);
+      player.markInactive();
+      jest.setSystemTime(NOW + 3000);
+      player.resumeAfterInactive();
+
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(player.getSnapshot().reloadKey).toBe(0);
+    });
+
+    it('reloads after a long time away, to play live again', () => {
+      const { player, states } = createPlayer();
+      const resume = attachView(player);
+      play(player);
+      player.markInactive();
+      jest.setSystemTime(NOW + 30_000);
+      player.resumeAfterInactive();
+
+      expect(resume).not.toHaveBeenCalled();
+      expect(player.getSnapshot().reloadKey).toBe(1);
+      expect(states).toEqual(['loading', 'playing', 'buffering']);
+    });
+
+    it('counts the time away from when the app first left', () => {
+      const { player } = createPlayer();
+      attachView(player);
+      play(player);
+      player.markInactive(); // inactive
+      jest.setSystemTime(NOW + 8000);
+      player.markInactive(); // then in the background
+      jest.setSystemTime(NOW + 12_000);
+      player.resumeAfterInactive();
+
+      expect(player.getSnapshot().reloadKey).toBe(1);
+    });
+
+    it('neither resumes nor reloads when the viewer paused', () => {
+      const { player } = createPlayer();
+      const resume = attachView(player);
+      play(player);
+      player.setPaused(true);
+      player.markInactive();
+      jest.setSystemTime(NOW + 30_000);
+      player.resumeAfterInactive();
+
+      expect(resume).not.toHaveBeenCalled();
+      expect(player.getSnapshot().reloadKey).toBe(0);
+    });
+
+    it('reports paused, not buffering, when the app pauses the stream', () => {
+      const { player, states } = createPlayer();
+      attachView(player);
+      play(player);
+      player.markInactive();
+      player.handlePlaybackStateChanged({ isPlaying: false, isSeeking: false });
+      player.handleBuffer({ isBuffering: true });
+
+      expect(states).toEqual(['loading', 'playing', 'paused']);
+      expect(player.stats.sample().stall_count).toBe(0);
+    });
+
+    it('plays again when the stream resumes after a short time away', () => {
+      const { player, states } = createPlayer();
+      attachView(player);
+      play(player);
+      player.markInactive();
+      player.handlePlaybackStateChanged({ isPlaying: false, isSeeking: false });
+      jest.setSystemTime(NOW + 3000);
+      player.resumeAfterInactive();
+      play(player);
+
+      expect(states).toEqual(['loading', 'playing', 'paused', 'playing']);
+    });
+
+    it('buffers, then plays, after a reload from a long time away', () => {
+      const { player, states } = createPlayer();
+      attachView(player);
+      play(player);
+      player.markInactive();
+      player.handlePlaybackStateChanged({ isPlaying: false, isSeeking: false });
+      jest.setSystemTime(NOW + 30_000);
+      player.resumeAfterInactive();
+      play(player);
+
+      expect(player.getSnapshot().reloadKey).toBe(1);
+      expect(states).toEqual([
+        'loading',
+        'playing',
+        'paused',
+        'buffering',
+        'playing',
+      ]);
+    });
+
+    it('still reports a stall in the foreground', () => {
+      const { player, states } = createPlayer();
+      play(player);
+      player.handlePlaybackStateChanged({ isPlaying: false, isSeeking: false });
+
+      expect(states).toEqual(['loading', 'playing', 'buffering']);
+    });
   });
 
-  it('stays put when close to the live edge', () => {
-    const { player } = createPlayer();
-    const seek = jest.fn();
-    player.setView({ seek });
-    player.handleProgress({
-      currentTime: 25,
-      playableDuration: 28,
-      seekableDuration: 30,
-    });
-    player.seekToLiveEdge();
+  it('ignores the first-frame event after the first frame', () => {
+    // Android sends it again on every pause and resume
+    const { player, states } = createPlayer();
+    play(player);
+    player.handlePlaybackStateChanged({ isPlaying: false, isSeeking: false });
+    player.handleReadyForDisplay();
 
-    expect(seek).not.toHaveBeenCalled();
+    expect(states).toEqual(['loading', 'playing', 'buffering']);
+  });
+
+  describe('getLiveLatencyMs', () => {
+    beforeEach(() => {
+      jest.setSystemTime(1_800_000_000_000);
+    });
+
+    it('uses the program date time: seconds on iOS, milliseconds on Android', () => {
+      expect(getLiveLatencyMs(10, 8, 1_800_000_000 - 15)).toBe(15_000);
+      expect(getLiveLatencyMs(10, 22, 1_800_000_000_000 - 18_000)).toBe(18_000);
+    });
+
+    it('falls back to the end of the seekable range', () => {
+      expect(getLiveLatencyMs(10, 16, undefined)).toBe(6000);
+      expect(getLiveLatencyMs(10, 8, 0)).toBe(0);
+      expect(getLiveLatencyMs(10, 0, undefined)).toBe(0);
+    });
   });
 
   it('notifies the view of volume changes', () => {

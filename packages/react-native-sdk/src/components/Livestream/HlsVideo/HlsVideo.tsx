@@ -106,7 +106,11 @@ const HlsPlayerComponent = ({
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') player.resumeAfterInactive();
+      if (next === 'active') {
+        player.resumeAfterInactive();
+      } else {
+        player.markInactive();
+      }
     });
     return () => subscription.remove();
   }, [player]);
