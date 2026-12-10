@@ -16,12 +16,46 @@ type ColorInfo = {
 
 type BackgroundRenderInfo = ImageInfo | ColorInfo;
 
+/**
+ * One side of a symmetric, separable Gaussian. Each tap reads two texels with
+ * one bilinear fetch, placed between them in proportion to their weights.
+ */
+type BlurKernel = {
+  offsets: Float32Array;
+  weights: Float32Array;
+  centerWeight: number;
+  tapCount: number;
+};
+
+/**
+ * Taps per side of the blur kernel, so a pass reads 2 * 8 + 1 texels at most.
+ */
+const BLUR_MAX_TAPS = 8;
+
+/**
+ * The long edge of the segmentation models' masks, in texels. MediaPipe scales
+ * the mask up to the frame, so one model texel covers several frame pixels.
+ */
+const MODEL_MASK_EDGE = 256;
+
+/**
+ * Taps per axis of the mask refine kernel, at most. Enough for an 8K frame.
+ */
+const REFINE_MAX_TAPS = 20;
+
+/**
+ * Widens the Gaussian so that the background looks as blurred as it did with
+ * the previous four-pass blur. Measured by comparing both on the same frames.
+ */
+const BLUR_SPREAD = 1.2;
+
 export class WebGLRenderer {
   readonly canvas: OffscreenCanvas;
   readonly gl: WebGL2RenderingContext;
 
   readonly stateUpdateProgram: WebGLProgram;
   readonly maskRefineProgram: WebGLProgram;
+  readonly downsampleProgram: WebGLProgram;
   readonly blurProgram: WebGLProgram;
   readonly blendProgram: WebGLProgram;
 
@@ -42,18 +76,27 @@ export class WebGLRenderer {
     maskTexture: WebGLUniformLocation | null;
     frameTexture: WebGLUniformLocation | null;
     texelSize: WebGLUniformLocation | null;
-    sigmaSpatial: WebGLUniformLocation | null;
-    sigmaRange: WebGLUniformLocation | null;
+    step: WebGLUniformLocation | null;
+    radius: WebGLUniformLocation | null;
+    offset: WebGLUniformLocation | null;
+    sigmaTexel: WebGLUniformLocation | null;
+    sigmaColor: WebGLUniformLocation | null;
+  };
+  readonly downsampleLocations: {
+    position: number;
+    texCoord: number;
+    frameTexture: WebGLUniformLocation | null;
+    personMask: WebGLUniformLocation | null;
   };
   readonly blurLocations: {
     position: number;
     texCoord: number;
     image: WebGLUniformLocation | null;
-    texelSize: WebGLUniformLocation | null;
-    sigma: WebGLUniformLocation | null;
-    radiusScale: WebGLUniformLocation | null;
-    personMask: WebGLUniformLocation | null;
-    direction: WebGLUniformLocation | null;
+    step: WebGLUniformLocation | null;
+    offsets: WebGLUniformLocation | null;
+    weights: WebGLUniformLocation | null;
+    centerWeight: WebGLUniformLocation | null;
+    tapCount: WebGLUniformLocation | null;
   };
   readonly blendLocations: {
     position: number;
@@ -63,9 +106,7 @@ export class WebGLRenderer {
     backgroundTexture: WebGLUniformLocation | null;
     bgImageDimensions: WebGLUniformLocation | null;
     canvasDimensions: WebGLUniformLocation | null;
-    borderSmooth: WebGLUniformLocation | null;
-    bgBlur: WebGLUniformLocation | null;
-    bgBlurRadius: WebGLUniformLocation | null;
+    premultipliedBackground: WebGLUniformLocation | null;
     enabled: WebGLUniformLocation | null;
   };
   readonly positionBuffer: WebGLBuffer | null;
@@ -94,6 +135,16 @@ export class WebGLRenderer {
    */
   private targetWidth = 0;
   private targetHeight = 0;
+  /**
+   * The blur taps for the current blur settings, recomputed when they change.
+   */
+  private blurKernelKey = '';
+  private blurKernel: BlurKernel = {
+    offsets: new Float32Array(BLUR_MAX_TAPS),
+    weights: new Float32Array(BLUR_MAX_TAPS),
+    centerWeight: 1,
+    tapCount: 0,
+  };
   private backgroundRenderInfo: BackgroundRenderInfo | null = null;
   private activeBackgroundSourceIdentifier: string | null = null;
 
@@ -180,34 +231,68 @@ export class WebGLRenderer {
     };
 
     const maskRefineVertexShaderSource = stateUpdateVertexShaderSource;
+    // Joint bilateral filter, as in MediaPipe's own mask smoothing: the
+    // kernel reaches about one model texel in each direction and is sampled
+    // sparsely, so its cost doesn't grow with the frame size.
     const maskRefineFragmentShaderSource = `
-      precision mediump float;
+      precision highp float;
       varying vec2 v_texCoord;
 
       uniform sampler2D u_maskTexture;
       uniform sampler2D u_frameTexture;
       uniform vec2 u_texelSize;
-      uniform float u_sigmaSpatial;
-      uniform float u_sigmaRange;
+      uniform float u_step;
+      uniform float u_radius;
+      uniform float u_offset;
+      uniform float u_sigmaTexel;
+      uniform float u_sigmaColor;
+
+      const int MAX_TAPS = ${REFINE_MAX_TAPS};
+
+      float gaussian(float x, float sigma) {
+        float coeff = -0.5 / (sigma * sigma * 4.0 + 1.0e-6);
+        return exp((x * x) * coeff);
+      }
 
       void main() {
-        vec2 flippedCoord = v_texCoord;
-        vec3 centerPixelColor = texture2D(u_frameTexture, v_texCoord).rgb;
+        // Away from the person's outline the mask is flat, and refining it
+        // changes nothing: probe around the kernel's edge and skip.
+        float centerMask = texture2D(u_maskTexture, v_texCoord).r;
+        vec2 reach = u_radius * u_texelSize;
+        float lowest = centerMask;
+        float highest = centerMask;
+        for (int k = 0; k < 8; k++) {
+          float angle = float(k) * 0.7853982;
+          float probe = texture2D(u_maskTexture, v_texCoord + vec2(cos(angle), sin(angle)) * reach).r;
+          lowest = min(lowest, probe);
+          highest = max(highest, probe);
+        }
+        if (highest - lowest < 0.004) {
+          gl_FragColor = vec4(centerMask, centerMask, centerMask, 1.0);
+          return;
+        }
+
+        // The mask state was rendered into a framebuffer, so it is stored
+        // vertically flipped relative to the frame. The frame is read
+        // mirrored, to compare each mask texel with the image at its place.
+        vec2 frameCenter = vec2(v_texCoord.x, 1.0 - v_texCoord.y);
+        vec3 centerPixelColor = texture2D(u_frameTexture, frameCenter).rgb;
         float totalWeight = 0.0;
         float weightedMaskSum = 0.0;
 
-        for (int offsetX = -2; offsetX <= 2; offsetX++) {
-          for (int offsetY = -2; offsetY <= 2; offsetY++) {
-            vec2 shift = vec2(float(offsetX), float(offsetY)) * u_texelSize;
-            vec2 frameCoord = v_texCoord + shift;
-            vec2 maskCoord = flippedCoord + shift;
+        for (int i = 0; i < MAX_TAPS; i++) {
+          float offsetY = -u_radius + u_offset + float(i) * u_step;
+          if (offsetY > u_radius) break;
+          for (int j = 0; j < MAX_TAPS; j++) {
+            float offsetX = -u_radius + u_offset + float(j) * u_step;
+            if (offsetX > u_radius) break;
+            vec2 shift = vec2(offsetX, offsetY) * u_texelSize;
 
-            vec3 neighborPixelColor = texture2D(u_frameTexture, frameCoord).rgb;
-            float neighborMaskValue = texture2D(u_maskTexture, maskCoord).r;
+            vec3 neighborPixelColor = texture2D(u_frameTexture, frameCenter + vec2(shift.x, -shift.y)).rgb;
+            float neighborMaskValue = texture2D(u_maskTexture, v_texCoord + shift).r;
 
-            float spatialWeight = exp(-dot(shift, shift) / (2.0 * u_sigmaSpatial * u_sigmaSpatial));
-            vec3 colorDifference = neighborPixelColor - centerPixelColor;
-            float rangeWeight = exp(-(dot(colorDifference, colorDifference)) / (2.0 * u_sigmaRange * u_sigmaRange));
+            float spatialWeight = gaussian(length(shift), u_sigmaTexel);
+            float rangeWeight = gaussian(distance(centerPixelColor, neighborPixelColor), u_sigmaColor);
 
             float combinedWeight = spatialWeight * rangeWeight;
             weightedMaskSum += neighborMaskValue * combinedWeight;
@@ -236,59 +321,68 @@ export class WebGLRenderer {
         'u_frameTexture',
       ),
       texelSize: gl.getUniformLocation(this.maskRefineProgram, 'u_texelSize'),
-      sigmaSpatial: gl.getUniformLocation(
-        this.maskRefineProgram,
-        'u_sigmaSpatial',
+      step: gl.getUniformLocation(this.maskRefineProgram, 'u_step'),
+      radius: gl.getUniformLocation(this.maskRefineProgram, 'u_radius'),
+      offset: gl.getUniformLocation(this.maskRefineProgram, 'u_offset'),
+      sigmaTexel: gl.getUniformLocation(this.maskRefineProgram, 'u_sigmaTexel'),
+      sigmaColor: gl.getUniformLocation(this.maskRefineProgram, 'u_sigmaColor'),
+    };
+
+    // Halves the frame and multiplies it by its background weight, which is
+    // kept in alpha. The blur passes then read one texture per tap, and
+    // dividing by the blurred weight (in the blend) leaves the person out of
+    // the blurred background.
+    const downsampleFragmentShaderSource = `
+      precision mediump float;
+      varying vec2 v_texCoord;
+
+      uniform sampler2D u_frameTexture;
+      uniform sampler2D u_personMask;
+
+      void main() {
+        // Read mirrored: each of the three framebuffer passes flips the image
+        // vertically, and the blend expects the last one upright.
+        vec2 coord = vec2(v_texCoord.x, 1.0 - v_texCoord.y);
+        vec3 color = texture2D(u_frameTexture, coord).rgb;
+        float background = 1.0 - texture2D(u_personMask, coord).r;
+        gl_FragColor = vec4(color * background, background);
+      }
+    `;
+
+    this.downsampleProgram = this.createAndLinkProgram(
+      stateUpdateVertexShaderSource,
+      downsampleFragmentShaderSource,
+    );
+    this.downsampleLocations = {
+      position: gl.getAttribLocation(this.downsampleProgram, 'a_position'),
+      texCoord: gl.getAttribLocation(this.downsampleProgram, 'a_texCoord'),
+      frameTexture: gl.getUniformLocation(
+        this.downsampleProgram,
+        'u_frameTexture',
       ),
-      sigmaRange: gl.getUniformLocation(this.maskRefineProgram, 'u_sigmaRange'),
+      personMask: gl.getUniformLocation(this.downsampleProgram, 'u_personMask'),
     };
 
     const blurVertexShaderSource = stateUpdateVertexShaderSource;
     const blurFragmentShaderSource = `
-      precision highp float;
+      precision mediump float;
       varying vec2 v_texCoord;
 
       uniform sampler2D u_image;
-      uniform sampler2D u_personMask;
-      uniform vec2 u_texelSize;
-      uniform float u_sigma;
-      uniform float u_radiusScale;
-      uniform vec2 u_direction;
-
-      const int KERNEL_RADIUS = 10;
-
-      float gauss(float x, float s) {
-        return exp(-(x * x) / (2.0 * s * s));
-      }
+      uniform vec2 u_step;
+      uniform float u_offsets[${BLUR_MAX_TAPS}];
+      uniform float u_weights[${BLUR_MAX_TAPS}];
+      uniform float u_centerWeight;
+      uniform int u_tapCount;
 
       void main() {
-        vec2 maskCoord = u_direction.y > 0.5 ? vec2(v_texCoord.x, 1.0 - v_texCoord.y) : v_texCoord;
-        float mCenter = texture2D(u_personMask, maskCoord).r;
-        float wCenter = gauss(0.0, u_sigma);
-        vec4 accum = texture2D(u_image, v_texCoord) * wCenter * (1.0 - mCenter);
-        float weightSum = wCenter * (1.0 - mCenter);
-
-        for (int i = 1; i <= KERNEL_RADIUS; i++) {
-          float f = float(i);
-          float offset = f * u_radiusScale;
-          float w = gauss(offset, u_sigma);
-          vec2 texOffset = u_direction * offset * u_texelSize;
-
-          vec2 uvPlus = v_texCoord + texOffset;
-          vec2 maskCoordPlus = u_direction.y > 0.5 ? vec2(uvPlus.x, 1.0 - uvPlus.y) : uvPlus;
-          float mPlus = texture2D(u_personMask, maskCoordPlus).r;
-          accum += texture2D(u_image, uvPlus) * w * (1.0 - mPlus);
-          weightSum += w * (1.0 - mPlus);
-
-          vec2 uvMinus = v_texCoord - texOffset;
-          vec2 maskCoordMinus = u_direction.y > 0.5 ? vec2(uvMinus.x, 1.0 - uvMinus.y) : uvMinus;
-          float mMinus = texture2D(u_personMask, maskCoordMinus).r;
-          accum += texture2D(u_image, uvMinus) * w * (1.0 - mMinus);
-          weightSum += w * (1.0 - mMinus);
+        vec4 sum = texture2D(u_image, v_texCoord) * u_centerWeight;
+        for (int i = 0; i < ${BLUR_MAX_TAPS}; i++) {
+          if (i >= u_tapCount) break;
+          vec2 offset = u_step * u_offsets[i];
+          sum += (texture2D(u_image, v_texCoord + offset) + texture2D(u_image, v_texCoord - offset)) * u_weights[i];
         }
-
-        vec4 blurred = accum / max(weightSum, 1e-6);
-        gl_FragColor = blurred;
+        gl_FragColor = sum;
       }
     `;
 
@@ -300,11 +394,11 @@ export class WebGLRenderer {
       position: gl.getAttribLocation(this.blurProgram, 'a_position'),
       texCoord: gl.getAttribLocation(this.blurProgram, 'a_texCoord'),
       image: gl.getUniformLocation(this.blurProgram, 'u_image'),
-      personMask: gl.getUniformLocation(this.blurProgram, 'u_personMask'),
-      texelSize: gl.getUniformLocation(this.blurProgram, 'u_texelSize'),
-      sigma: gl.getUniformLocation(this.blurProgram, 'u_sigma'),
-      radiusScale: gl.getUniformLocation(this.blurProgram, 'u_radiusScale'),
-      direction: gl.getUniformLocation(this.blurProgram, 'u_direction'),
+      step: gl.getUniformLocation(this.blurProgram, 'u_step'),
+      offsets: gl.getUniformLocation(this.blurProgram, 'u_offsets'),
+      weights: gl.getUniformLocation(this.blurProgram, 'u_weights'),
+      centerWeight: gl.getUniformLocation(this.blurProgram, 'u_centerWeight'),
+      tapCount: gl.getUniformLocation(this.blurProgram, 'u_tapCount'),
     };
 
     const blendVertexShaderSource = stateUpdateVertexShaderSource;
@@ -317,15 +411,19 @@ export class WebGLRenderer {
       uniform sampler2D u_backgroundTexture;
       uniform vec2 u_bgImageDimensions;
       uniform vec2 u_canvasDimensions;
-      uniform float u_borderSmooth;
-      uniform float u_bgBlur;
-      uniform float u_bgBlurRadius;
+      uniform int u_premultipliedBackground;
       uniform int u_enabled;
 
       vec4 getMixedFragColor(vec2 bgTexCoord, vec2 categoryCoord, vec2 offset) {
           vec4 backgroundColor = texture2D(u_backgroundTexture, bgTexCoord + offset);
+          if (u_premultipliedBackground == 1) {
+            // the blurred background holds color times its background weight
+            backgroundColor = vec4(backgroundColor.rgb / max(backgroundColor.a, 0.004), 1.0);
+          }
           vec4 frameColor = texture2D(u_frameTexture, v_texCoord + offset);
           float categoryValue = texture2D(u_currentStateTexture, categoryCoord + offset).r;
+          // narrows the band where the background shows through the person's edge
+          categoryValue = smoothstep(0.35, 0.85, categoryValue);
           return mix(backgroundColor, frameColor, categoryValue);
       }
 
@@ -385,9 +483,10 @@ export class WebGLRenderer {
         this.blendProgram,
         'u_canvasDimensions',
       ),
-      borderSmooth: gl.getUniformLocation(this.blendProgram, 'u_borderSmooth'),
-      bgBlur: gl.getUniformLocation(this.blendProgram, 'u_bgBlur'),
-      bgBlurRadius: gl.getUniformLocation(this.blendProgram, 'u_bgBlurRadius'),
+      premultipliedBackground: gl.getUniformLocation(
+        this.blendProgram,
+        'u_premultipliedBackground',
+      ),
       enabled: gl.getUniformLocation(this.blendProgram, 'u_enabled'),
     };
 
@@ -438,8 +537,9 @@ export class WebGLRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.frameTexture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // linear: the blur's downsample averages 2x2 texels with one fetch
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.bindTexture(gl.TEXTURE_2D, refinedTex);
     gl.texImage2D(
       gl.TEXTURE_2D,
@@ -700,6 +800,10 @@ export class WebGLRenderer {
       maskRefineLocations,
       blendProgram,
       blendLocations,
+      downsampleProgram,
+      downsampleLocations,
+      blurProgram,
+      blurLocations,
       blurFbo1,
       blurFbo2,
       blurTexture1,
@@ -754,6 +858,19 @@ export class WebGLRenderer {
     const newStateTexture = storedStateTextures[writeStateIndex];
 
     this.updateBackgroundIfNeeded(options.backgroundSource);
+
+    // Uploaded before any draw of this renderer: in WebKit the upload is a
+    // synchronous call that waits for every command queued ahead of it.
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, frameTexture);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      videoFrame,
+    );
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(
@@ -827,7 +944,7 @@ export class WebGLRenderer {
       0,
     );
 
-    gl.viewport(0, 0, halfWidth, halfHeight);
+    gl.viewport(0, 0, width, height);
     gl.useProgram(maskRefineProgram);
 
     gl.enableVertexAttribArray(maskRefineLocations.position);
@@ -857,23 +974,24 @@ export class WebGLRenderer {
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, frameTexture);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      videoFrame,
-    );
     gl.uniform1i(maskRefineLocations.frameTexture, 1);
 
-    gl.uniform2f(
-      maskRefineLocations.texelSize,
-      1.0 / halfWidth,
-      1.0 / halfHeight,
+    gl.uniform2f(maskRefineLocations.texelSize, 1.0 / width, 1.0 / height);
+    // The model's mask is about MODEL_MASK_EDGE texels on its long edge, however
+    // large the frame is: the kernel spans one of those texels each way.
+    const sigmaSpace = Math.max(1, Math.max(width, height) / MODEL_MASK_EDGE);
+    const refineStep = Math.max(1, Math.sqrt(sigmaSpace) * 0.66);
+    gl.uniform1f(maskRefineLocations.step, refineStep);
+    gl.uniform1f(maskRefineLocations.radius, sigmaSpace);
+    gl.uniform1f(
+      maskRefineLocations.offset,
+      refineStep > 1 ? refineStep * 0.5 : 0,
     );
-    gl.uniform1f(maskRefineLocations.sigmaSpatial, 2.0);
-    gl.uniform1f(maskRefineLocations.sigmaRange, 0.1);
+    gl.uniform1f(
+      maskRefineLocations.sigmaTexel,
+      Math.max(1.0 / width, 1.0 / height) * sigmaSpace,
+    );
+    gl.uniform1f(maskRefineLocations.sigmaColor, 0.1);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -884,91 +1002,54 @@ export class WebGLRenderer {
     let bgWToSend = width;
     let bgHToSend = height;
 
-    if (options.bgBlur > 0 && options.bgBlurRadius > 0) {
+    const blurBackground = options.bgBlur > 0 && options.bgBlurRadius > 0;
+    if (blurBackground) {
       const blurW = halfWidth;
       const blurH = halfHeight;
+      const bindQuad = (locations: { position: number; texCoord: number }) => {
+        gl.enableVertexAttribArray(locations.position);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
+        gl.vertexAttribPointer(locations.position, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(locations.texCoord);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.texCoordBuffer);
+        gl.vertexAttribPointer(locations.texCoord, 2, gl.FLOAT, false, 0, 0);
+      };
+      gl.viewport(0, 0, blurW, blurH);
 
-      const KERNEL_RADIUS = 10.0;
-      const radiusScale = Math.max(0.0, options.bgBlurRadius) / KERNEL_RADIUS;
-
-      gl.useProgram(this.blurProgram);
-
-      gl.enableVertexAttribArray(this.blurLocations.position);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
-      gl.vertexAttribPointer(
-        this.blurLocations.position,
-        2,
-        gl.FLOAT,
-        false,
-        0,
-        0,
-      );
-      gl.enableVertexAttribArray(this.blurLocations.texCoord);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.texCoordBuffer);
-      gl.vertexAttribPointer(
-        this.blurLocations.texCoord,
-        2,
-        gl.FLOAT,
-        false,
-        0,
-        0,
-      );
-
+      // 1. frame -> blurTexture1: half size, weighted by the background mask
+      gl.useProgram(downsampleProgram);
+      bindQuad(downsampleLocations);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, frameTexture);
+      gl.uniform1i(downsampleLocations.frameTexture, 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, refinedMaskTexture);
-      gl.uniform1i(this.blurLocations.personMask, 1);
-      gl.uniform1f(this.blurLocations.sigma, options.bgBlur * 0.7);
-      gl.uniform1f(this.blurLocations.radiusScale, radiusScale);
+      gl.uniform1i(downsampleLocations.personMask, 1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, blurFbo1);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      const blurPasses = [
-        {
-          direction: [1.0, 0.0],
-          input: frameTexture,
-          output: blurFbo1,
-          texelSize: [1.0 / width, 1.0 / height],
-        },
-        {
-          direction: [0.0, 1.0],
-          input: blurTexture1,
-          output: blurFbo2,
-          texelSize: [1.0 / blurW, 1.0 / blurH],
-        },
-        {
-          direction: [1.0, 0.0],
-          input: blurTexture2,
-          output: blurFbo1,
-          texelSize: [1.0 / blurW, 1.0 / blurH],
-        },
-        {
-          direction: [0.0, 1.0],
-          input: blurTexture1,
-          output: blurFbo2,
-          texelSize: [1.0 / blurW, 1.0 / blurH],
-        },
-      ];
+      // 2. horizontal into blurTexture2, 3. vertical back into blurTexture1
+      const kernel = this.getBlurKernel(options.bgBlur, options.bgBlurRadius);
+      gl.useProgram(blurProgram);
+      bindQuad(blurLocations);
+      gl.uniform1i(blurLocations.image, 0);
+      gl.uniform1fv(blurLocations.offsets, kernel.offsets);
+      gl.uniform1fv(blurLocations.weights, kernel.weights);
+      gl.uniform1f(blurLocations.centerWeight, kernel.centerWeight);
+      gl.uniform1i(blurLocations.tapCount, kernel.tapCount);
+      gl.activeTexture(gl.TEXTURE0);
 
-      for (const pass of blurPasses) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pass.output);
-        gl.viewport(0, 0, blurW, blurH);
+      gl.bindTexture(gl.TEXTURE_2D, blurTexture1);
+      gl.uniform2f(blurLocations.step, 1.0 / blurW, 0.0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, blurFbo2);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, pass.input);
-        gl.uniform1i(this.blurLocations.image, 0);
-        gl.uniform2f(
-          this.blurLocations.texelSize,
-          pass.texelSize[0],
-          pass.texelSize[1],
-        );
-        gl.uniform2f(
-          this.blurLocations.direction,
-          pass.direction[0],
-          pass.direction[1],
-        );
+      gl.bindTexture(gl.TEXTURE_2D, blurTexture2);
+      gl.uniform2f(blurLocations.step, 0.0, 1.0 / blurH);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, blurFbo1);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
-
-      backgroundTexToUse = blurTexture2!;
+      backgroundTexToUse = blurTexture1!;
       bgWToSend = blurW;
       bgHToSend = blurH;
     } else if (options.backgroundSource && this.backgroundRenderInfo) {
@@ -991,9 +1072,10 @@ export class WebGLRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, frameTexture);
     gl.uniform1i(blendLocations.frameTexture, 0);
-    gl.uniform1f(blendLocations.borderSmooth, 0);
-    gl.uniform1f(blendLocations.bgBlur, options.bgBlur);
-    gl.uniform1f(blendLocations.bgBlurRadius, options.bgBlurRadius);
+    gl.uniform1i(
+      blendLocations.premultipliedBackground,
+      blurBackground ? 1 : 0,
+    );
     gl.uniform1i(blendLocations.enabled, 1);
 
     gl.activeTexture(gl.TEXTURE1);
@@ -1046,6 +1128,7 @@ export class WebGLRenderer {
 
     gl.deleteProgram(this.stateUpdateProgram);
     gl.deleteProgram(this.maskRefineProgram);
+    gl.deleteProgram(this.downsampleProgram);
     gl.deleteProgram(this.blurProgram);
     gl.deleteProgram(this.blendProgram);
 
@@ -1066,9 +1149,67 @@ export class WebGLRenderer {
   }
 
   /**
+   * Returns the blur taps for the given blur settings.
+   *
+   * The spread matches what the previous blur gave for the same settings: it
+   * ran its 21-tap kernel twice per axis, once in frame pixels and once in
+   * half-size texels, so the variances add up to five times one pass.
+   */
+  private getBlurKernel = (
+    bgBlur: number,
+    bgBlurRadius: number,
+  ): BlurKernel => {
+    const key = `${bgBlur}/${bgBlurRadius}`;
+    if (key === this.blurKernelKey) return this.blurKernel;
+
+    const legacySigma = bgBlur * 0.7;
+    const legacyStep = bgBlurRadius / 10;
+    let weightSum = 0;
+    let variance = 0;
+    for (let i = -10; i <= 10; i++) {
+      const offset = i * legacyStep;
+      const weight = Math.exp(-(offset * offset) / (2 * legacySigma ** 2));
+      weightSum += weight;
+      variance += weight * offset * offset;
+    }
+    const sigmaPx = Math.sqrt((5 * variance) / weightSum) * BLUR_SPREAD;
+    // in half-size texels, less the 2x2 average of the downsample
+    const sigma = Math.sqrt(Math.max(sigmaPx * sigmaPx - 0.25, 0.01)) / 2;
+
+    const radius = Math.min(
+      2 * BLUR_MAX_TAPS,
+      Math.max(1, Math.ceil(2.5 * sigma)),
+    );
+    const gauss = (x: number) =>
+      x > radius ? 0 : Math.exp(-(x * x) / (2 * sigma * sigma));
+    let total = gauss(0);
+    for (let i = 1; i <= radius; i++) total += 2 * gauss(i);
+
+    const offsets = new Float32Array(BLUR_MAX_TAPS);
+    const weights = new Float32Array(BLUR_MAX_TAPS);
+    let tapCount = 0;
+    for (let i = 1; i <= radius; i += 2) {
+      const near = gauss(i);
+      const far = gauss(i + 1);
+      weights[tapCount] = (near + far) / total;
+      offsets[tapCount] = (i * near + (i + 1) * far) / (near + far);
+      tapCount++;
+    }
+
+    this.blurKernelKey = key;
+    this.blurKernel = {
+      offsets,
+      weights,
+      centerWeight: gauss(0) / total,
+      tapCount,
+    };
+    return this.blurKernel;
+  };
+
+  /**
    * (Re)allocates the render targets for a frame size: the two mask state
-   * textures at full resolution, the refined mask and the two blur buffers at
-   * half resolution.
+   * textures and the refined mask at full resolution, the two blur buffers
+   * at half resolution.
    */
   private ensureRenderTargets(width: number, height: number) {
     if (width === this.targetWidth && height === this.targetHeight) return;
@@ -1094,7 +1235,7 @@ export class WebGLRenderer {
     for (const texture of this.storedStateTextures) {
       allocate(texture, width, height);
     }
-    allocate(this.refinedMaskTexture, halfWidth, halfHeight);
+    allocate(this.refinedMaskTexture, width, height);
     allocate(this.blurTexture1, halfWidth, halfHeight);
     allocate(this.blurTexture2, halfWidth, halfHeight);
     gl.bindTexture(gl.TEXTURE_2D, null);
