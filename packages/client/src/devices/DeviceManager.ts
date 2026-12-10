@@ -473,7 +473,6 @@ export abstract class DeviceManager<
       unregister: () =>
         withoutConcurrency(this.filterRegistrationConcurrencyTag, async () => {
           await settled(this.statusChangeConcurrencyTag);
-          // a newer filter replaced this one
           if (this.filter !== entry) return;
           this.filter = undefined;
           await this.applyFilter(entry);

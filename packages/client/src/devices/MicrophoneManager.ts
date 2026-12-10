@@ -307,8 +307,6 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
         // no filter registration in React Native, its done in the native code on app init
         this.noiseCancellationRegistration = Promise.resolve();
       } else {
-        // turn the browser's own noise suppression off while it runs,
-        // so the audio isn't suppressed twice
         const registrationResult = this.registerFilter(
           noiseCancellation.toFilter(),
           { constraints: { noiseSuppression: false } },
