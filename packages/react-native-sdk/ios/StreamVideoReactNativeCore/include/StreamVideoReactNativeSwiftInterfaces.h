@@ -1,7 +1,5 @@
 #import <UIKit/UIKit.h>
 
-#import <React/RCTBridgeModule.h>
-
 // The Objective-C interface of the Swift classes behind the TurboModule and Fabric adapters
 // (`StreamVideoReactNativeModule.mm`, `StreamInCallManagerModule.mm`, `RTCViewPipComponentView.mm`).
 //
@@ -11,10 +9,20 @@
 // Instead the Swift classes conform to these protocols, and the adapters create them by their
 // Objective-C name (`StreamVideoReactNativeSwiftClass`). Keep both sides in sync: the Swift compiler
 // checks the conformances.
+//
+// This header is public (CocoaPods puts it in the pod's umbrella header), so it imports no React header:
+// with `use_frameworks!`, a public `#import <React/...>` fails the module build
+// (-Werror=non-modular-include-in-framework-module) unless the app allows non-modular includes.
 
+@class RCTViewRegistry;
 @class WebRTCModule;
 
 NS_ASSUME_NONNULL_BEGIN
+
+/// Same signatures as React's `RCTPromiseResolveBlock` / `RCTPromiseRejectBlock` (see above for why they are not imported).
+typedef void (^StreamVideoReactNativeResolveBlock)(id _Nullable result);
+typedef void (^StreamVideoReactNativeRejectBlock)(NSString *_Nullable code, NSString *_Nullable message,
+                                                  NSError *_Nullable error);
 
 /// Returns the Swift class registered under `@objc(name)`; aborts if it is missing.
 FOUNDATION_EXPORT Class StreamVideoReactNativeSwiftClass(NSString *name);
@@ -39,43 +47,43 @@ FOUNDATION_EXPORT Class StreamVideoReactNativeSwiftClass(NSString *name);
 - (NSString *)currentThermalState;
 - (NSDictionary<NSString *, id> *)getBatteryState;
 - (void)checkPermission:(NSString *)permission
-                resolve:(RCTPromiseResolveBlock)resolve
-                 reject:(RCTPromiseRejectBlock)reject;
+                resolve:(StreamVideoReactNativeResolveBlock)resolve
+                 reject:(StreamVideoReactNativeRejectBlock)reject;
 - (void)captureRef:(NSNumber *)reactTag
            options:(NSDictionary<NSString *, id> *)options
-           resolve:(RCTPromiseResolveBlock)resolve
-            reject:(RCTPromiseRejectBlock)reject;
-- (void)playBusyTone:(RCTPromiseResolveBlock)resolve
-              reject:(RCTPromiseRejectBlock)reject NS_SWIFT_NAME(playBusyTone(resolve:reject:));
-- (void)stopBusyTone:(RCTPromiseResolveBlock)resolve
-              reject:(RCTPromiseRejectBlock)reject NS_SWIFT_NAME(stopBusyTone(resolve:reject:));
+           resolve:(StreamVideoReactNativeResolveBlock)resolve
+            reject:(StreamVideoReactNativeRejectBlock)reject;
+- (void)playBusyTone:(StreamVideoReactNativeResolveBlock)resolve
+              reject:(StreamVideoReactNativeRejectBlock)reject NS_SWIFT_NAME(playBusyTone(resolve:reject:));
+- (void)stopBusyTone:(StreamVideoReactNativeResolveBlock)resolve
+              reject:(StreamVideoReactNativeRejectBlock)reject NS_SWIFT_NAME(stopBusyTone(resolve:reject:));
 - (void)startInAppScreenCapture:(BOOL)includeAudio
-                        resolve:(RCTPromiseResolveBlock)resolve
-                         reject:(RCTPromiseRejectBlock)reject
+                        resolve:(StreamVideoReactNativeResolveBlock)resolve
+                         reject:(StreamVideoReactNativeRejectBlock)reject
     NS_SWIFT_NAME(startInAppScreenCapture(_:resolve:reject:));
-- (void)stopInAppScreenCapture:(RCTPromiseResolveBlock)resolve
-                        reject:(RCTPromiseRejectBlock)reject
+- (void)stopInAppScreenCapture:(StreamVideoReactNativeResolveBlock)resolve
+                        reject:(StreamVideoReactNativeRejectBlock)reject
     NS_SWIFT_NAME(stopInAppScreenCapture(resolve:reject:));
-- (void)startScreenShareAudioMixing:(RCTPromiseResolveBlock)resolve
-                             reject:(RCTPromiseRejectBlock)reject
+- (void)startScreenShareAudioMixing:(StreamVideoReactNativeResolveBlock)resolve
+                             reject:(StreamVideoReactNativeRejectBlock)reject
     NS_SWIFT_NAME(startScreenShareAudioMixing(resolve:reject:));
-- (void)stopScreenShareAudioMixing:(RCTPromiseResolveBlock)resolve
-                            reject:(RCTPromiseRejectBlock)reject
+- (void)stopScreenShareAudioMixing:(StreamVideoReactNativeResolveBlock)resolve
+                            reject:(StreamVideoReactNativeRejectBlock)reject
     NS_SWIFT_NAME(stopScreenShareAudioMixing(resolve:reject:));
 - (void)startTrackRecordingWithVideoTrackId:(nullable NSString *)videoTrackId
                               maxDurationMs:(NSInteger)maxDurationMs
                                 targetWidth:(NSInteger)targetWidth
                                targetHeight:(NSInteger)targetHeight
-                                    resolve:(RCTPromiseResolveBlock)resolve
-                                     reject:(RCTPromiseRejectBlock)reject
+                                    resolve:(StreamVideoReactNativeResolveBlock)resolve
+                                     reject:(StreamVideoReactNativeRejectBlock)reject
     NS_SWIFT_NAME(startTrackRecording(videoTrackId:maxDurationMs:targetWidth:targetHeight:resolve:reject:));
-- (void)stopTrackRecording:(RCTPromiseResolveBlock)resolve
-                    reject:(RCTPromiseRejectBlock)reject NS_SWIFT_NAME(stopTrackRecording(resolve:reject:));
-- (void)clearStreamRecordings:(RCTPromiseResolveBlock)resolve
-                       reject:(RCTPromiseRejectBlock)reject
+- (void)stopTrackRecording:(StreamVideoReactNativeResolveBlock)resolve
+                    reject:(StreamVideoReactNativeRejectBlock)reject NS_SWIFT_NAME(stopTrackRecording(resolve:reject:));
+- (void)clearStreamRecordings:(StreamVideoReactNativeResolveBlock)resolve
+                       reject:(StreamVideoReactNativeRejectBlock)reject
     NS_SWIFT_NAME(clearStreamRecordings(resolve:reject:));
-- (void)getStreamRecordings:(RCTPromiseResolveBlock)resolve
-                     reject:(RCTPromiseRejectBlock)reject NS_SWIFT_NAME(getStreamRecordings(resolve:reject:));
+- (void)getStreamRecordings:(StreamVideoReactNativeResolveBlock)resolve
+                     reject:(StreamVideoReactNativeRejectBlock)reject NS_SWIFT_NAME(getStreamRecordings(resolve:reject:));
 @end
 
 #pragma mark - StreamInCallManager
