@@ -121,6 +121,11 @@ jobs:
       ANDROID_EMULATOR_OPTIONS: -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
       DETOX_ADB_NAME: 'emulator-5554'
       LAUNCH_ID: ${{ needs.android-allure-launch.outputs.launch_id }}
+      # This runner can't call the GitHub API (the org IP allow list only admits static-IP runners),
+      # and `check` already decided this pull request needs e2e. Without a PR number, `test_e2e`
+      # skips its own `is_check_required` lookup, and `allure_upload` reads the branch from GIT_BRANCH.
+      GITHUB_PR_NUM: ''
+      GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
