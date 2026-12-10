@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# CocoaPods counterpart of `DEVICE=<udid> ENTRY_FILE=index.spm.js scripts/ios-spm-build.sh Release`: builds
-# the committed dogfood workspace in Release, bundling the smoke-test + QA entry point (index.spm.js), signed
-# with automatic signing and the project's DEVELOPMENT_TEAM, then installs it on a connected device (no
-# launch). Both modes then run identical JS (see SPM-QA.md).
-# Runs `pod install`, which may rewrite unrelated Podfile.lock checksums: do not commit that churn.
-# Prerequisites: `yarn install` and `yarn build:react-native:deps` at the repo root.
-# Usage: scripts/ios-pods-device-build.sh <udid>   (udid from `xcrun devicectl list devices`)
-#   DEVELOPMENT_TEAM=<team>  signing team (default: the project's)
+# CocoaPods counterpart of `DEVICE=<udid> ENTRY_FILE=index.spm.js scripts/ios-spm-build.sh Release`: signed
+# Release build of the dogfood workspace bundling index.spm.js, installed on a device (no launch).
+# `pod install` may churn Podfile.lock checksums: do not commit that. See SPM-QA.md.
+# Usage: scripts/ios-pods-device-build.sh <udid>   (DEVELOPMENT_TEAM=<team> overrides the project's)
 set -euo pipefail
 
 device_udid="${1:-}"
@@ -30,9 +26,9 @@ export LC_ALL=en_US.UTF-8
 export ENTRY_FILE=index.spm.js
 
 cd "$app_dir/ios"
-pod install
+bundle exec pod install
 
-team="${DEVELOPMENT_TEAM:-$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM = \([A-Z0-9]\{10\}\);$/\1/p' "$scheme.xcodeproj/project.pbxproj" | head -1)}"
+team="${DEVELOPMENT_TEAM:-$(sed -n '/^[[:space:]]*DEVELOPMENT_TEAM = [A-Z0-9]\{10\};$/{s/.*= \([A-Z0-9]\{10\}\);$/\1/p;q;}' "$scheme.xcodeproj/project.pbxproj")}"
 if [[ -z "$team" ]]; then
   echo "error: no DEVELOPMENT_TEAM in $scheme.xcodeproj; pass DEVELOPMENT_TEAM=<team>" >&2
   exit 1

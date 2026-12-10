@@ -1,25 +1,14 @@
 #!/usr/bin/env bash
-# Builds the dogfood app with Swift Package Manager instead of CocoaPods (iOS Simulator without signing,
-# or a signed build installed on a connected device with DEVICE=<udid>).
-# Works on a throwaway copy, sample-apps/react-native/dogfood-spm/ (gitignored, excluded from the Yarn
-# workspaces), so the committed CocoaPods project stays untouched. The copy is a sibling of dogfood so the
-# workspace-relative paths (`../../..`) used by Metro and the autolinked `workspace:` packages still resolve.
-# Native deps that ship no Package.swift are dropped from iOS autolinking (STREAM_VIDEO_SPM_ONLY=1, see
-# react-native.config.js), except the SDK's required ones (netinfo, svg), which get a scaffolded manifest in
-# the copy; the app code guards the other imports.
-# Prerequisites: `yarn install` and `yarn build:react-native:deps` at the repo root.
+# Builds a throwaway SPM copy of dogfood (../dogfood-spm, gitignored) for the iOS Simulator. Needs
+# `yarn install` + `yarn build:react-native:deps` at the repo root. See SPM-QA.md.
 # Usage: scripts/ios-spm-build.sh <Debug|Release>
-#   ENTRY_FILE=index.spm.js  bundle the smoke-test + QA entry point (Release) instead of index.js
-#   QA_AUTOJOIN=1            bake spm-qa/qaConfig.ts QA_AUTOJOIN=true into the copy: the QA screen connects a
-#                            random user and joins call `spm-qa` on launch (logs `STREAM_QA join ok ...`)
-#   DEVICE=<udid>            build for that connected device (`xcrun devicectl list devices`), signed with
-#                            automatic signing and the project's DEVELOPMENT_TEAM (override with
-#                            DEVELOPMENT_TEAM=<team>), then install it (no launch). See SPM-QA.md.
-#   SMOKE=1                  after the build, install + launch the app on an iOS Simulator and wait up to
-#                            SMOKE_TIMEOUT seconds (default 90) for STREAM_SPM_SMOKE_OK; exits non-zero on
-#                            STREAM_SPM_SMOKE_FAIL or timeout. Use with ENTRY_FILE=index.spm.js and Release; with
-#                            QA_AUTOJOIN=1 it also waits for `STREAM_QA join ok`.
-#   SMOKE_DEVICE=<udid>      simulator to use (default: a booted iPhone, else the first available iPhone)
+#   ENTRY_FILE=index.spm.js  bundle the smoke-test + QA entry (Release) instead of index.js
+#   QA_AUTOJOIN=1            QA screen joins call `spm-qa` on launch (logs `STREAM_QA join ok`)
+#   DEVICE=<udid>            signed build for that device (`xcrun devicectl list devices`) + install, no launch;
+#                            DEVELOPMENT_TEAM=<team> overrides the project's team
+#   SMOKE=1                  install + launch on a simulator, wait up to SMOKE_TIMEOUT s (default 90) for
+#                            STREAM_SPM_SMOKE_OK (non-zero on FAIL/timeout; with QA_AUTOJOIN also `join ok`)
+#   SMOKE_DEVICE=<udid>      simulator (default: booted iPhone, else first available)
 set -euo pipefail
 
 configuration="${1:-}"
@@ -112,18 +101,22 @@ fi
 for dep in @react-native-community/netinfo react-native-svg; do
   manifest="$dst/node_modules/$dep/Package.swift"
   sed -i '' -E 's/(c|cxx)Settings: \[/&.define("RCT_NEW_ARCH_ENABLED", to: "1"), /' "$manifest"
-  if [[ "$(grep -c 'define("RCT_NEW_ARCH_ENABLED"' "$manifest")" -lt 2 ]]; then
-    echo "error: could not define RCT_NEW_ARCH_ENABLED in $manifest" >&2
-    exit 1
-  fi
+  for settings in cSettings cxxSettings; do
+    if ! grep -qE "$settings: \\[.*define\\(\"RCT_NEW_ARCH_ENABLED\"" "$manifest"; then
+      echo "error: could not define RCT_NEW_ARCH_ENABLED in $settings of $manifest" >&2
+      exit 1
+    fi
+  done
 done
 echo '#import <RNCNetInfoSpec/RNCNetInfoSpec.h>' >"$dst/node_modules/@react-native-community/netinfo/ios/RNCNetInfoSpec.h"
 svg_manifest="$dst/node_modules/react-native-svg/Package.swift"
 sed -i '' -E 's/(c|cxx)Settings: \[/&.headerSearchPath("common\/cpp\/react\/renderer\/components"), /' "$svg_manifest"
-if [[ "$(grep -c 'headerSearchPath("common/cpp/react/renderer/components")' "$svg_manifest")" -lt 2 ]]; then
-  echo "error: could not add the rnsvg header search path to $svg_manifest" >&2
-  exit 1
-fi
+for settings in cSettings cxxSettings; do
+  if ! grep -qE "$settings: \\[.*headerSearchPath\\(\"common/cpp/react/renderer/components\"\\)" "$svg_manifest"; then
+    echo "error: could not add the rnsvg header search path to $settings of $svg_manifest" >&2
+    exit 1
+  fi
+done
 svg_metal="$(cd "$dst/node_modules/react-native-svg" && find apple -name '*.metal' | sort | sed 's/.*/"&"/' | paste -sd, -)"
 if [[ -n "$svg_metal" ]]; then
   sed -i '' "s|^\\( *\\)path: \".\",\$|&\\
@@ -188,7 +181,7 @@ EOF
 if [[ -n "$device_udid" ]]; then
   # The committed Release config signs manually with an App Store profile: switch both targets (app +
   # Broadcast Extension) to automatic development signing for a device install.
-  team="${DEVELOPMENT_TEAM:-$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM = \([A-Z0-9]\{10\}\);$/\1/p' "$scheme.xcodeproj/project.pbxproj" | head -1)}"
+  team="${DEVELOPMENT_TEAM:-$(sed -n '/^[[:space:]]*DEVELOPMENT_TEAM = [A-Z0-9]\{10\};$/{s/.*= \([A-Z0-9]\{10\}\);$/\1/p;q;}' "$scheme.xcodeproj/project.pbxproj")}"
   if [[ -z "$team" ]]; then
     echo "error: no DEVELOPMENT_TEAM in $scheme.xcodeproj; pass DEVELOPMENT_TEAM=<team>" >&2
     exit 1
@@ -233,10 +226,10 @@ timeout="${SMOKE_TIMEOUT:-90}"
 device="${SMOKE_DEVICE:-}"
 if [[ -z "$device" ]]; then
   # Prefer an already booted iPhone, else the first available one (any iOS runtime).
-  device="$(xcrun simctl list devices booted available | sed -n 's/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -1)"
+  device="$(xcrun simctl list devices booted available | sed -n '/iPhone.*([0-9A-F-]\{36\})/{s/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p;q;}')"
 fi
 if [[ -z "$device" ]]; then
-  device="$(xcrun simctl list devices available | sed -n 's/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -1)"
+  device="$(xcrun simctl list devices available | sed -n '/iPhone.*([0-9A-F-]\{36\})/{s/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p;q;}')"
 fi
 if [[ -z "$device" ]]; then
   echo "error: no available iPhone simulator" >&2
