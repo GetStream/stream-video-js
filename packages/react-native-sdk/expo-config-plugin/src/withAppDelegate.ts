@@ -30,6 +30,10 @@ const withAppDelegate: ConfigPlugin<ConfigProps> = (configuration, props) => {
       // Swift module imports, not bridging-header imports: the modules resolve in both
       // CocoaPods and Swift Package Manager builds. Bridging headers written by older plugin
       // versions (`"StreamVideoReactNative.h"`, `<WebRTCModuleOptions.h>`) are left as is.
+      // `WebRTC` (RTC* types) stays unconditional: existing AppDelegate code may rely on it.
+      config.modResults.contents = addSwiftImports(config.modResults.contents, [
+        'WebRTC',
+      ]);
       if (props?.iOSEnableMultitaskingCameraAccess) {
         // WebRTCModuleOptions
         config.modResults.contents = addSwiftImports(
