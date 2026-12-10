@@ -522,7 +522,10 @@ private enum AudioDeviceId {
     /// `@stream-io/react-native-callingx` is an optional peer dep, so a direct
     /// Swift `import` is not safe
     private static func callingxOwnsSession() -> Bool {
-        guard let cls = NSClassFromString("Callingx.CallingxSessionOwnership") else {
+        // Fixed ObjC name first; module-qualified name for older callingx versions.
+        guard let cls = NSClassFromString("CallingxSessionOwnership")
+            ?? NSClassFromString("Callingx.CallingxSessionOwnership")
+        else {
             return false
         }
         return ((cls as AnyObject).value(forKey: "callingxOwnsSession") as? Bool) ?? false
