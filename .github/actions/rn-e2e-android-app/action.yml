@@ -6,7 +6,7 @@ runs:
     # Rebuilt only when the app or SDK sources change, not for test-only changes.
     - name: Restore APKs
       id: apk
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           sample-apps/react-native/dogfood/android/app/build/outputs/apk/release/app-release.apk
@@ -27,7 +27,7 @@ runs:
       run: ORG_GRADLE_PROJECT_reactNativeArchitectures=x86_64 yarn e2e:build -c android.att.release
     - name: Save APKs
       if: steps.apk.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           sample-apps/react-native/dogfood/android/app/build/outputs/apk/release/app-release.apk
