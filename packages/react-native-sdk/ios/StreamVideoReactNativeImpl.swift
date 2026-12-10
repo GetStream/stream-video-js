@@ -20,10 +20,14 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 // Fixed Objective-C name: `StreamVideoReactNativeModule.mm` declares it through `StreamVideoReactNativeImplAPI`.
 @objc(StreamVideoReactNativeImpl) public class StreamVideoReactNativeImpl: NSObject {
 
-    /// The TurboModule adapter; events are dropped when it is gone. Not public: its type
-    /// (`StreamVideoReactNativeEventEmitters.h`) comes from this module's Objective-C headers, which
-    /// the generated Swift header of the CocoaPods framework cannot import.
+    /// The TurboModule adapter; events are dropped when it is gone. Public only under SPM (protocol
+    /// witness): its type (`StreamVideoReactNativeEventEmitters.h`) comes from this module's
+    /// Objective-C headers, which the generated Swift header of the CocoaPods framework cannot import.
+    #if canImport(StreamVideoReactNativeInterfaces)
+    @objc public weak var eventEmitter: StreamVideoReactNativeEventEmitter?
+    #else
     @objc weak var eventEmitter: StreamVideoReactNativeEventEmitter?
+    #endif
     /// The view registry is assigned to the adapter after init, so it is resolved lazily.
     @objc public var viewRegistryProvider: (() -> RCTViewRegistry?)?
     /// The module registry is assigned to the adapter after init, so WebRTCModule is resolved lazily.
@@ -259,7 +263,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(playBusyTone:reject:)
     public func playBusyTone(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         busyTonePlayer.play(resolve: resolve, reject: reject)
@@ -267,7 +271,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(stopBusyTone:reject:)
     public func stopBusyTone(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         busyTonePlayer.stop(resolve: resolve)
@@ -289,7 +293,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(stopInAppScreenCapture:reject:)
     public func stopInAppScreenCapture(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         let options = WebRTCModuleOptions.sharedInstance()
@@ -302,7 +306,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(startScreenShareAudioMixing:reject:)
     public func startScreenShareAudioMixing(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         let webRTCModule = webRTCModuleProvider?()
@@ -336,7 +340,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(stopScreenShareAudioMixing:reject:)
     public func stopScreenShareAudioMixing(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         let webRTCModule = webRTCModuleProvider?()
@@ -363,7 +367,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(startTrackRecordingWithVideoTrackId:maxDurationMs:targetWidth:targetHeight:resolve:reject:)
     public func startTrackRecording(
-        videoTrackId: String?,
+        withVideoTrackId videoTrackId: String?,
         maxDurationMs: Int,
         targetWidth: Int,
         targetHeight: Int,
@@ -392,7 +396,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(stopTrackRecording:reject:)
     public func stopTrackRecording(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         TracksRecorderManager.shared.stopRecording {
@@ -402,7 +406,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(clearStreamRecordings:reject:)
     public func clearStreamRecordings(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         TracksRecorderManager.shared.clearRecordingsDirectory { error in
@@ -416,9 +420,14 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
     @objc(getStreamRecordings:reject:)
     public func getStreamRecordings(
-        resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
         resolve(TracksRecorderManager.shared.listRecordings().map { $0.absoluteString })
     }
 }
+
+// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+#if canImport(StreamVideoReactNativeInterfaces)
+extension StreamVideoReactNativeImpl: StreamVideoReactNativeImplAPI {}
+#endif

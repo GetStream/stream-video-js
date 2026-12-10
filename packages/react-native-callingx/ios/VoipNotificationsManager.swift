@@ -12,11 +12,15 @@ import CallingxInterfaces
 
 // Fixed Objective-C name: `VoipPushHandler.m` and `CallingxModule.mm` declare it through
 // `VoipNotificationsManagerAPI`, and react-native-sdk looks it up by this name.
-@objc(VoipNotificationsManager) public class VoipNotificationsManager: NSObject {
+@objc(VoipNotificationsManager) public final class VoipNotificationsManager: NSObject {
     
-    // Not public: its type comes from this module's Objective-C headers, which the generated Swift
-    // header of the CocoaPods framework cannot import.
+    // Public only under SPM (protocol witness): its type comes from this module's Objective-C
+    // headers, which the generated Swift header of the CocoaPods framework cannot import.
+    #if canImport(CallingxInterfaces)
+    @objc public weak var eventEmitter: VoipNotificationsEventEmitter?
+    #else
     @objc weak var eventEmitter: VoipNotificationsEventEmitter?
+    #endif
     
     private static var isVoipRegistered = false
     private static var lastVoipToken = ""
@@ -167,3 +171,7 @@ import CallingxInterfaces
     }
 }
 
+// Compile-time selector check in SPM builds only (CocoaPods self-imports the pod module in -Swift.h).
+#if canImport(CallingxInterfaces)
+extension VoipNotificationsManager: VoipNotificationsManagerAPI {}
+#endif
