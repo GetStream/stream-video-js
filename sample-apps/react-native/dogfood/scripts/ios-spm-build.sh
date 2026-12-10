@@ -7,7 +7,8 @@
 #   DEVICE=<udid>            signed build for that device (`xcrun devicectl list devices`) + install, no launch;
 #                            DEVELOPMENT_TEAM=<team> overrides the project's team
 #   SMOKE=1                  install + launch on a simulator, wait up to SMOKE_TIMEOUT s (default 90) for
-#                            STREAM_SPM_SMOKE_OK (non-zero on FAIL/timeout; with QA_AUTOJOIN also `join ok`)
+#                            STREAM_SPM_SMOKE_OK (non-zero on FAIL/timeout, with diagnostics; with QA_AUTOJOIN
+#                            also `join ok`). The simulator boots in the background while the app builds.
 #   SMOKE_DEVICE=<udid>      simulator (default: booted iPhone, else first available)
 set -euo pipefail
 
@@ -204,6 +205,37 @@ if [[ -n "$device_udid" ]]; then
   exit 0
 fi
 
+ts() { echo "[$(date +%T)] $*"; }
+
+# ---- SMOKE=1: pick the simulator and boot it now, so it is warm when the build ends (a cold CI simulator
+# can take minutes to boot) ----
+bundle_id=""
+log_pid=""
+if [[ "${SMOKE:-}" == "1" ]]; then
+  device="${SMOKE_DEVICE:-}"
+  if [[ -z "$device" ]]; then
+    # Prefer an already booted iPhone, else the first available one (any iOS runtime).
+    device="$(xcrun simctl list devices booted available | sed -n '/iPhone.*([0-9A-F-]\{36\})/{s/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p;q;}')"
+  fi
+  if [[ -z "$device" ]]; then
+    device="$(xcrun simctl list devices available | sed -n '/iPhone.*([0-9A-F-]\{36\})/{s/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p;q;}')"
+  fi
+  if [[ -z "$device" ]]; then
+    echo "error: no available iPhone simulator" >&2
+    exit 1
+  fi
+  log_file="$(mktemp -t stream-spm-smoke)"
+  was_booted="$(xcrun simctl list devices booted | grep -c "$device" || true)"
+  cleanup() {
+    [[ -n "$log_pid" ]] && kill "$log_pid" 2>/dev/null || true
+    [[ -n "$bundle_id" ]] && xcrun simctl terminate "$device" "$bundle_id" >/dev/null 2>&1 || true
+    [[ "$was_booted" == "0" ]] && xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+  }
+  trap cleanup EXIT
+  ts "Booting simulator $device in the background (was booted: $was_booted)"
+  xcrun simctl boot "$device" >/dev/null 2>&1 || true
+fi
+
 xcodebuild \
   -project "$scheme.xcodeproj" \
   -scheme "$scheme" \
@@ -223,33 +255,35 @@ app="build/spm/Build/Products/$configuration-iphonesimulator/$scheme.app"
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
 timeout="${SMOKE_TIMEOUT:-90}"
 
-device="${SMOKE_DEVICE:-}"
-if [[ -z "$device" ]]; then
-  # Prefer an already booted iPhone, else the first available one (any iOS runtime).
-  device="$(xcrun simctl list devices booted available | sed -n '/iPhone.*([0-9A-F-]\{36\})/{s/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p;q;}')"
-fi
-if [[ -z "$device" ]]; then
-  device="$(xcrun simctl list devices available | sed -n '/iPhone.*([0-9A-F-]\{36\})/{s/.*iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p;q;}')"
-fi
-if [[ -z "$device" ]]; then
-  echo "error: no available iPhone simulator" >&2
-  exit 1
-fi
-
-log_file="$(mktemp -t stream-spm-smoke)"
-log_pid=""
-was_booted="$(xcrun simctl list devices booted | grep -c "$device" || true)"
-cleanup() {
-  [[ -n "$log_pid" ]] && kill "$log_pid" 2>/dev/null || true
-  xcrun simctl terminate "$device" "$bundle_id" >/dev/null 2>&1 || true
-  [[ "$was_booted" == "0" ]] && xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+# Where the time went (and, on failure, what the app did): printed when the smoke test fails or times out.
+diagnose() {
+  {
+    echo "---- smoke diagnostics (simulator $device, $bundle_id) ----"
+    echo "app process:"
+    xcrun simctl spawn "$device" launchctl list 2>&1 | grep -i "$bundle_id" || echo "  not running (exited or crashed)"
+    echo "last 80 log lines of $scheme:"
+    xcrun simctl spawn "$device" log show --last 10m --style compact \
+      --predicate "process == \"$scheme\"" 2>&1 | tail -80 || true
+    echo "crash reports since launch:"
+    reports="$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name "$scheme*.ips" -newer "$launch_marker" 2>/dev/null || true)"
+    if [[ -z "$reports" ]]; then
+      echo "  none"
+    else
+      while IFS= read -r report; do
+        echo "== $report"
+        head -60 "$report" || true
+      done <<<"$reports"
+    fi
+    echo "---- end smoke diagnostics ----"
+  } >&2 || true
 }
-trap cleanup EXIT
 
-echo "Smoke test on simulator $device ($bundle_id)"
+ts "Waiting for simulator $device to finish booting"
 xcrun simctl bootstatus "$device" -b >/dev/null
+ts "Simulator booted"
 xcrun simctl uninstall "$device" "$bundle_id" >/dev/null 2>&1 || true
 xcrun simctl install "$device" "$app"
+ts "App installed"
 
 # Stream the app's logs (JS console.log arrives as `[javascript]` lines) before launching.
 xcrun simctl spawn "$device" log stream --level debug \
@@ -257,7 +291,9 @@ xcrun simctl spawn "$device" log stream --level debug \
   >"$log_file" 2>&1 &
 log_pid=$!
 sleep 2
+launch_marker="$(mktemp -t stream-spm-launch)"
 xcrun simctl launch "$device" "$bundle_id" >/dev/null
+ts "App launched (waiting up to ${timeout}s for the smoke result)"
 
 # `STREAM_SPM_SMOKE_OK` must be matched as a whole word: per-module lines are `STREAM_SPM_SMOKE <name> -> ...`.
 # With QA_AUTOJOIN=1 the QA screen's auto-join must also log `STREAM_QA join ok`.
@@ -268,6 +304,7 @@ deadline=$((SECONDS + timeout))
 while (( SECONDS < deadline )); do
   if grep -qE 'STREAM_SPM_SMOKE_FAIL|STREAM_QA (connect|join) fail' "$log_file"; then
     grep -E 'STREAM_SPM_SMOKE|STREAM_QA' "$log_file" >&2
+    diagnose
     echo "error: smoke test failed" >&2
     exit 1
   fi
@@ -275,11 +312,13 @@ while (( SECONDS < deadline )); do
   grep -qE 'STREAM_QA join ok' "$log_file" && join_ok=1
   if (( smoke_ok && join_ok )); then
     grep -E 'STREAM_SPM_SMOKE|STREAM_QA' "$log_file"
+    ts "Smoke result received"
     echo "STREAM_SPM_SMOKE_OK"
     exit 0
   fi
   sleep 1
 done
 grep -E 'STREAM_SPM_SMOKE|STREAM_QA' "$log_file" >&2 || true
+diagnose
 echo "error: smoke test timed out after ${timeout}s (smoke_ok=$smoke_ok join_ok=$join_ok)" >&2
 exit 1

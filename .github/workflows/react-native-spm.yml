@@ -76,6 +76,8 @@ jobs:
         env:
           SMOKE: '1'
           ENTRY_FILE: index.spm.js
+          # A cold CI simulator is slow to boot and to launch the app the first time.
+          SMOKE_TIMEOUT: '300'
         run: |
           set -o pipefail
           bundle exec scripts/ios-spm-build.sh Release 2>&1 | tee "$RUNNER_TEMP/ios-spm-build-Release.log"
