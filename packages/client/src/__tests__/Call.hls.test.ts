@@ -13,7 +13,13 @@ import { ClientEventReporter } from '../reporting';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { ClientState } from '../store';
 import { getCurrentValue } from '../store/rxUtils';
-import { HlsPlaybackError } from '../hls';
+import {
+  HlsPlaybackError,
+  HlsStatsTracer,
+  setHlsPlaybackSupportProvider,
+  type HlsPlayer,
+  type HlsPlayerCallbacks,
+} from '../hls';
 import { UnsupportedPlaybackError } from '../errors/UnsupportedPlaybackError';
 import { CallingState } from '../store/CallingState';
 import { WebsocketReconnectStrategy } from '../gen/video/sfu/models/models';
@@ -81,6 +87,7 @@ describe('Call HLS playback', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    setHlsPlaybackSupportProvider(() => true);
   });
 
   describe('join', () => {
@@ -112,6 +119,28 @@ describe('Call HLS playback', () => {
       expect(await declared()).toEqual({
         capabilities: undefined,
         hasSessionId: false,
+      });
+    });
+
+    it('declares HLS only where the platform can play it', async () => {
+      setHlsPlaybackSupportProvider(() => false);
+      expect(await declared(true)).toEqual({
+        capabilities: undefined,
+        hasSessionId: false,
+      });
+
+      setHlsPlaybackSupportProvider(() => {
+        throw new Error('no player');
+      });
+      expect(await declared(true)).toEqual({
+        capabilities: undefined,
+        hasSessionId: false,
+      });
+
+      setHlsPlaybackSupportProvider(() => true);
+      expect(await declared(true)).toEqual({
+        capabilities: ['hls'],
+        hasSessionId: true,
       });
     });
 
@@ -590,6 +619,161 @@ describe('Call HLS playback', () => {
         type: 'ended',
         end_reason: 'error',
         error_code: 'levelParsingError',
+        stats: { bitrate_kbps: 3_000 },
+      });
+    });
+  });
+
+  describe('bindHlsPlayer', () => {
+    beforeEach(() => joinOverHls());
+
+    /** A player that records what the call does with it. */
+    const createFakePlayer = () => {
+      const players: Array<
+        HlsPlayer & {
+          url: string;
+          callbacks: HlsPlayerCallbacks;
+          volume: number | undefined;
+        }
+      > = [];
+      const createPlayer = vi.fn(
+        (url: string, callbacks: HlsPlayerCallbacks) => {
+          const player = {
+            url,
+            callbacks,
+            volume: undefined as number | undefined,
+            stats: new HlsStatsTracer(),
+            start: vi.fn(() => callbacks.onStateChange('loading')),
+            destroy: vi.fn(),
+            getMetrics: vi.fn(() => ({})),
+            setVolume: vi.fn((volume: number) => {
+              player.volume = volume;
+            }),
+          };
+          players.push(player);
+          return player;
+        },
+      );
+      return { createPlayer, players };
+    };
+
+    it('throws when the call is not on HLS playback', () => {
+      const { createPlayer } = createFakePlayer();
+
+      expect(() => createCall().bindHlsPlayer(createPlayer)).toThrow(
+        'The call is not on HLS playback',
+      );
+      expect(createPlayer).not.toHaveBeenCalled();
+    });
+
+    it('starts a player on the granted playlist', () => {
+      const { createPlayer, players } = createFakePlayer();
+      call.bindHlsPlayer(createPlayer);
+
+      expect(players).toHaveLength(1);
+      expect(players[0].url).toBe(PLAYLIST_URL);
+      expect(players[0].start).toHaveBeenCalledOnce();
+      expect(call.state.hlsPlaybackState).toBe('loading');
+    });
+
+    it('keeps the player state and error in the call state', () => {
+      const { createPlayer, players } = createFakePlayer();
+      call.bindHlsPlayer(createPlayer);
+      const { callbacks } = players[0];
+
+      callbacks.onStateChange('playing');
+      expect(call.state.hlsPlaybackState).toBe('playing');
+
+      const error = new HlsPlaybackError('network');
+      callbacks.onError(error);
+      expect(call.state.hlsPlaybackError).toBe(error);
+
+      callbacks.onStateChange('playing');
+      expect(call.state.hlsPlaybackError).toBeUndefined();
+    });
+
+    it('follows the speaker volume, without an output device to select', () => {
+      Object.defineProperty(call.speaker.state, 'isDeviceSelectionSupported', {
+        value: true,
+      });
+      const { createPlayer, players } = createFakePlayer();
+      call.bindHlsPlayer(createPlayer);
+      expect(players[0].volume).toBe(1);
+
+      call.speaker.select('headphones');
+      call.speaker.setVolume(0.3);
+      expect(players[0].volume).toBe(0.3);
+    });
+
+    it('ignores blocked autoplay from a player without a media element', () => {
+      const { createPlayer, players } = createFakePlayer();
+      call.bindHlsPlayer(createPlayer);
+
+      players[0].callbacks.onAutoplayBlocked();
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+    });
+
+    it('plays a restarted broadcast in a new player, on the speaker volume', () => {
+      const { createPlayer, players } = createFakePlayer();
+      call.bindHlsPlayer(createPlayer);
+      call.speaker.setVolume(0.4);
+
+      const restartedUrl = 'https://cdn.example.com/restarted.m3u8';
+      call.state.setPlaybackType({ type: 'hls', playlistUrl: restartedUrl });
+
+      expect(players).toHaveLength(2);
+      expect(players[0].destroy).toHaveBeenCalledOnce();
+      expect(players[1].url).toBe(restartedUrl);
+      expect(players[1].start).toHaveBeenCalledOnce();
+      expect(players[1].volume).toBe(0.4);
+
+      call.speaker.setVolume(0.6);
+      expect(players[0].volume).toBe(0.4);
+      expect(players[1].volume).toBe(0.6);
+    });
+
+    it('stops the player when unbound, and when the call leaves', async () => {
+      const { createPlayer, players } = createFakePlayer();
+      const unbind = call.bindHlsPlayer(createPlayer);
+      unbind();
+
+      expect(players[0].destroy).toHaveBeenCalledOnce();
+      expect(call.state.hlsPlaybackState).toBeUndefined();
+
+      call.bindHlsPlayer(createPlayer);
+      await call.leave();
+      expect(players[1].destroy).toHaveBeenCalledOnce();
+    });
+
+    it('reports the stats the player traces', async () => {
+      const reports: any[] = [];
+      vi.spyOn(call.api, 'reportHLSStats').mockImplementation(
+        async (report) => {
+          reports.push(report);
+          return {} as never;
+        },
+      );
+      joinOverHls(
+        { stats_token: 'token' },
+        { enable_hls_stats: true, reporting_hls_interval_ms: 3_600_000 },
+      );
+      const { createPlayer, players } = createFakePlayer();
+      const unbind = call.bindHlsPlayer(createPlayer);
+      const { stats, callbacks } = players[0];
+      // the player feeds its own tracer: a 4 s segment of 1.5 MB
+      stats.onSegment(1_500_000, 4);
+      stats.fail('network');
+      callbacks.onError(new HlsPlaybackError('network'));
+      unbind();
+
+      await vi.waitFor(() => expect(reports).toHaveLength(2));
+      expect(reports[0].type).toBe('started');
+      expect(reports[1]).toMatchObject({
+        type: 'ended',
+        end_reason: 'error',
+        error_code: 'network',
         stats: { bitrate_kbps: 3_000 },
       });
     });

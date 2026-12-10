@@ -27,6 +27,7 @@ export type TranslationCatalog = {
   'livestreamViewer.earlyParticipants.text_one': '{{ count }} participant has joined early';
   'livestreamViewer.earlyParticipants.text_other': '{{ count }} participants have joined early';
   'livestreamViewer.join.label': 'Join Livestream';
+  'livestreamViewer.playbackFailed.text': 'The livestream could not be played';
   'livestreamViewer.stillInProgress.text': 'Livestream is still in progress';
   'livestreamViewer.willStartIn.text': 'Livestream will start in:';
   'livestreamViewer.willStartSoon.text': 'Livestream will start soon';

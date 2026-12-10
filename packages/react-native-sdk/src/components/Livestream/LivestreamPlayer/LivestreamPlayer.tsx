@@ -36,6 +36,12 @@ export type LivestreamPlayerProps = {
    */
   joinBehavior?: 'asap' | 'live';
   /**
+   * Allows the viewer to watch the livestream over HLS instead of WebRTC.
+   *
+   * @default false
+   */
+  enableHlsPlayback?: boolean;
+  /**
    * Safe-area insets, applied to the ViewerLivestream component.
    */
   insets?: Insets;
@@ -46,6 +52,7 @@ export const LivestreamPlayer = ({
   callId,
   ViewerLivestream = DefaultViewerLivestream,
   joinBehavior = 'asap',
+  enableHlsPlayback = false,
   children,
   insets,
 }: PropsWithChildren<LivestreamPlayerProps>) => {
@@ -88,7 +95,11 @@ export const LivestreamPlayer = ({
 
   return (
     <StreamCall call={call}>
-      <ViewerLivestream joinBehavior={joinBehavior} insets={insets} />
+      <ViewerLivestream
+        joinBehavior={joinBehavior}
+        enableHlsPlayback={enableHlsPlayback}
+        insets={insets}
+      />
       {children}
     </StreamCall>
   );

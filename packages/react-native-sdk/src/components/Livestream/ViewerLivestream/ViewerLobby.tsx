@@ -19,9 +19,14 @@ import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 type LobbyProps = {
   isLive: boolean;
   handleJoinCall?: () => void;
+  /** See `ViewerLivestreamProps.enableHlsPlayback`. */
+  enableHlsPlayback?: boolean;
 };
 
-export const ViewerLobby = ({ isLive }: LobbyProps) => {
+export const ViewerLobby = ({
+  isLive,
+  enableHlsPlayback = false,
+}: LobbyProps) => {
   const styles = useStyles();
   const {
     theme: { livestreamViewerLobby },
@@ -144,7 +149,7 @@ export const ViewerLobby = ({ isLive }: LobbyProps) => {
       {isLive && (
         <Button
           title={t('livestreamViewer.join.label', 'Join Livestream')}
-          onPress={() => call?.join()}
+          onPress={() => call?.join({ enableHlsPlayback })}
         />
       )}
     </View>
