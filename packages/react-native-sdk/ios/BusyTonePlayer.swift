@@ -1,6 +1,10 @@
 import Foundation
 import AVFoundation
 import React
+#if canImport(StreamVideoReactNativeCore)
+// Swift Package Manager: `StreamVideoReactNative` is the separate `StreamVideoReactNativeCore` target.
+import StreamVideoReactNativeCore
+#endif
 
 /// Plays the looping busy tone (0.5s 480Hz tone, 0.5s silence) used for rejected/unanswered calls.
 /// All entry points hop to the main queue, as the audio session and player are main-thread state.

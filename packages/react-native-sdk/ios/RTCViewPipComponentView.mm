@@ -7,14 +7,9 @@
 
 #import "StreamVideoReactNativeModule.h"
 
-// Compiled without modules, so the Swift header's @imports are skipped; import its dependencies first.
-#import <WebRTC/WebRTC.h>
-
-#if __has_include("stream_video_react_native-Swift.h")
-#import "stream_video_react_native-Swift.h"
-#else
-#import <stream_video_react_native/stream_video_react_native-Swift.h>
-#endif
+// The Swift classes are reached through Objective-C protocols, not the generated Swift header
+// (see StreamVideoReactNativeSwiftInterfaces.h).
+#import "StreamVideoReactNativeSwiftInterfaces.h"
 
 using namespace facebook::react;
 
@@ -26,7 +21,7 @@ static NSString *_Nullable RTCViewPipNSStringOrNil(const std::string &value) {
 @end
 
 @implementation RTCViewPipComponentView {
-  RTCViewPip *_view;
+  UIView<RTCViewPipProtocol> *_view;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
@@ -47,13 +42,13 @@ static NSString *_Nullable RTCViewPipNSStringOrNil(const std::string &value) {
 }
 
 /// A fresh view holds the default prop values, matching the default props it is diffed against.
-- (RTCViewPip *)createPipView {
-  RTCViewPip *view = [RTCViewPip new];
+- (UIView<RTCViewPipProtocol> *)createPipView {
+  UIView<RTCViewPipProtocol> *view = [StreamVideoReactNativeSwiftClass(@"RTCViewPip") new];
   view.webRtcModuleProvider = ^WebRTCModule *_Nullable {
     return [StreamVideoReactNativeModule currentWebRTCModule];
   };
   __weak RTCViewPipComponentView *weakSelf = self;
-  __weak RTCViewPip *weakView = view;
+  __weak UIView<RTCViewPipProtocol> *weakView = view;
   view.onPiPChange = ^(BOOL active) {
     RTCViewPipComponentView *strongSelf = weakSelf;
     // drop events of a view replaced on recycle

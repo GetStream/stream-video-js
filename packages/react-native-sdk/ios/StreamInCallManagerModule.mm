@@ -2,20 +2,15 @@
 
 #import <React/RCTInitializing.h>
 #import <React/RCTInvalidating.h>
-// Compiled without modules, so the Swift header's @imports are skipped; import its dependencies first.
-#import <WebRTC/WebRTC.h>
-
-#if __has_include("stream_video_react_native-Swift.h")
-#import "stream_video_react_native-Swift.h"
-#else
-#import <stream_video_react_native/stream_video_react_native-Swift.h>
-#endif
+// The Swift classes are reached through Objective-C protocols, not the generated Swift header
+// (see StreamVideoReactNativeSwiftInterfaces.h).
+#import "StreamVideoReactNativeSwiftInterfaces.h"
 
 @interface StreamInCallManagerModule () <StreamInCallManagerEventEmitter, RCTInitializing, RCTInvalidating>
 @end
 
 @implementation StreamInCallManagerModule {
-  StreamInCallManagerImpl *_impl;
+  id<StreamInCallManagerImplProtocol> _impl;
 }
 
 @synthesize moduleRegistry = _moduleRegistry;
@@ -39,7 +34,7 @@
 
 - (instancetype)init {
   if (self = [super init]) {
-    _impl = [StreamInCallManagerImpl new];
+    _impl = [StreamVideoReactNativeSwiftClass(@"StreamInCallManagerImpl") new];
     _impl.eventEmitter = self;
     // moduleRegistry is assigned after init, so resolve WebRTCModule lazily.
     __weak StreamInCallManagerModule *weakSelf = self;

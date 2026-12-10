@@ -66,3 +66,7 @@ buck-out/
 /vendor/bundle/
 
 version.ts
+
+# SwiftPM / SourceKit-LSP state created next to Package.swift
+.build/
+.swiftpm/

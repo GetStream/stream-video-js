@@ -2,14 +2,9 @@
 
 #import <React/RCTInvalidating.h>
 
-// Compiled without modules, so the Swift header's @imports are skipped; import its dependencies first.
-#import <WebRTC/WebRTC.h>
-
-#if __has_include("stream_video_react_native-Swift.h")
-#import "stream_video_react_native-Swift.h"
-#else
-#import <stream_video_react_native/stream_video_react_native-Swift.h>
-#endif
+// The Swift classes are reached through Objective-C protocols, not the generated Swift header
+// (see StreamVideoReactNativeSwiftInterfaces.h).
+#import "StreamVideoReactNativeSwiftInterfaces.h"
 
 static NSString *const kUnsupportedPlatform = @"UNSUPPORTED_PLATFORM";
 
@@ -19,7 +14,7 @@ static __weak StreamVideoReactNativeModule *sCurrentModule = nil;
 @end
 
 @implementation StreamVideoReactNativeModule {
-  StreamVideoReactNativeImpl *_impl;
+  id<StreamVideoReactNativeImplProtocol> _impl;
 }
 
 @synthesize moduleRegistry = _moduleRegistry;
@@ -48,7 +43,7 @@ static __weak StreamVideoReactNativeModule *sCurrentModule = nil;
 
 - (instancetype)init {
   if (self = [super init]) {
-    _impl = [StreamVideoReactNativeImpl new];
+    _impl = [StreamVideoReactNativeSwiftClass(@"StreamVideoReactNativeImpl") new];
     _impl.eventEmitter = self;
     // moduleRegistry and viewRegistry_DEPRECATED are assigned after init, so resolve them lazily.
     __weak StreamVideoReactNativeModule *weakSelf = self;

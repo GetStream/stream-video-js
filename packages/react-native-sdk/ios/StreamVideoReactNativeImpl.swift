@@ -3,15 +3,10 @@ import UIKit
 import AVFoundation
 import React
 import stream_react_native_webrtc
-
-/// Implemented by the `StreamVideoReactNativeModule` TurboModule adapter, which forwards
-/// to the codegen `emitOn*` emitters.
-@objc public protocol StreamVideoReactNativeEventEmitter: AnyObject {
-    func emitScreenShareEvent(_ payload: [String: Any])
-    func emitLowPowerModeChanged(_ enabled: Bool)
-    func emitThermalStateChanged(_ state: String)
-    func emitChargingStateChanged(_ payload: [String: Any])
-}
+#if canImport(StreamVideoReactNativeCore)
+// Swift Package Manager: the Objective-C protocols this file conforms to are in the separate `StreamVideoReactNativeCore` target.
+import StreamVideoReactNativeCore
+#endif
 
 // Do not change these consts, it is what is used react-native-webrtc
 private let kBroadcastStartedNotification = "iOS_BroadcastStarted"
@@ -23,7 +18,10 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     this.eventEmitter?.emitScreenShareEvent(["name": name.rawValue as String])
 }
 
-@objc public class StreamVideoReactNativeImpl: NSObject {
+/// The adapters reach this class through `StreamVideoReactNativeImplProtocol` and its Objective-C name
+/// (StreamVideoReactNativeSwiftInterfaces.h); `StreamVideoReactNativeEventEmitter` is declared there too.
+@objc(StreamVideoReactNativeImpl)
+public class StreamVideoReactNativeImpl: NSObject, StreamVideoReactNativeImplProtocol {
 
     /// The TurboModule adapter; events are dropped when it is gone.
     @objc public weak var eventEmitter: StreamVideoReactNativeEventEmitter?

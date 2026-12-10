@@ -3,6 +3,10 @@ import os
 import UIKit
 import AVFoundation
 import stream_react_native_webrtc
+#if canImport(StreamVideoReactNativeCore)
+// Swift Package Manager: the Objective-C protocols this file conforms to are in the separate `StreamVideoReactNativeCore` target.
+import StreamVideoReactNativeCore
+#endif
 import AVKit
 import MediaPlayer
 
@@ -43,14 +47,6 @@ private enum Constants {
     static let stereoRefreshDebounceSeconds: TimeInterval = 0.5
 }
 
-/// Implemented by the `StreamInCallManagerModule` TurboModule adapter, which forwards
-/// to the codegen `emitOn*` emitters.
-@objc public protocol StreamInCallManagerEventEmitter: AnyObject {
-    func emitAudioDeviceChanged(_ payload: [String: Any])
-    func emitAudioInterruption(_ payload: [String: Any])
-    func emitAudioSessionDiagnostic(_ payload: [String: Any])
-}
-
 /// Stable device-id scheme for the JS layer. The built-in speaker is synthetic; every
 /// other device is keyed by its `AVAudioSessionPortDescription.uid` (the
 /// built-in earpiece is the built-in mic input routed with `.none`).
@@ -58,7 +54,10 @@ private enum AudioDeviceId {
     static let speaker = "speaker"
 }
 
-@objc public class StreamInCallManagerImpl: NSObject {
+/// The adapter reaches this class through `StreamInCallManagerImplProtocol` and its Objective-C name
+/// (StreamVideoReactNativeSwiftInterfaces.h); `StreamInCallManagerEventEmitter` is declared there too.
+@objc(StreamInCallManagerImpl)
+public class StreamInCallManagerImpl: NSObject, StreamInCallManagerImplProtocol {
 
     /// The TurboModule adapter; events are dropped when it is gone.
     @objc public weak var eventEmitter: StreamInCallManagerEventEmitter?
@@ -456,7 +455,7 @@ private enum AudioDeviceId {
     /// afterwards (`false` when the call manager is not started or callingx owns the session);
     /// rejects with the AVAudioSession error, e.g. `561017449` ('!int') while another app still
     /// owns the audio.
-    @objc public func reactivateAudioSession(resolve: @escaping (Bool) -> Void, reject: @escaping (NSError) -> Void) {
+    @objc public func reactivateAudioSession(resolve: @escaping (Bool) -> Void, reject: @escaping (Error) -> Void) {
         audioSessionQueue.async { [self] in
             guard isStarted, !Self.callingxOwnsSession() else {
                 log("reactivateAudioSession: skipped, \(isStarted ? "callingx owns the session" : "call manager not started")")
@@ -483,7 +482,7 @@ private enum AudioDeviceId {
                 DispatchQueue.main.async { [weak self] in
                     self?.sendAudioSessionDiagnostic("sessionReactivateError", error: error)
                 }
-                reject(error as NSError)
+                reject(error)
             }
         }
     }
