@@ -81,46 +81,37 @@ describe('MediaStream Filters', () => {
     expect(filter).not.toHaveBeenCalled();
   });
 
-  it('should chain the filter stream to the device stream', async () => {
-    const createMediaStream = () => {
-      const onEnded: EventListener[] = [];
-      const mediaStream = new MediaStream();
-      const track = new MediaStreamTrack();
-      vi.spyOn(mediaStream, 'getTracks').mockReturnValue([track]);
-      vi.spyOn(track, 'getSettings').mockReturnValue({ deviceId: '123' });
-      vi.spyOn(track, 'addEventListener').mockImplementation((type, fn) => {
-        if (type === 'ended') onEnded.push(fn as EventListener);
-      });
-      track.dispatchEvent = (event: Event) => {
-        if (event.type === 'ended') onEnded.forEach((fn) => fn(event));
-        return true;
-      };
-      return mediaStream;
-    };
-
-    const rootMediaStream = createMediaStream();
-    const filterMediaStream = createMediaStream();
-    manager.getStream.mockResolvedValueOnce(rootMediaStream);
-    const filter = vi.fn().mockReturnValue({ output: filterMediaStream });
-    await manager.registerFilter(filter).registered;
+  it('keeps the filter output and the device stream independent', async () => {
     await manager.enable();
+    const [rootTrack] = manager.state.rootMediaStream!.getTracks();
+    const filtered = mockVideoStream();
+    await manager.registerFilter(() => ({ output: filtered })).registered;
+    const [outputTrack] = filtered.getTracks();
 
-    expect(filter).toHaveBeenCalledWith(rootMediaStream);
+    // the device stream is stopped by the device, not through the filter
+    outputTrack.stop();
+    expect(rootTrack.readyState).toBe('live');
 
-    // stopping should bubble up: filter -> root
-    const rootSpy = vi.spyOn(rootMediaStream.getTracks()[0], 'stop');
-    expect(rootSpy).not.toHaveBeenCalled();
-    filterMediaStream.getTracks()[0].stop();
-    expect(rootSpy).toHaveBeenCalled();
+    await manager.disable();
+    expect(rootTrack.readyState).toBe('ended');
+  });
 
-    // stopping should not bubble down: root -> filter
-    const filterSpy = vi.spyOn(filterMediaStream.getTracks()[0], 'stop');
-    rootMediaStream.getTracks()[0].stop();
-    expect(filterSpy).not.toHaveBeenCalled();
+  it('disables the device and stops the filter when the device stream ends', async () => {
+    await manager.enable();
+    const [rootTrack] = manager.state.rootMediaStream!.getTracks();
+    const filtered = mockVideoStream();
+    const stopFilter = vi.fn();
+    await manager.registerFilter(() => ({ output: filtered, stop: stopFilter }))
+      .registered;
 
-    // simulate an abrupt ending of the track
-    rootMediaStream.getTracks()[0].dispatchEvent(new Event('ended'));
-    expect(filterSpy).toHaveBeenCalled();
+    // e.g. the camera is unplugged
+    rootTrack.stop();
+    await (rootTrack as any).eventHandlers['ended']();
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(stopFilter).toHaveBeenCalledTimes(1);
+    expect(filtered.getTracks()[0].readyState).toBe('ended');
   });
 
   describe('one filter at a time', () => {
@@ -398,6 +389,43 @@ describe('MediaStream Filters', () => {
       const filter = vi.fn(() => ({ output: mockVideoStream() }));
       await manager.registerFilter(filter).registered;
       expect(filter).not.toHaveBeenCalled();
+
+      await manager.enable();
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(filter).toHaveBeenCalledTimes(1);
+    });
+
+    it('captures again on enable when the filter changed while paused', async () => {
+      Object.assign(manager.state, { disableMode: 'disable-tracks' });
+      const filtered = mockVideoStream();
+      const stopFilter = vi.fn();
+      await manager.registerFilter(() => ({
+        output: filtered,
+        stop: stopFilter,
+      })).registered;
+      await manager.enable();
+      await manager.disable();
+      const paused = manager.state.rootMediaStream!;
+
+      const next = vi.fn(() => ({ output: mockVideoStream() }));
+      await manager.registerFilter(next).registered;
+      expect(stopFilter).toHaveBeenCalledTimes(1);
+      expect(filtered.getTracks()[0].readyState).toBe('ended');
+      expect(paused.getTracks()[0].readyState).toBe('ended');
+      expect(next).not.toHaveBeenCalled();
+
+      await manager.enable();
+      expect(manager.getStream).toHaveBeenCalledTimes(2);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(manager.state.rootMediaStream).not.toBe(paused);
+    });
+
+    it('resumes the paused stream when the filter did not change', async () => {
+      Object.assign(manager.state, { disableMode: 'disable-tracks' });
+      const filter = vi.fn(() => ({ output: mockVideoStream() }));
+      await manager.registerFilter(filter).registered;
+      await manager.enable();
+      await manager.disable();
 
       await manager.enable();
       expect(manager.getStream).toHaveBeenCalledTimes(1);

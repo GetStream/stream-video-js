@@ -65,7 +65,7 @@ export class CameraManager extends DeviceManager<CameraManagerState> {
     const { enableCamera = true } = options;
     if (isReactNative() || !enableCamera) return;
 
-    this.getTracks().forEach((track) => track.stop());
+    this.stopSource();
     try {
       await this.unmuteStream();
     } catch (error) {
@@ -111,8 +111,10 @@ export class CameraManager extends DeviceManager<CameraManagerState> {
         this.logger.warn('could not apply target resolution', error);
       }
     }
-    if (this.enabled && this.state.mediaStream) {
-      const [videoTrack] = this.state.mediaStream.getVideoTracks();
+    // the camera stream: a filter output may report another resolution
+    const source = this.state.rootMediaStream;
+    if (this.enabled && source) {
+      const [videoTrack] = source.getVideoTracks();
       if (!videoTrack) return;
       const { width: w = 0, height: h = 0 } = videoTrack.getSettings();
       // mobile devices report the resolution in the device orientation,

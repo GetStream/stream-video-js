@@ -59,6 +59,14 @@ import {
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { InterruptedTrackRecovery } from './InterruptedTrackRecovery';
 
+/**
+ * Whether every track of the given streams is live.
+ */
+const isLive = (...streams: MediaStream[]) =>
+  streams.every((stream) =>
+    stream.getTracks().every((track) => track.readyState === 'live'),
+  );
+
 export abstract class DeviceManager<
   S extends DeviceManagerState<C>,
   C = MediaTrackConstraints,
@@ -129,8 +137,6 @@ export abstract class DeviceManager<
   private interruptedTrackRecovery: InterruptedTrackRecovery;
   private isRecoveringInterruptedTrack = false;
   private filter: MediaStreamFilterEntry | undefined;
-  // the stop() of filter tracks before chainWith made it stop the parent too
-  private unchainedTrackStops = new WeakMap<MediaStreamTrack, () => void>();
   private virtualDevicesSubject = new BehaviorSubject<VirtualDeviceEntry<C>[]>(
     [],
   );
@@ -450,12 +456,15 @@ export abstract class DeviceManager<
       constraints: options.constraints,
       stop: undefined,
     };
+
     this.call.tracer.trace(`registerFilter.${TrackType[this.trackType]}`, null);
     const registered = withoutConcurrency(
       this.filterRegistrationConcurrencyTag,
       async () => {
         await settled(this.statusChangeConcurrencyTag);
-        await this.setFilter(entry);
+        const previous = this.filter;
+        this.filter = entry;
+        await this.applyFilter(previous);
       },
     );
 
@@ -466,7 +475,8 @@ export abstract class DeviceManager<
           await settled(this.statusChangeConcurrencyTag);
           // a newer filter replaced this one
           if (this.filter !== entry) return;
-          await this.setFilter(undefined);
+          this.filter = undefined;
+          await this.applyFilter(entry);
           this.call.tracer.trace(
             `unregisterFilter.${TrackType[this.trackType]}`,
             null,
@@ -476,44 +486,108 @@ export abstract class DeviceManager<
   }
 
   /**
-   * Replaces the filter that runs: on the live stream when it can, and by
-   * restarting the device otherwise.
+   * Applies the registered filter in place of the previous one: swapped on
+   * the live device stream when it can, and by restarting the device
+   * otherwise.
    */
-  private setFilter = async (next: MediaStreamFilterEntry | undefined) => {
-    const previous = this.filter;
-    this.filter = next;
-    if (await this.swapFilterInPlace(previous, next)) return;
-    this.stopFilter(previous);
-    await this.applySettingsToStream();
+  private applyFilter = async (
+    previous: MediaStreamFilterEntry | undefined,
+  ) => {
+    const swapped = await withoutConcurrency(
+      this.statusChangeConcurrencyTag,
+      async () => {
+        const { mediaStream: output, rootMediaStream: source } = this.state;
+        if (source && this.canSwapFilter(previous, this.filter)) {
+          try {
+            await this.publishFiltered(source, this.filter);
+            this.stopFilter(previous, output, source);
+            return true;
+          } catch (error) {
+            this.logger.warn('Failed to swap the filter', error);
+          }
+        }
+        // a stream with the previous filter can't be resumed or kept
+        this.stopSource(previous);
+        return false;
+      },
+    );
+    if (!swapped) await this.applySettingsToStream();
   };
 
   /**
-   * Starts the filter on the device stream. Resolves with the device stream
-   * itself when there is no filter, or when the filter fails to start.
+   * Whether the filter can be swapped on the live device stream. The device
+   * has to be restarted instead when it is off, its tracks ended, or a
+   * filter needs its own capture constraints, which only apply to a new
+   * stream.
+   */
+  private canSwapFilter = (
+    previous: MediaStreamFilterEntry | undefined,
+    next: MediaStreamFilterEntry | undefined,
+  ) => {
+    const { mediaStream, rootMediaStream } = this.state;
+    if (!this.enabled || !mediaStream || !rootMediaStream) return false;
+    if (!isLive(mediaStream, rootMediaStream)) return false;
+    return !previous?.constraints && !next?.constraints;
+  };
+
+  /**
+   * Starts the filter on the device stream and publishes its output, or the
+   * device stream when there is no filter. When publishing fails, the filter
+   * is stopped and the error is rethrown.
+   */
+  private publishFiltered = async (
+    source: MediaStream,
+    filter: MediaStreamFilterEntry | undefined,
+  ) => {
+    const output = await this.startFilter(filter, source);
+    if (this.call.state.callingState === CallingState.JOINED) {
+      try {
+        await this.publishStream(output);
+      } catch (err) {
+        this.stopFilter(filter, output, source);
+        throw err;
+      }
+    } else {
+      this.publishDeferred = true;
+    }
+    this.state.setMediaStream(output, source);
+  };
+
+  /**
+   * Starts the filter on the device stream. Resolves with its output, or
+   * with the device stream when there is no filter or it fails to start.
    */
   private startFilter = async (
-    entry: MediaStreamFilterEntry | undefined,
-    rootStream: MediaStream,
+    filter: MediaStreamFilterEntry | undefined,
+    source: MediaStream,
   ): Promise<MediaStream> => {
-    if (!entry) return rootStream;
+    if (!filter) return source;
     try {
-      const { output, stop } = entry.start(rootStream);
-      entry.stop = stop;
+      const { output, stop } = filter.start(source);
+      filter.stop = stop;
       return await output;
     } catch (error) {
       this.logger.warn('Filter failed to start and will be ignored', error);
-      return rootStream;
+      this.stopFilter(filter, undefined, source);
+      return source;
     }
   };
 
   /**
-   * Runs the cleanup of the filter, once per start.
+   * Runs the filter cleanup and stops its output tracks. The device tracks
+   * it runs on keep running.
    */
-  private stopFilter = (entry: MediaStreamFilterEntry | undefined) => {
-    const stop = entry?.stop;
-    if (!entry || !stop) return;
-    entry.stop = undefined;
-    stop();
+  private stopFilter = (
+    filter: MediaStreamFilterEntry | undefined,
+    output: MediaStream | undefined,
+    source: MediaStream | undefined,
+  ) => {
+    filter?.stop?.();
+    if (filter) filter.stop = undefined;
+    const sourceTracks = source?.getTracks() ?? [];
+    output?.getTracks().forEach((track) => {
+      if (!sourceTracks.includes(track)) track.stop();
+    });
   };
 
   /**
@@ -528,76 +602,6 @@ export abstract class DeviceManager<
       ...this.filter?.constraints,
       deviceId: deviceId ? { exact: deviceId } : undefined,
     } as C);
-
-  /**
-   * Whether the filter can be swapped on the live stream: the device is on,
-   * its tracks are live, and neither filter needs its own capture
-   * constraints, which only apply to a new stream.
-   */
-  private canSwapFilterInPlace = (
-    previous: MediaStreamFilterEntry | undefined,
-    next: MediaStreamFilterEntry | undefined,
-  ): boolean => {
-    const { mediaStream, rootMediaStream } = this.state;
-    if (!this.enabled || !mediaStream || !rootMediaStream) return false;
-    const tracks = [...mediaStream.getTracks(), ...rootMediaStream.getTracks()];
-    if (!tracks.every((t) => t.readyState === 'live')) return false;
-    return !previous?.constraints && !next?.constraints;
-  };
-
-  /**
-   * Swaps the filter on the live device stream, and publishes its output,
-   * or the device stream when there is no filter. Returns `false` when it
-   * can't, and the device should be restarted instead.
-   */
-  private swapFilterInPlace = async (
-    previous: MediaStreamFilterEntry | undefined,
-    next: MediaStreamFilterEntry | undefined,
-  ): Promise<boolean> => {
-    const result = await withCancellation(
-      this.statusChangeConcurrencyTag,
-      async () => {
-        const rootStream = this.state.rootMediaStream;
-        const current = this.state.mediaStream;
-        if (
-          !rootStream ||
-          !current ||
-          !this.canSwapFilterInPlace(previous, next)
-        ) {
-          return false;
-        }
-
-        const output = await this.startFilter(next, rootStream);
-        if (this.call.state.callingState === CallingState.JOINED) {
-          try {
-            await this.publishStream(output);
-          } catch (error) {
-            this.logger.warn('Failed to publish the filtered stream', error);
-            if (output !== rootStream) {
-              output.getTracks().forEach((track) => track.stop());
-            }
-            this.stopFilter(next);
-            return false;
-          }
-        }
-        if (output !== rootStream) this.chainWith(rootStream, output);
-
-        // stop the previous filter, but keep the device tracks running: undo
-        // chainWith first, as the filter cleanup may stop its own output
-        const previousOutput = current !== rootStream ? current : undefined;
-        previousOutput?.getTracks().forEach((track) => {
-          const stop = this.unchainedTrackStops.get(track);
-          if (stop) track.stop = stop;
-        });
-        this.stopFilter(previous);
-        previousOutput?.getTracks().forEach((track) => track.stop());
-        this.state.setMediaStream(output, rootStream);
-        return true;
-      },
-    );
-    // 'canceled': a newer status change is queued, restart after it
-    return result === true;
-  };
 
   /**
    * Will set the default constraints for the device.
@@ -747,57 +751,56 @@ export abstract class DeviceManager<
   }
 
   protected async muteStream(stopTracks: boolean = true) {
-    const mediaStream = this.state.mediaStream;
+    const { mediaStream, rootMediaStream: source } = this.state;
     if (!mediaStream) return;
     this.logger.debug(`${stopTracks ? 'Stopping' : 'Disabling'} stream`);
     this.publishDeferred = false;
     await this.stopPublishStream();
-    this.muteLocalStream(stopTracks);
-    const allEnded = this.getTracks().every((t) => t.readyState === 'ended');
-    if (allEnded) {
-      try {
-        await this.releaseStream(mediaStream);
-      } finally {
-        this.state.setMediaStream(undefined, undefined);
-        this.setLocalInterrupted(false);
-      }
+    // a device stream that ended can't be paused
+    if (!stopTracks && isLive(mediaStream, source ?? mediaStream)) {
+      this.disableTracks();
+      return;
+    }
+    try {
+      await this.releaseSource(source ?? mediaStream);
+    } finally {
+      this.state.setMediaStream(undefined, undefined);
+      this.setLocalInterrupted(false);
     }
   }
 
   /**
-   * Releases what the device holds on to for a stream whose tracks ended:
-   * the virtual device session, the React Native stream, the listeners
-   * and the filter.
+   * Stops the filter and the device stream it runs on. The streams stay in
+   * the state until they are released or replaced.
    */
-  private releaseStream = async (mediaStream: MediaStream) => {
+  protected stopSource = (filter = this.filter) => {
+    const { mediaStream, rootMediaStream: source } = this.state;
+    this.stopFilter(filter, mediaStream, source);
+    source?.getTracks().forEach((track) => {
+      if (track.readyState === 'live') track.stop();
+    });
+  };
+
+  /**
+   * Stops the device stream and the filter running on it, and releases what
+   * the device holds on to for them: the virtual device session, the React
+   * Native stream and the listeners.
+   */
+  private releaseSource = async (source: MediaStream) => {
+    this.stopFilter(this.filter, this.state.mediaStream, source);
+    source.getTracks().forEach((track) => {
+      if (track.readyState === 'live') track.stop();
+    });
     try {
       await this.stopActiveVirtualSession();
     } finally {
       // @ts-expect-error release() is present in react-native-webrtc
-      if (typeof mediaStream.release === 'function') {
+      if (typeof source.release === 'function') {
         // @ts-expect-error called to dispose the stream in RN
-        mediaStream.release();
+        source.release();
       }
       this.runCurrentStreamCleanups();
-      this.stopFilter(this.filter);
     }
-  };
-
-  /**
-   * Stops and releases a stream captured for a publish that failed. It never
-   * reached the device state, so `disable()` can't stop it later.
-   */
-  private releaseUnpublishedStream = async (
-    stream: MediaStream,
-    rootStream: MediaStream | undefined,
-  ) => {
-    const tracks = [...stream.getTracks(), ...(rootStream?.getTracks() ?? [])];
-    for (const track of tracks) {
-      if (track.readyState === 'live') track.stop();
-    }
-    await this.releaseStream(stream).catch((err) => {
-      this.logger.warn('Failed to release the unpublished stream', err);
-    });
   };
 
   protected reconcileOptimisticStatus = async (): Promise<void> => {
@@ -832,184 +835,114 @@ export abstract class DeviceManager<
     });
   }
 
-  private stopTracks() {
-    this.getTracks().forEach((track) => {
-      if (track.readyState === 'live') track.stop();
-    });
-  }
-
-  private muteLocalStream(stopTracks: boolean) {
-    if (!this.state.mediaStream) {
+  protected async unmuteStream() {
+    this.logger.debug('Starting stream');
+    const { mediaStream, rootMediaStream: source } = this.state;
+    if (mediaStream && source && isLive(mediaStream, source)) {
+      // resume the paused stream
+      this.enableTracks();
+      if (this.call.state.callingState !== CallingState.JOINED) {
+        this.publishDeferred = true;
+        return;
+      }
+      try {
+        await this.publishStream(mediaStream);
+      } catch (err) {
+        // the device keeps the paused stream: leave it as it was
+        this.disableTracks();
+        throw err;
+      }
       return;
     }
-    if (stopTracks) {
-      this.stopTracks();
-    } else {
-      this.disableTracks();
+
+    if (source) await this.releaseSource(source);
+    else this.runCurrentStreamCleanups();
+    const constraints = this.getCaptureConstraints(this.state.selectedDevice);
+    this.state.setError(undefined);
+    let captured: MediaStream;
+    try {
+      captured = await this.getSelectedStream(constraints);
+    } catch (error) {
+      this.state.setError(error as Error);
+      throw error;
     }
+    try {
+      await this.publishFiltered(captured, this.filter);
+    } catch (err) {
+      // the captured stream never reached the state: release it here
+      await this.releaseSource(captured).catch((releaseError) => {
+        this.logger.warn(
+          'Failed to release the unpublished stream',
+          releaseError,
+        );
+      });
+      throw err;
+    }
+    this.watchSource(captured);
   }
 
   /**
-   * Chains the filter stream to the device stream it is derived from.
-   *
-   * Once a filter's track is stopped, the tracks of the device stream
-   * aren't automatically stopped. This leads to a situation where the
-   * camera indicator light is still on even though the user stopped
-   * publishing video.
-   *
-   * This function works around this issue by patching the stop() method of
-   * the filter's tracks to also stop the device tracks of the same kind.
-   * Here we assume that the device stream has only one track of each kind.
-   *
-   * @param parent the device stream.
-   * @param filterStream the stream the filter returned.
+   * Follows the device tracks: reports when the system mutes or unmutes
+   * them, and disables the device when they end.
    */
-  private chainWith = (parent: MediaStream, filterStream: MediaStream) => {
-    // TODO OL: take care of track.enabled property as well
-    filterStream.getTracks().forEach((track) => {
-      const originalStop = track.stop;
-      this.unchainedTrackStops.set(track, originalStop);
-      track.stop = function stop() {
-        originalStop.call(track);
-        parent.getTracks().forEach((parentTrack) => {
-          if (parentTrack.kind === track.kind) {
-            parentTrack.stop();
-          }
-        });
-      };
-    });
+  private watchSource = (source: MediaStream) => {
+    const handleTrackEnded = async () => {
+      this.call.tracer.trace('navigator.mediaDevices.trackEnded', {
+        trackType: TrackType[this.trackType],
+      });
+      const endedByInterruption = this.isEndedByInterruption();
+      this.setLocalInterrupted(false);
+      await this.statusChangeSettled();
+      if (this.enabled) {
+        this.isTrackStoppedDueToTrackEnd = true;
+        setTimeout(() => {
+          this.isTrackStoppedDueToTrackEnd = false;
+        }, 2000);
+        await this.disable();
+        if (endedByInterruption) this.interruptedTrackRecovery.arm();
+      }
+    };
+    const createTrackMuteHandler = (muted: boolean) => () => {
+      this.setLocalInterrupted(muted);
 
-    parent.getTracks().forEach((parentTrack) => {
-      // When the parent stream abruptly ends, we propagate the event
-      // to the filter stream.
-      // This usually happens when the camera/microphone permissions
-      // are revoked or when the device is disconnected.
-      const handleParentTrackEnded = () => {
-        filterStream.getTracks().forEach((track) => {
-          if (parentTrack.kind !== track.kind) return;
-          track.stop();
-          track.dispatchEvent(new Event('ended')); // propagate the event
+      // WebKit's RTCRtpSender encoder can stay stalled after an iOS /
+      // macOS audio session interruption even though the track is
+      // unmuted. Re-arm the sender on every unmute for any WebKit
+      // runtime (Safari + plain iOS WKWebViews). Skipped when the
+      // page is hidden because the encoder won't resume until
+      // foreground anyway.
+      if (!muted && isWebKit() && document.visibilityState !== 'hidden') {
+        this.call.refreshPublishedTrack(this.trackType).catch((err) => {
+          this.logger.warn('Failed to refresh track on system unmute', err);
         });
-      };
-      parentTrack.addEventListener('ended', handleParentTrackEnded);
+      }
+
+      // report all tracks on mobile, and only Video on desktop browsers
+      if (isMobile() || this.trackType == TrackType.VIDEO) {
+        this.call.tracer.trace('navigator.mediaDevices.muteStateUpdated', {
+          trackType: TrackType[this.trackType],
+          muted,
+        });
+        this.call.notifyTrackMuteState(muted, this.trackType).catch((err) => {
+          this.logger.warn('Error while notifying track mute state', err);
+        });
+      }
+    };
+    source.getTracks().forEach((track) => {
+      const muteHandler = createTrackMuteHandler(true);
+      const unmuteHandler = createTrackMuteHandler(false);
+      track.addEventListener('mute', muteHandler);
+      track.addEventListener('unmute', unmuteHandler);
+      track.addEventListener('ended', handleTrackEnded);
       this.currentStreamCleanups.push(() => {
-        parentTrack.removeEventListener('ended', handleParentTrackEnded);
+        track.removeEventListener('mute', muteHandler);
+        track.removeEventListener('unmute', unmuteHandler);
+        track.removeEventListener('ended', handleTrackEnded);
       });
     });
+    const initialMuted = source.getTracks().some((t) => t.muted);
+    this.setLocalInterrupted(initialMuted);
   };
-
-  protected async unmuteStream() {
-    this.logger.debug('Starting stream');
-    let stream: MediaStream;
-    let rootStreamPromise: Promise<MediaStream> | undefined;
-    if (
-      this.state.mediaStream &&
-      this.getTracks().every((t) => t.readyState === 'live')
-    ) {
-      stream = this.state.mediaStream;
-      this.enableTracks();
-    } else {
-      // We are about to acquire a new root stream and start the filter on
-      // it. Drop any listeners bound to the previous root stream before
-      // chainWith below registers new ones for the new one.
-      this.runCurrentStreamCleanups();
-
-      const constraints = this.getCaptureConstraints(this.state.selectedDevice);
-
-      // the rootStream represents the stream coming from the actual device
-      // e.g. camera or microphone stream
-      this.state.setError(undefined);
-      rootStreamPromise = this.getSelectedStream(constraints as C);
-      rootStreamPromise.catch((error) => {
-        this.state.setError(error);
-      });
-      // we publish the filter output, or the device stream without a filter
-      const rootStream = await rootStreamPromise;
-      stream = await this.startFilter(this.filter, rootStream);
-      if (stream !== rootStream) this.chainWith(rootStream, stream);
-    }
-    if (this.call.state.callingState === CallingState.JOINED) {
-      try {
-        await this.publishStream(stream);
-      } catch (err) {
-        if (this.state.mediaStream === stream) {
-          // the device keeps the reused stream: leave it as it was
-          this.disableTracks();
-        } else {
-          await this.releaseUnpublishedStream(stream, await rootStreamPromise);
-        }
-        throw err;
-      }
-    } else {
-      this.publishDeferred = true;
-    }
-    if (this.state.mediaStream !== stream) {
-      const rootStream = await rootStreamPromise;
-      this.state.setMediaStream(stream, rootStream);
-      if (rootStream) {
-        const handleTrackEnded = async () => {
-          this.call.tracer.trace('navigator.mediaDevices.trackEnded', {
-            trackType: TrackType[this.trackType],
-          });
-          const endedByInterruption = this.isEndedByInterruption();
-          this.setLocalInterrupted(false);
-          await this.statusChangeSettled();
-          if (this.enabled) {
-            this.isTrackStoppedDueToTrackEnd = true;
-            setTimeout(() => {
-              this.isTrackStoppedDueToTrackEnd = false;
-            }, 2000);
-            await this.disable();
-            if (endedByInterruption) this.interruptedTrackRecovery.arm();
-          }
-        };
-        const createTrackMuteHandler = (muted: boolean) => () => {
-          this.setLocalInterrupted(muted);
-
-          // WebKit's RTCRtpSender encoder can stay stalled after an iOS /
-          // macOS audio session interruption even though the track is
-          // unmuted. Re-arm the sender on every unmute for any WebKit
-          // runtime (Safari + plain iOS WKWebViews). Skipped when the
-          // page is hidden because the encoder won't resume until
-          // foreground anyway.
-          if (!muted && isWebKit() && document.visibilityState !== 'hidden') {
-            this.call.refreshPublishedTrack(this.trackType).catch((err) => {
-              this.logger.warn('Failed to refresh track on system unmute', err);
-            });
-          }
-
-          // report all tracks on mobile, and only Video on desktop browsers
-          if (isMobile() || this.trackType == TrackType.VIDEO) {
-            this.call.tracer.trace('navigator.mediaDevices.muteStateUpdated', {
-              trackType: TrackType[this.trackType],
-              muted,
-            });
-            this.call
-              .notifyTrackMuteState(muted, this.trackType)
-              .catch((err) => {
-                this.logger.warn('Error while notifying track mute state', err);
-              });
-          }
-        };
-        rootStream.getTracks().forEach((track) => {
-          const muteHandler = createTrackMuteHandler(true);
-          const unmuteHandler = createTrackMuteHandler(false);
-          track.addEventListener('mute', muteHandler);
-          track.addEventListener('unmute', unmuteHandler);
-          track.addEventListener('ended', handleTrackEnded);
-          this.currentStreamCleanups.push(() => {
-            track.removeEventListener('mute', muteHandler);
-            track.removeEventListener('unmute', unmuteHandler);
-            track.removeEventListener('ended', handleTrackEnded);
-          });
-        });
-        const initialMuted = rootStream.getTracks().some((t) => t.muted);
-        this.setLocalInterrupted(initialMuted);
-      } else {
-        this.setLocalInterrupted(false);
-      }
-    }
-  }
 
   /**
    * Whether the system, not the user or a removed device, is the likely
