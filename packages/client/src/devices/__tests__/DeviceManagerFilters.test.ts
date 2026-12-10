@@ -114,6 +114,25 @@ describe('MediaStream Filters', () => {
     expect(filtered.getTracks()[0].readyState).toBe('ended');
   });
 
+  it('captures again on enable when the device stream ended while paused', async () => {
+    Object.assign(manager.state, { disableMode: 'disable-tracks' });
+    await manager.registerFilter(() => ({ output: mockVideoStream() }))
+      .registered;
+    await manager.enable();
+    await manager.disable();
+    const filtered = manager.state.mediaStream!;
+    const [rootTrack] = manager.state.rootMediaStream!.getTracks();
+
+    // e.g. the camera is unplugged while paused
+    rootTrack.stop();
+    await (rootTrack as any).eventHandlers['ended']();
+    expect(filtered.getTracks()[0].readyState).toBe('ended');
+
+    await manager.enable();
+    expect(manager.getStream).toHaveBeenCalledTimes(2);
+    expect(manager.state.rootMediaStream!.getTracks()[0]).not.toBe(rootTrack);
+  });
+
   describe('one filter at a time', () => {
     it('applies the filter without restarting the device', async () => {
       manager['call'].state.setCallingState(CallingState.JOINED);

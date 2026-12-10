@@ -111,10 +111,8 @@ export class CameraManager extends DeviceManager<CameraManagerState> {
         this.logger.warn('could not apply target resolution', error);
       }
     }
-    // the camera stream: a filter output may report another resolution
-    const source = this.state.rootMediaStream;
-    if (this.enabled && source) {
-      const [videoTrack] = source.getVideoTracks();
+    if (this.enabled && this.state.mediaStream) {
+      const [videoTrack] = this.state.mediaStream.getVideoTracks();
       if (!videoTrack) return;
       const { width: w = 0, height: h = 0 } = videoTrack.getSettings();
       // mobile devices report the resolution in the device orientation,
