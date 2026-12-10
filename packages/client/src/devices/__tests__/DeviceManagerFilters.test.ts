@@ -8,6 +8,7 @@ import { ClientEventReporter } from '../../reporting';
 import { ClientState } from '../../store';
 import { DeviceManagerState } from '../DeviceManagerState';
 import { DeviceManager } from '../DeviceManager';
+import { MediaStreamFilter } from '../filters';
 import {
   mockBrowserPermission,
   mockVideoDevices,
@@ -30,6 +31,9 @@ class TestInputMediaDeviceManager extends DeviceManager<TestInputMediaDeviceMana
   public publishStream = vi.fn();
   public stopPublishStream = vi.fn();
   public getTracks = () => this.state.mediaStream?.getTracks() ?? [];
+
+  public registerConstrainedFilter = (filter: MediaStreamFilter) =>
+    this.registerFilterWithConstraints(filter, { noiseSuppression: false });
 
   constructor(call: Call) {
     const devicePersistence = { enabled: false, storageKey: '' };
@@ -316,9 +320,7 @@ describe('MediaStream Filters', () => {
 
       // e.g. noise cancellation turns off the browser's noise suppression
       const filter = vi.fn(() => ({ output: mockVideoStream() }));
-      await manager.registerFilter(filter, {
-        constraints: { noiseSuppression: false },
-      }).registered;
+      await manager.registerConstrainedFilter(filter).registered;
 
       expect(manager.getStream).toHaveBeenCalledTimes(1);
       expect(manager.getStream).toHaveBeenCalledWith(
@@ -330,9 +332,8 @@ describe('MediaStream Filters', () => {
 
     it('restarts the device without the constraints of a removed filter', async () => {
       await manager.enable();
-      const { registered, unregister } = manager.registerFilter(
+      const { registered, unregister } = manager.registerConstrainedFilter(
         () => ({ output: mockVideoStream() }),
-        { constraints: { noiseSuppression: false } },
       );
       await registered;
       const rootStream = manager.state.rootMediaStream!;
@@ -346,6 +347,248 @@ describe('MediaStream Filters', () => {
       );
       expect(rootStream.getTracks()[0].readyState).toBe('ended');
       expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+    });
+
+    it('runs the cleanup of a filter replaced by a restart', async () => {
+      await manager.enable();
+      const stop = vi.fn();
+      const output = mockVideoStream();
+      await manager.registerConstrainedFilter(() => ({ output, stop }))
+        .registered;
+
+      await manager.registerFilter(() => ({ output: mockVideoStream() }))
+        .registered;
+
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(output.getTracks()[0].readyState).toBe('ended');
+    });
+
+    it('keeps the device stream when unpublishing fails on a restart', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.rootMediaStream!;
+      const error = new Error('unpublish failed');
+      manager.stopPublishStream.mockRejectedValueOnce(error);
+
+      await expect(
+        manager.registerConstrainedFilter(() => ({ output: mockVideoStream() }))
+          .registered,
+      ).rejects.toBe(error);
+
+      expect(manager.state.status).toBe('enabled');
+      expect(manager.state.mediaStream).toBe(rootStream);
+      expect(rootStream.getTracks()[0].readyState).toBe('live');
+    });
+
+    it('restarts instead of swapping while reconnecting with the stream published', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const rootStream = manager.state.rootMediaStream!;
+      manager['call'].state.setCallingState(CallingState.RECONNECTING);
+      // @ts-expect-error a partial publisher is enough here
+      manager['call'].publisher = { isPublishing: () => true };
+      manager.getStream.mockClear();
+      manager.stopPublishStream.mockClear();
+
+      await manager.registerFilter(() => ({ output: mockVideoStream() }))
+        .registered;
+
+      // unpublished, so the publish after the reconnect isn't skipped
+      expect(manager.stopPublishStream).toHaveBeenCalledTimes(1);
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(rootStream.getTracks()[0].readyState).toBe('ended');
+      expect(manager.state.mediaStream).not.toBe(manager.state.rootMediaStream);
+    });
+
+    it('restarts instead of swapping when a reconnect starts while the filter starts', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      manager.getStream.mockClear();
+      manager.stopPublishStream.mockClear();
+      const outputs: MediaStream[] = [];
+      let release: () => void = () => {};
+      const started = new Promise<void>((resolve) => (release = resolve));
+      const filter = vi.fn(() => {
+        const output = mockVideoStream();
+        outputs.push(output);
+        // the first start waits until the reconnect began
+        return {
+          output: outputs.length === 1 ? started.then(() => output) : output,
+        };
+      });
+
+      const { registered } = manager.registerFilter(filter);
+      await vi.waitFor(() => expect(filter).toHaveBeenCalledTimes(1));
+      manager['call'].state.setCallingState(CallingState.RECONNECTING);
+      // @ts-expect-error a partial publisher is enough here
+      manager['call'].publisher = { isPublishing: () => true };
+      release();
+      await registered;
+
+      // unpublished, so the publish after the reconnect isn't skipped
+      expect(manager.stopPublishStream).toHaveBeenCalledTimes(1);
+      expect(manager.getStream).toHaveBeenCalledTimes(1);
+      expect(outputs[0].getTracks()[0].readyState).toBe('ended');
+      expect(manager.state.mediaStream).toBe(outputs[1]);
+    });
+
+    it('cleans up the previous filter when capturing again fails', async () => {
+      await manager.enable();
+      const stop = vi.fn();
+      await manager.registerFilter(() => ({ output: mockVideoStream(), stop }))
+        .registered;
+      const error = new Error('capture failed');
+      manager.getStream.mockRejectedValueOnce(error);
+
+      await expect(
+        manager.registerConstrainedFilter(() => ({ output: mockVideoStream() }))
+          .registered,
+      ).rejects.toBe(error);
+
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the previous filter running when unpublishing fails on a restart', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const stop = vi.fn();
+      const output = mockVideoStream();
+      await manager.registerFilter(() => ({ output, stop })).registered;
+      manager.stopPublishStream.mockRejectedValueOnce(new Error('unpublish'));
+
+      await expect(
+        manager.registerConstrainedFilter(() => ({ output: mockVideoStream() }))
+          .registered,
+      ).rejects.toThrow('unpublish');
+
+      // still published, so it keeps running until its stream is released
+      expect(stop).not.toHaveBeenCalled();
+      expect(output.getTracks()[0].readyState).toBe('live');
+      await manager.disable();
+      expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('can retry unregister after unpublishing fails', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const stop = vi.fn();
+      const output = mockVideoStream();
+      const { registered, unregister } = manager.registerConstrainedFilter(
+        () => ({ output, stop }),
+      );
+      await registered;
+      manager.stopPublishStream.mockRejectedValueOnce(new Error('unpublish'));
+
+      await expect(unregister()).rejects.toThrow('unpublish');
+      expect(manager.state.mediaStream).toBe(output);
+      expect(stop).not.toHaveBeenCalled();
+
+      await unregister();
+
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(output.getTracks()[0].readyState).toBe('ended');
+      expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+    });
+
+    it('can unregister the running filter after replacing it fails to unpublish', async () => {
+      manager['call'].state.setCallingState(CallingState.JOINED);
+      await manager.enable();
+      const stop = vi.fn();
+      const output = mockVideoStream();
+      const a = manager.registerFilter(() => ({ output, stop }));
+      await a.registered;
+      manager.stopPublishStream.mockRejectedValueOnce(new Error('unpublish'));
+
+      const b = vi.fn(() => ({ output: mockVideoStream() }));
+      await expect(
+        manager.registerConstrainedFilter(b).registered,
+      ).rejects.toThrow('unpublish');
+      expect(manager.state.mediaStream).toBe(output);
+
+      await a.unregister();
+
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(output.getTracks()[0].readyState).toBe('ended');
+      expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+      expect(b).not.toHaveBeenCalled();
+    });
+
+    it('keeps the new filter when capturing again fails on a replacement', async () => {
+      await manager.enable();
+      await manager.registerFilter(() => ({ output: mockVideoStream() }))
+        .registered;
+      manager.getStream.mockRejectedValueOnce(new Error('capture failed'));
+      const b = vi.fn(() => ({ output: mockVideoStream() }));
+
+      await expect(
+        manager.registerConstrainedFilter(b).registered,
+      ).rejects.toThrow('capture failed');
+      await manager.disable();
+      await manager.enable();
+
+      // as on main: the registration stays, and applies on the next enable
+      expect(b).toHaveBeenCalledTimes(1);
+    });
+
+    it('queues no cleanups for filter changes while the device is off', async () => {
+      for (let i = 0; i < 3; i++) {
+        const stop = vi.fn();
+        const { registered, unregister } = manager.registerFilter(() => ({
+          output: mockVideoStream(),
+          stop,
+        }));
+        await registered;
+        await unregister();
+      }
+
+      expect(manager['currentStreamCleanups']).toHaveLength(0);
+    });
+
+    it('queues no cleanups for filter changes while paused', async () => {
+      Object.assign(manager.state, { disableMode: 'disable-tracks' });
+      await manager.enable();
+      await manager.disable();
+      // the paused stream's own track listeners
+      const queued = manager['currentStreamCleanups'].length;
+      for (let i = 0; i < 3; i++) {
+        const { registered, unregister } = manager.registerFilter(() => ({
+          output: mockVideoStream(),
+        }));
+        await registered;
+        await unregister();
+      }
+
+      expect(manager['currentStreamCleanups']).toHaveLength(queued);
+    });
+
+    it('keeps a filter removed when capturing again fails on unregister', async () => {
+      await manager.enable();
+      const filter = vi.fn(() => ({ output: mockVideoStream() }));
+      const { registered, unregister } =
+        manager.registerConstrainedFilter(filter);
+      await registered;
+      manager.getStream.mockRejectedValueOnce(new Error('capture failed'));
+
+      await expect(unregister()).rejects.toThrow('capture failed');
+      filter.mockClear();
+      await manager.disable();
+      await manager.enable();
+
+      expect(filter).not.toHaveBeenCalled();
+      expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+    });
+
+    it('swaps in place before joining, when nothing is published', async () => {
+      await manager.enable();
+      const rootStream = manager.state.rootMediaStream!;
+      manager.getStream.mockClear();
+
+      await manager.registerFilter(() => ({ output: mockVideoStream() }))
+        .registered;
+
+      expect(manager.getStream).not.toHaveBeenCalled();
+      expect(manager.state.rootMediaStream).toBe(rootStream);
+      expect(manager.state.mediaStream).not.toBe(rootStream);
     });
 
     it('restarts the device when publishing the filtered stream fails', async () => {

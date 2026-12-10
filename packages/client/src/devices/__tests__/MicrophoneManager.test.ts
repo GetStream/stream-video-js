@@ -748,12 +748,12 @@ describe('MicrophoneManager', () => {
   describe('Noise Cancellation', () => {
     it('should register filter if all preconditions are met', async () => {
       call.state.setCallingState(CallingState.IDLE);
-      const registerFilter = vi.spyOn(manager, 'registerFilter');
       const noiseCancellation = new NoiseCancellationStub();
+      const toFilter = vi.spyOn(noiseCancellation, 'toFilter');
       const noiseCancellationEnable = vi.spyOn(noiseCancellation, 'enable');
       await manager.enableNoiseCancellation(noiseCancellation);
 
-      expect(registerFilter).toBeCalled();
+      expect(toFilter).toBeCalled();
       expect(noiseCancellationEnable).not.toBeCalled();
     });
 
@@ -840,6 +840,21 @@ describe('MicrophoneManager', () => {
       );
     });
 
+    it('restores browser noise suppression settings when a regular filter replaces noise cancellation', async () => {
+      await manager.enable();
+      await manager.enableNoiseCancellation(new NoiseCancellationStub());
+      vi.mocked(getAudioStream).mockClear();
+
+      const filter = vi.fn(() => ({ output: mockAudioStream() }));
+      await manager.registerFilter(filter).registered;
+
+      expect(getAudioStream).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
+        'noiseSuppression',
+      );
+      expect(filter).toHaveBeenCalledWith(manager.state.rootMediaStream);
+    });
+
     it('should track the noise cancellation status', async () => {
       const noiseCancellation = new NoiseCancellationStub();
       await manager.enableNoiseCancellation(noiseCancellation);
@@ -918,11 +933,11 @@ describe('MicrophoneManager', () => {
       );
       const noiseCancellation = new NoiseCancellationStub();
       noiseCancellation.engine = 'krisp';
-      const registerFilter = vi.spyOn(manager, 'registerFilter');
+      const toFilter = vi.spyOn(noiseCancellation, 'toFilter');
       await expect(() =>
         manager.enableNoiseCancellation(noiseCancellation),
       ).rejects.toThrow();
-      expect(registerFilter).not.toBeCalled();
+      expect(toFilter).not.toBeCalled();
     });
 
     it('should register filter when the call settings name an unknown engine', async () => {
@@ -937,9 +952,9 @@ describe('MicrophoneManager', () => {
       );
       const noiseCancellation = new NoiseCancellationStub();
       noiseCancellation.engine = 'krisp';
-      const registerFilter = vi.spyOn(manager, 'registerFilter');
+      const toFilter = vi.spyOn(noiseCancellation, 'toFilter');
       await manager.enableNoiseCancellation(noiseCancellation);
-      expect(registerFilter).toBeCalled();
+      expect(toFilter).toBeCalled();
     });
 
     it('should register filter when the engine matches the call settings', async () => {
@@ -954,9 +969,9 @@ describe('MicrophoneManager', () => {
       );
       const noiseCancellation = new NoiseCancellationStub();
       noiseCancellation.engine = 'krisp';
-      const registerFilter = vi.spyOn(manager, 'registerFilter');
+      const toFilter = vi.spyOn(noiseCancellation, 'toFilter');
       await manager.enableNoiseCancellation(noiseCancellation);
-      expect(registerFilter).toBeCalled();
+      expect(toFilter).toBeCalled();
     });
 
     it('should automatically enable noise noise suppression after joining a call', async () => {

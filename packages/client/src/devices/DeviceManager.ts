@@ -37,7 +37,6 @@ import {
 import {
   MediaStreamFilter,
   MediaStreamFilterEntry,
-  MediaStreamFilterOptions,
   MediaStreamFilterRegistrationResult,
 } from './filters';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
@@ -434,18 +433,23 @@ export abstract class DeviceManager<
    * needs its own capture constraints.
    *
    * @param filter the filter to register.
-   * @param options the capture constraints the filter needs, if any.
    * @returns `registered` resolves once the filter is applied, and
    * `unregister` removes it. Unregistering a filter that a newer one
    * replaced does nothing.
    */
-  registerFilter(
+  registerFilter = (
     filter: MediaStreamFilter,
-    options: MediaStreamFilterOptions = {},
-  ): MediaStreamFilterRegistrationResult {
+  ): MediaStreamFilterRegistrationResult =>
+    this.registerFilterWithConstraints(filter);
+
+  /** Registers a built-in filter with its required capture constraints. */
+  protected registerFilterWithConstraints = (
+    filter: MediaStreamFilter,
+    constraints?: MediaTrackConstraints,
+  ): MediaStreamFilterRegistrationResult => {
     const entry: MediaStreamFilterEntry = {
       start: filter,
-      constraints: options.constraints,
+      constraints,
       stop: undefined,
     };
 
@@ -474,7 +478,7 @@ export abstract class DeviceManager<
           );
         }),
     };
-  }
+  };
 
   /**
    * Applies the registered filter in place of the previous one: swapped on
@@ -497,11 +501,29 @@ export abstract class DeviceManager<
             this.logger.warn('Failed to swap the filter', error);
           }
         }
-        this.stopSource(previous);
+        if (this.enabled && previous) {
+          // cleaned up once the restart releases its stream
+          this.currentStreamCleanups.push(() => this.stopFilter(previous));
+        } else if (!this.enabled) {
+          // a paused stream can't be resumed with the previous filter
+          this.stopSource(previous);
+        }
         return false;
       },
     );
-    if (!swapped) await this.applySettingsToStream();
+    if (swapped) return;
+    const { mediaStream } = this.state;
+    try {
+      await this.applySettingsToStream();
+    } catch (err) {
+      // the previous filter's stream still runs (unpublishing failed): keep
+      // it registered, so its unregister still works and can be retried
+      const live = this.getTracks().some((t) => t.readyState === 'live');
+      if (this.state.mediaStream === mediaStream && live) {
+        this.filter = previous;
+      }
+      throw err;
+    }
   };
 
   /**
@@ -522,14 +544,15 @@ export abstract class DeviceManager<
 
   /**
    * Starts the filter on the device stream and publishes its output, or the
-   * device stream when there is no filter. When publishing fails, the filter
-   * is stopped and the error is rethrown.
+   * device stream when there is no filter. When it can't be published, the
+   * filter is stopped and an error is thrown.
    */
   private publishFiltered = async (
     source: MediaStream,
     filter: MediaStreamFilterEntry | undefined,
   ) => {
     const output = await this.startFilter(filter, source);
+    // checked once the filter started: a reconnect may have begun meanwhile
     if (this.call.state.callingState === CallingState.JOINED) {
       try {
         await this.publishStream(output);
@@ -537,6 +560,10 @@ export abstract class DeviceManager<
         this.stopFilter(filter, output, source);
         throw err;
       }
+    } else if (this.call.publisher?.isPublishing(this.trackType)) {
+      // a deferred publish would keep the old sender
+      this.stopFilter(filter, output, source);
+      throw new Error('Reconnecting with the stream published');
     } else {
       this.publishDeferred = true;
     }
