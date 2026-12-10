@@ -108,7 +108,8 @@ jobs:
     name: Test Android
     needs: [check, android-build, android-allure-launch]
     if: ${{ !cancelled() && needs.android-build.result == 'success' }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Playwright 1.52.0, which stream-video-buddy needs, has no Chromium for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       matrix:
@@ -121,6 +122,11 @@ jobs:
       ANDROID_EMULATOR_OPTIONS: -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
       DETOX_ADB_NAME: 'emulator-5554'
       LAUNCH_ID: ${{ needs.android-allure-launch.outputs.launch_id }}
+      # This runner can't call the GitHub API (the org IP allow list only admits static-IP runners),
+      # and `check` already decided this pull request needs e2e. Without a PR number, `test_e2e`
+      # skips its own `is_check_required` lookup, and `allure_upload` reads the branch from GIT_BRANCH.
+      GITHUB_PR_NUM: ''
+      GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
