@@ -108,7 +108,8 @@ jobs:
     name: Test Android
     needs: [check, android-build, android-allure-launch]
     if: ${{ !cancelled() && needs.android-build.result == 'success' }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Playwright 1.52.0, which stream-video-buddy needs, has no Chromium for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       matrix:
