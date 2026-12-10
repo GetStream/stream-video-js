@@ -3,6 +3,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol CallingxEventEmitter;
+@class WebRTCModule;
 
 /// What `Callingx.mm` and `CallingxModule.mm` call on `CallingxImpl` (Swift, `@objc(CallingxImpl)`).
 /// The Objective-C(++) callers redeclare the class with this protocol instead of importing the
@@ -35,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<CallingxEventEmitter> eventEmitter;
 /// The `WebRTCModule` instance.
-@property (nonatomic, weak, nullable) id webRTCModule;
+@property (nonatomic, weak, nullable) WebRTCModule *webRTCModule;
 
 - (void)setupWithOptions:(NSDictionary<NSString *, id> *)options;
 - (void)setDefaultAudioDeviceEndpointType:(NSString *)endpointType;
