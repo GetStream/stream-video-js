@@ -8,13 +8,9 @@ name: React Native iOS Swift Package Manager
 # (`dogfood-spm/`), so the committed CocoaPods project is untouched. `react-native-workflow.yml`
 # still covers the CocoaPods build.
 #
-# NOTE: `@stream-io/react-native-webrtc` must resolve to a published version that ships a
-# `Package.swift` (SPM support) for this workflow to pass. Local development links a packed tarball
-# of the webrtc SPM branch through a root `resolutions` entry, which is local-only.
+# Needs a webrtc version that ships Package.swift (>= 156.1.0).
 #
-# Not covered: Expo SPM (`experiments.swiftPackageManager`). The `ringing-tutorial` build
-# (`sample-apps/react-native/ringing-tutorial/scripts/ios-spm-build.sh`) is blocked in Expo core
-# (expo-modules-jsi ships no prebuilt XCFramework), so no job runs it. Add a job once Expo unblocks it.
+# Not covered: Expo SPM (blocked in Expo core: expo-modules-jsi ships no prebuilt XCFramework).
 
 on:
   pull_request:
@@ -24,12 +20,16 @@ on:
       - reopened
     paths:
       - '.github/workflows/react-native-spm.yml'
+      - '.github/actions/rn-bootstrap/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - 'packages/client/**'
+      - 'packages/react-bindings/**'
       - 'packages/react-native-sdk/**'
       - 'packages/react-native-callingx/**'
       - 'packages/noise-cancellation-react-native/**'
       - 'packages/video-filters-react-native/**'
       - 'sample-apps/react-native/dogfood/**'
-      - 'sample-apps/react-native/ringing-tutorial/**'
   workflow_dispatch:
 
 concurrency:
@@ -44,10 +44,6 @@ jobs:
     name: Build and smoke test dogfood iOS (Swift Package Manager)
     timeout-minutes: 90
     runs-on: xcode-27
-    env:
-      # `pod deintegrate`, run by `react-native spm add --deintegrate`, needs a UTF-8 locale.
-      LANG: en_US.UTF-8
-      LC_ALL: en_US.UTF-8
     steps:
       - uses: actions/checkout@v7
 
