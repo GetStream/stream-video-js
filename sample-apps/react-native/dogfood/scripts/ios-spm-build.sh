@@ -207,8 +207,7 @@ fi
 
 ts() { echo "[$(date +%T)] $*"; }
 
-# ---- SMOKE=1: pick the simulator and boot it now, so it is warm when the build ends (a cold CI simulator
-# can take minutes to boot) ----
+# ---- SMOKE=1: pick the simulator (booted after the build, so it does not compete with it for CPU and memory) ----
 bundle_id=""
 log_pid=""
 if [[ "${SMOKE:-}" == "1" ]]; then
@@ -232,10 +231,9 @@ if [[ "${SMOKE:-}" == "1" ]]; then
     [[ "$was_booted" == "0" ]] && xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
   }
   trap cleanup EXIT
-  ts "Booting simulator $device in the background (was booted: $was_booted)"
-  xcrun simctl boot "$device" >/dev/null 2>&1 || true
 fi
 
+# ARCHS: only the host's simulator arch (a generic Release build compiles arm64 and x86_64).
 xcodebuild \
   -project "$scheme.xcodeproj" \
   -scheme "$scheme" \
@@ -243,6 +241,7 @@ xcodebuild \
   -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build/spm \
+  ARCHS="$(uname -m)" \
   CODE_SIGNING_ALLOWED=NO \
   build
 
@@ -278,7 +277,7 @@ diagnose() {
   } >&2 || true
 }
 
-ts "Waiting for simulator $device to finish booting"
+ts "Booting simulator $device (was booted: $was_booted)"
 xcrun simctl bootstatus "$device" -b >/dev/null
 ts "Simulator booted"
 xcrun simctl uninstall "$device" "$bundle_id" >/dev/null 2>&1 || true
