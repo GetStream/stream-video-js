@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.15.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/noise-cancellation-react-native-0.14.0...@stream-io/noise-cancellation-react-native-0.15.0) (2026-12-11)
+
+### Features
+
+- **react-native:** require @stream-io/react-native-webrtc 156 ([#2694](https://github.com/GetStream/stream-video-js/issues/2694)) ([49c12b7](https://github.com/GetStream/stream-video-js/commit/49c12b76c4756c4fdf1142c84b3841af19e9b35a))
+
 ## [0.14.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/noise-cancellation-react-native-0.13.1...@stream-io/noise-cancellation-react-native-0.14.0) (2026-12-04)
 
 ### Features
