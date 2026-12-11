@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CallControlsButton,
   OwnCapability,
+  SfuModels,
   useCall,
+  useCallSettings,
+  useMicrophoneState,
   useNoiseCancellation,
   useScreenshot,
   useTheme,
@@ -32,8 +35,10 @@ import Stats from '../../../assets/Stats';
 import ClosedCaptions from '../../../assets/ClosedCaptions';
 import Screenshot from '../../../assets/Screenshot';
 import Hearing from '../../../assets/Hearing';
+import MusicNote from '../../../assets/MusicNote';
 import { AudioOutput } from '../../../assets/AudioOutput';
 import { AudioRoutePickerDrawer } from './AudioRoutePickerDrawer';
+import { useAppI18n } from '../../../hooks/useAppI18n';
 
 /**
  * The props for the More Actions Button in the Call Controls.
@@ -75,6 +80,13 @@ export const MoreActionsButton = ({
   const [screenshotModalVisible, setScreenshotModalVisible] = useState(false);
   const [screenshotImage, setScreenshotImage] = useState<string | null>(null);
   const call = useCall();
+  const { t } = useAppI18n();
+  const settings = useCallSettings();
+  const canPublishAudio = useHasPermissions(OwnCapability.SEND_AUDIO);
+  const { microphone, audioBitrateProfile } = useMicrophoneState();
+  const { MUSIC_HIGH_QUALITY, VOICE_STANDARD_UNSPECIFIED } =
+    SfuModels.AudioBitrateProfile;
+  const musicMode = audioBitrateProfile === MUSIC_HIGH_QUALITY;
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCaptioningInProgress = useIsCallCaptioningInProgress();
   const canToggle = useHasPermissions(
@@ -225,6 +237,44 @@ export const MoreActionsButton = ({
               </IconWrapper>
             ),
             onPress: toggleNoiseCancellation,
+          },
+        ]
+      : []),
+    ...(settings?.audio.hifi_audio_enabled && canPublishAudio
+      ? [
+          {
+            id: 'hifi-audio',
+            // on = microphone sent as music (high quality, no voice filters)
+            label: musicMode
+              ? t('meeting.disableHiFiAudio.label', 'Disable HiFi audio')
+              : t('meeting.enableHiFiAudio.label', 'Enable HiFi audio'),
+            icon: (
+              <IconWrapper>
+                <MusicNote
+                  color={
+                    musicMode
+                      ? semantics.accentPrimary
+                      : semantics.accentNeutral
+                  }
+                  size={components.iconSizeMd}
+                />
+              </IconWrapper>
+            ),
+            onPress: () => {
+              microphone
+                .setAudioBitrateProfile(
+                  musicMode ? VOICE_STANDARD_UNSPECIFIED : MUSIC_HIGH_QUALITY,
+                )
+                .catch((error: Error) =>
+                  Alert.alert(
+                    t(
+                      'meeting.microphoneProfileError.title',
+                      'Microphone profile change failed',
+                    ),
+                    error.message,
+                  ),
+                );
+            },
           },
         ]
       : []),

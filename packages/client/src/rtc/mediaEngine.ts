@@ -8,6 +8,12 @@
  * @internal
  */
 export interface CallMediaEngine {
+  /**
+   * Switches the native microphone capture between voice and music mode
+   * without recreating the factory. Only the Android engine provides it.
+   * The caller must capture a new track afterwards.
+   */
+  setMicrophoneMusicMode?(enabled: boolean): Promise<void>;
   dispose(): Promise<boolean>;
 }
 

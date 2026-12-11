@@ -17,6 +17,16 @@ export interface Spec extends TurboModule {
 
   setEnableStereoAudioOutput(enable: boolean): void;
 
+  /**
+   * Android only. Switches the live call ADM between voice and music capture:
+   * the `AudioRecord` source and the hardware AEC/NS. Takes effect without
+   * recreating the ADM.
+   */
+  setMicrophoneMusicMode(
+    music: boolean,
+    bypassVoiceProcessing: boolean,
+  ): Promise<void>;
+
   /** iOS only. The `AudioEngineMuteMode` value. */
   setMuteMode(mode: number): void;
 

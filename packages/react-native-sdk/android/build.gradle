@@ -72,6 +72,11 @@ kotlin {
 }
 
 dependencies {
+  constraints {
+    implementation("io.getstream:stream-video-webrtc-android:145.19.0") {
+      because "Live microphone profiles need the capture source and hardware AEC setters"
+    }
+  }
   implementation "com.facebook.react:react-android"
   implementation project(":stream-io_react-native-webrtc")
   implementation "io.github.crow-misia.libyuv:libyuv-android:0.36.0"

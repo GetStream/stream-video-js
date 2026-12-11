@@ -11,6 +11,7 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableMap
 import com.streamvideo.reactnative.NativeStreamInCallManagerSpec
 import com.streamvideo.reactnative.audio.AudioDeviceManager
+import com.streamvideo.reactnative.audio.MicrophoneMusicMode
 import com.streamvideo.reactnative.audio.utils.CallAudioRole
 import com.streamvideo.reactnative.audio.utils.WebRtcAudioUtils
 import com.streamvideo.reactnative.model.AudioDeviceEndpoint
@@ -24,6 +25,9 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
     private var audioManagerActivated = false
 
     private val mAudioDeviceManager = AudioDeviceManager(reactContext)
+
+    // Switches the call's microphone between voice and music. See setMicrophoneMusicMode.
+    private val microphoneMusicMode = MicrophoneMusicMode(reactContext)
 
     private val mSoundPlayer = SoundPlayer(reactContext)
 
@@ -112,6 +116,18 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
         }
     }
 
+    override fun setMicrophoneMusicMode(music: Boolean, bypassVoiceProcessing: Boolean, promise: Promise) {
+        AudioDeviceManager.runInAudioThread {
+            try {
+                Log.d(TAG, "setMicrophoneMusicMode(): music=$music bypassVoiceProcessing=$bypassVoiceProcessing")
+                microphoneMusicMode.apply(music, bypassVoiceProcessing)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("E_MICROPHONE_MUSIC_MODE", e)
+            }
+        }
+    }
+
     override fun start() {
         AudioDeviceManager.runInAudioThread {
             if (!audioManagerActivated) {
@@ -127,6 +143,7 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
 
     override fun stop() {
         AudioDeviceManager.runInAudioThread {
+            microphoneMusicMode.stop()
             if (audioManagerActivated) {
                 Log.d(TAG, "stop() mAudioDeviceManager")
                 mAudioDeviceManager.stop(reactApplicationContext.currentActivity)

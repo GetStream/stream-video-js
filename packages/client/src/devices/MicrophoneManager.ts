@@ -125,9 +125,12 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
         if (!this.noiseCancellationRegistration || !this.noiseCancellation)
           return;
 
+        // music mode keeps noise cancellation off, also across reconnects
         const autoOn =
           this.call.state.settings?.audio.noise_cancellation?.mode ===
-          'auto-on';
+            'auto-on' &&
+          this.state.audioBitrateProfile !==
+            AudioBitrateProfile.MUSIC_HIGH_QUALITY;
 
         if (autoOn && callingState === CallingState.JOINED) {
           this.noiseCancellationRegistration
@@ -321,7 +324,9 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
       // the participant as joined the call -> we immediately enable NC
       if (
         noiseCancellationSettings.mode === 'auto-on' &&
-        this.call.state.callingState === CallingState.JOINED
+        this.call.state.callingState === CallingState.JOINED &&
+        this.state.audioBitrateProfile !==
+          AudioBitrateProfile.MUSIC_HIGH_QUALITY
       ) {
         let canAutoEnable = true;
         if (noiseCancellation.canAutoEnable) {
@@ -559,7 +564,12 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
   ): Promise<MediaStream> {
     // Ensure the call's media factory exists before capture so the resulting
     // track is owned by it (the WebRTC globals resolve to the live factory).
-    await this.call.ensureMediaFactory();
+    const engine = await this.call.ensureMediaFactory();
+    // Android: configure the native capture (source, hardware AEC/NS) for the
+    // profile before the new track is captured. A no-op on web and iOS.
+    await engine.setMicrophoneMusicMode?.(
+      this.state.audioBitrateProfile === AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+    );
     return getAudioStream(
       constraints,
       this.call.tracer,
@@ -621,6 +631,11 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
       ownCapabilities.includes(OwnCapability.SEND_AUDIO)
     );
   };
+
+  protected override async canSwitchProfileDuringCall() {
+    const engine = await this.call.ensureMediaFactory();
+    return !!engine.setMicrophoneMusicMode;
+  }
 
   protected override doSetAudioBitrateProfile(profile: AudioBitrateProfile) {
     const { channelCount, ...processing } = createAudioConstraints(profile);
