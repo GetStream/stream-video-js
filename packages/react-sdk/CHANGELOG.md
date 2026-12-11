@@ -2,6 +2,21 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.48.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.47.1...@stream-io/video-react-sdk-1.48.0) (2026-12-11)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.68.2`
+- `@stream-io/video-react-bindings` updated to version `1.24.0`
+
+### Features
+
+- **react-bindings:** share useRequestPermission with React Native ([#2692](https://github.com/GetStream/stream-video-js/issues/2692)) ([e6f7cf1](https://github.com/GetStream/stream-video-js/commit/e6f7cf19b8b389717fc04309c91e8ed55ed52a7f))
+
+### Bug Fixes
+
+- **client:** keep HLS playback going when headphones or media keys pause it ([#2712](https://github.com/GetStream/stream-video-js/issues/2712)) ([cf5f496](https://github.com/GetStream/stream-video-js/commit/cf5f496576bfa56809cd5ac87eda99f478914fb6))
+
 ## [1.47.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.47.0...@stream-io/video-react-sdk-1.47.1) (2026-12-07)
 
 ### Dependency Updates
