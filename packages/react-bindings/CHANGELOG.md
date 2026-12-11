@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.24.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-bindings-1.23.1...@stream-io/video-react-bindings-1.24.0) (2026-12-11)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.68.2`
+
+### Features
+
+- **react-bindings:** share useRequestPermission with React Native ([#2692](https://github.com/GetStream/stream-video-js/issues/2692)) ([e6f7cf1](https://github.com/GetStream/stream-video-js/commit/e6f7cf19b8b389717fc04309c91e8ed55ed52a7f))
+
 ## [1.23.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-bindings-1.23.0...@stream-io/video-react-bindings-1.23.1) (2026-12-07)
 
 ### Dependency Updates
