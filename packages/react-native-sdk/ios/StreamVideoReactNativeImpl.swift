@@ -201,6 +201,9 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
         // for the blocks to be dispatched before the batch is completed
         RCTGetUIManagerQueue().async {
             registry.addUIBlock { viewRegistry in
+                // The block parameter is `RCTViewRegistry!` before RN 0.89 and
+                // non-optional from 0.89; widening to an optional compiles with both.
+                let viewRegistry: RCTViewRegistry? = viewRegistry
                 guard let view = viewRegistry?.view(forReactTag: reactTag) else {
                     reject("EUNSPECIFIED", "No view found with reactTag: \(reactTag)", nil)
                     return

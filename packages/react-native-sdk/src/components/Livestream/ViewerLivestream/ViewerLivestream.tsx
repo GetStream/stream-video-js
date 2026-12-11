@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../contexts';
 import {
@@ -25,6 +25,10 @@ import {
 import {
   FloatingParticipantView as DefaultFloatingParticipantView,
   type FloatingParticipantViewProps,
+  ParticipantVideoFallback,
+  type ParticipantVideoFallbackProps,
+  VideoRenderer,
+  type VideoRendererProps,
 } from '../../Participant';
 import {
   CallingState,
@@ -199,7 +203,12 @@ export const ViewerLivestream = ({
         {isHls ? (
           <HlsVideo paused={!isPlaying} muted={isMuted} />
         ) : (
-          LivestreamLayout && <LivestreamLayout style={{ borderRadius: 0 }} />
+          LivestreamLayout && (
+            <LivestreamLayout
+              style={viewerLivestream.videoLayout}
+              VideoRenderer={ViewerVideoRenderer}
+            />
+          )
         )}
       </View>
       {ViewerLivestreamTopView && (
@@ -249,6 +258,29 @@ export const ViewerLivestream = ({
         />
       )}
     </View>
+  );
+};
+
+const ViewerVideoRenderer = (props: VideoRendererProps) => {
+  const {
+    theme: {
+      viewerLivestream: { videoRenderer, videoFallback },
+    },
+  } = useTheme();
+
+  const ViewerVideoFallback = useCallback(
+    (fallbackProps: ParticipantVideoFallbackProps) => (
+      <ParticipantVideoFallback {...fallbackProps} style={videoFallback} />
+    ),
+    [videoFallback],
+  );
+
+  return (
+    <VideoRenderer
+      ParticipantVideoFallback={ViewerVideoFallback}
+      {...props}
+      style={videoRenderer}
+    />
   );
 };
 

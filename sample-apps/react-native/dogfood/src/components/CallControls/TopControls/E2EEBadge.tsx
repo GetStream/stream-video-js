@@ -29,7 +29,7 @@ export const E2EEBadge = () => {
       accessible
       accessibilityLabel="End-to-end encrypted"
     >
-      <LockIcon color={theme.colors.iconSuccess} size={16} />
+      <LockIcon color={theme.semantics.accentSuccess} size={16} />
     </View>
   );
 };
@@ -41,7 +41,7 @@ const useStyles = () => {
       StyleSheet.create({
         container: {
           alignItems: 'center',
-          backgroundColor: theme.colors.buttonSecondary,
+          backgroundColor: theme.semantics.buttonSecondaryBg,
           borderRadius: 8,
           height: 36,
           justifyContent: 'center',
