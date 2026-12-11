@@ -7667,6 +7667,7 @@ __metadata:
     react-native-reanimated: "npm:4.7.1"
     react-native-svg: "npm:15.16.0"
     react-native-url-polyfill: "npm:^3.0.0"
+    react-native-video: "npm:^6.19.3"
     react-native-worklets: "npm:0.13.0"
     react-test-renderer: "npm:19.3.0"
     rimraf: "npm:^6.1.3"
@@ -7686,6 +7687,7 @@ __metadata:
     react-native-gesture-handler: ">=2.8.0"
     react-native-reanimated: ">=2.7.0"
     react-native-svg: ">=13.6.0"
+    react-native-video: ">=6.0.0"
   peerDependenciesMeta:
     "@stream-io/noise-cancellation-react-native":
       optional: true
@@ -7700,6 +7702,8 @@ __metadata:
     react-native-gesture-handler:
       optional: true
     react-native-reanimated:
+      optional: true
+    react-native-video:
       optional: true
   languageName: unknown
   linkType: soft

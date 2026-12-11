@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -44,13 +45,14 @@ export const JoinLiveStream = ({
   const [callId, setCallId] = useState<string>(
     mode === 'host' ? randomId() : '',
   );
+  const [enableHlsPlayback, setEnableHlsPlayback] = useState(false);
 
   const enterBackstageHandler = () => {
     navigation.navigate('HostLiveStream', { callId });
   };
 
   const joinLiveStreamHandler = () => {
-    navigation.navigate('ViewerLiveStream', { callId });
+    navigation.navigate('ViewerLiveStream', { callId, enableHlsPlayback });
   };
 
   const openQRScanner = () => {
@@ -127,6 +129,25 @@ export const JoinLiveStream = ({
             )}
           </View>
         </View>
+        {!isHost && (
+          <View style={styles.hlsToggle}>
+            <View style={styles.hlsToggleText}>
+              <Text style={styles.hlsToggleLabel}>
+                {t('joinLivestream.hls.label', 'Prefer HLS playback')}
+              </Text>
+              <Text style={styles.hlsToggleDescription}>
+                {t(
+                  'joinLivestream.hls.description',
+                  'The server decides at join time, from the call type settings',
+                )}
+              </Text>
+            </View>
+            <Switch
+              value={enableHlsPlayback}
+              onValueChange={setEnableHlsPlayback}
+            />
+          </View>
+        )}
         <View style={styles.buttonContainer}>
           {isHost ? (
             <Button
@@ -215,6 +236,23 @@ const useStyles = () => {
         },
         buttonContainer: {
           marginTop: primitives.spacingMd,
+        },
+        hlsToggle: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          marginTop: primitives.spacingMd,
+        },
+        hlsToggleText: {
+          flex: 1,
+          marginRight: primitives.spacingMd,
+        },
+        hlsToggleLabel: {
+          color: semantics.textPrimary,
+          fontSize: 16,
+        },
+        hlsToggleDescription: {
+          color: semantics.textSecondary,
+          fontSize: 12,
         },
         noIdText: {
           color: semantics.textPrimary,
