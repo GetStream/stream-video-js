@@ -79,3 +79,66 @@ jobs:
           git config user.name "GitHub Actions Bot"
           git config user.email "<>"
           yarn release
+
+  # Pilot of CHA-7859: a CycloneDX SBOM on the GitHub release of each package. It must not hold up a release yet.
+  # A job of its own, so that the SBOM tool runs without the npm publishing permission.
+  sbom:
+    name: Attach the SBOMs
+    needs: version-and-release
+    continue-on-error: true
+    timeout-minutes: 30
+    # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
+    runs-on:
+      group: github-public-amd64
+    permissions:
+      contents: write # upload the SBOMs to the GitHub releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the releases
+        id: release
+        run: |
+          # The release tags commits that come after the one this run started from, one per package.
+          tags=$(git tag --merged HEAD --no-merged "$GITHUB_SHA")
+          if [ -z "$tags" ]; then echo "No release was tagged."; exit 0; fi
+          # The last of them has the new version of every released package.
+          git checkout -q "$(git rev-list --topo-order -n 1 --stdin <<< "$tags")"
+          echo "tags=$(tr '\n' ' ' <<< "$tags")" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node
+        if: steps.release.outputs.tags != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          cache: 'yarn'
+
+      - name: Install Dependencies
+        if: steps.release.outputs.tags != ''
+        run: yarn install --immutable
+
+      - name: Generate the SBOMs
+        if: steps.release.outputs.tags != ''
+        env:
+          TAGS: ${{ steps.release.outputs.tags }}
+        run: |
+          mkdir "$RUNNER_TEMP/sbom"
+          for dir in packages/*/; do
+            tag=$(node -p "const p = require('./${dir}package.json'); p.name + '-' + p.version")
+            case " $TAGS " in *" $tag "*) ;; *) continue ;; esac
+            sbom="$RUNNER_TEMP/sbom/${tag#@stream-io/}.cdx.json"
+            (cd "$dir" && yarn dlx -q @cyclonedx/yarn-plugin-cyclonedx@3.4.0 --production --spec-version 1.6 --mc-type library --output-file "$sbom")
+            echo "$tag $sbom" >> "$RUNNER_TEMP/sbom/releases.txt"
+          done
+
+      - name: Upload the SBOMs
+        if: steps.release.outputs.tags != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          while read -r tag sbom; do
+            gh release upload "$tag" "$sbom" --repo "$GITHUB_REPOSITORY" --clobber
+          done < "$RUNNER_TEMP/sbom/releases.txt"
