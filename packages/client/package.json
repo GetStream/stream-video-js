@@ -1,6 +1,6 @@
 {
   "name": "@stream-io/video-client",
-  "version": "1.68.1",
+  "version": "1.68.2",
   "description": "JavaScript client for Stream Video that handles calls, media and call state for video calls, audio rooms and livestreams",
   "keywords": [
     "javascript",

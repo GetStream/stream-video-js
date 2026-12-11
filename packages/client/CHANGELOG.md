@@ -2,6 +2,15 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.68.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.68.1...@stream-io/video-client-1.68.2) (2026-12-11)
+
+### Bug Fixes
+
+- **client:** detect paused remote audio after canplay and resume on gesture ([#2686](https://github.com/GetStream/stream-video-js/issues/2686)) ([5e0f370](https://github.com/GetStream/stream-video-js/commit/5e0f370bc88550ee26af60eadc77d8d7aec6f570))
+- **client:** don't let slower subscription updates postpone a pending immediate one ([#2683](https://github.com/GetStream/stream-video-js/issues/2683)) ([532ebef](https://github.com/GetStream/stream-video-js/commit/532ebef207e8f2ac5b6d9ffb9ab5eb26e491990f))
+- **client:** keep HLS playback going when headphones or media keys pause it ([#2712](https://github.com/GetStream/stream-video-js/issues/2712)) ([cf5f496](https://github.com/GetStream/stream-video-js/commit/cf5f496576bfa56809cd5ac87eda99f478914fb6))
+- **client:** keep the camera and mic on when select() calls overlap ([#2687](https://github.com/GetStream/stream-video-js/issues/2687)) ([948ed98](https://github.com/GetStream/stream-video-js/commit/948ed98f6916af5bd4762303e5c252cb191b7b5a)), closes [#2680](https://github.com/GetStream/stream-video-js/issues/2680)
+
 ## [1.68.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.68.0...@stream-io/video-client-1.68.1) (2026-12-07)
 
 ### Bug Fixes
