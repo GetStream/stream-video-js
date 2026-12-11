@@ -193,6 +193,13 @@ What CI caches. GitHub only lets a PR restore caches from its own branch or the 
   settings arrive. CI's emulator image has no Google Play services, so no push can arrive there. To test the push path
   locally on a device with Google Play services, set `RING_BY_PUSH` to `true` in that file: the app then also ignores
   `call.ring`, and the ring arrives by push.
+- `CameraTrackEndedTests` checks what happens when the camera track ends during a call, as when Android gives the camera
+  to another app for good and `@stream-io/react-native-webrtc` stops trying to get it back. Its native
+  `onCapturerEnded()` then sends `mediaStreamTrackEnded` to JavaScript. Android can't be made to do that on demand, so
+  the test sends the link `stream-dogfood-e2e://end-camera-track` with `adb shell am start` (`support/CameraTrack.ts`),
+  and the app sends that same event for `e2e_` users (`src/utils/endCameraTrackForE2E.ts`, app code, not SDK code). It
+  checks the camera through the native log (`CameraEventsHandler.onFirstFrameAvailable`, `CameraCapturer: Stop capture done`).
+  It needs a camera, which CI's emulator doesn't have, so it runs only with `E2E_CAMERA=1`.
 - The sign-out confirmation is a native alert: `CallDetailsPage.logOutConfirmButton` selects its `OK` button by text.
 - A ported test keeps the native expectation. If the SDK disagrees, fix the SDK or skip the test against a ticket.
   Exception: `assertUserMicrophone` checks only the toggle. Android also checks the mic icon on the user's own video,
