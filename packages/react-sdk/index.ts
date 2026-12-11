@@ -11,7 +11,6 @@ export * from './src/i18n';
 export {
   useHorizontalScrollPosition,
   useVerticalScrollPosition,
-  useRequestPermission,
   useDeviceList,
   useModeration,
   useLoopbackRecording,

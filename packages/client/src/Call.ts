@@ -125,6 +125,7 @@ import { MuteStateSync } from './helpers/MuteStateSync';
 import { DynascaleManager } from './helpers/DynascaleManager';
 import { createFirstVideoFrameDetector } from './helpers/firstVideoFrame';
 import { createInboundAudioStallDetector } from './helpers/inboundAudioStallDetector';
+import { isAndroidChromium } from './helpers/browsers';
 import { ViewportTracker } from './helpers/ViewportTracker';
 import { tracePageLifecycle } from './helpers/pageLifecycle';
 import {
@@ -153,7 +154,9 @@ import {
 import { getClientDetails } from './helpers/client-details';
 import {
   CameraManager,
+  getAudioBrowserPermission,
   getRNDefaultAudioDevice,
+  getVideoBrowserPermission,
   MicrophoneManager,
   ScreenShareManager,
   SpeakerManager,
@@ -526,12 +529,49 @@ export class Call {
     });
   };
 
+  /**
+   * React Native only: traces the real OS microphone/camera permission status
+   * into this call's tracer, once on setup and then on every change.
+   * The permission singletons are bound to the first call's tracer, and their
+   * behavioral state is always `granted` on React Native.
+   */
+  private traceNativePermissions = () => {
+    const permissions = {
+      microphone: getAudioBrowserPermission(this.tracer),
+      camera: getVideoBrowserPermission(this.tracer),
+    };
+    for (const [name, permission] of Object.entries(permissions)) {
+      let previous: PermissionState | undefined;
+      this.leaveCallHooks.add(
+        permission.listenNative((state) => {
+          this.tracer.trace(`navigator.mediaDevices.${name}.permission`, {
+            previous,
+            state,
+          });
+          previous = state;
+        }),
+      );
+      void permission.refreshNativeState();
+    }
+  };
+
   private registerEffects = () => {
     this.leaveCallHooks.add(
       // handles updating the permissions context when the settings change.
       createSubscription(this.state.settings$, (settings) => {
         if (!settings) return;
         this.permissionsContext.setCallSettings(settings);
+      }),
+    );
+
+    let hadMicrophoneStream = false;
+    this.leaveCallHooks.add(
+      // on iOS, a released mic restarts the silent audio element
+      createSubscription(this.microphone.state.mediaStream$, (stream) => {
+        if (hadMicrophoneStream && !stream) {
+          this.dynascaleManager?.onMicrophoneReleased();
+        }
+        hadMicrophoneStream = !!stream;
       }),
     );
 
@@ -557,6 +597,8 @@ export class Call {
         }
       }),
     );
+
+    if (isReactNative()) this.traceNativePermissions();
 
     if (this.ringing) {
       // if the call is ringing, we need to register the ringing call effects
@@ -1987,12 +2029,28 @@ export class Call {
     }
 
     this.stopInboundAudioStallDetector?.();
+    const dynascaleManager = this.dynascaleManager;
+    const recoverStalledAudio = isAndroidChromium()
+      ? dynascaleManager?.recoverStalledAudio
+      : undefined;
     this.stopInboundAudioStallDetector =
-      enableTracing && this.subscriber
+      this.subscriber && (enableTracing || recoverStalledAudio)
         ? createInboundAudioStallDetector({
             state: this.state,
             subscriber: this.subscriber,
             tracer: this.tracer,
+            onPlayoutStalled: recoverStalledAudio,
+            // the recovery detaches the audio elements for a while: judge
+            // a stall only on the stats read once they play again
+            ...(recoverStalledAudio && {
+              canPlayOut: dynascaleManager?.hasPlayingAudioElements,
+            }),
+            // without tracing, it only recovers playback, so poll less
+            // often and only while there is audio to recover
+            ...(!enableTracing && {
+              pollingIntervalMs: 5000,
+              shouldCheck: dynascaleManager?.hasPlayingAudioElements,
+            }),
           })
         : undefined;
 
@@ -3941,6 +3999,10 @@ export class Call {
    * WebRTC audio: `blockedAudioTracker.autoplayBlocked$` turns true, and
    * `call.resumeAudio()` from a user gesture, or any tap on the page, starts
    * it.
+   *
+   * Like WebRTC playback, the stream keeps playing when headphones are taken
+   * out or a media key pauses it, except with native `controls` or in
+   * Picture-in-Picture.
    *
    * ```ts
    * const { default: Hls } = await import('hls.js');

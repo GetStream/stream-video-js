@@ -32,7 +32,9 @@ vi.mock(import('../browsers'), async (importOriginal) => {
     ...module,
     isSafari: () => globalThis._isSafari ?? false,
     isIOS: () => globalThis._isIOS ?? false,
-    isWebKit: () => globalThis._isWebKit ?? false,
+    isWebKit: () =>
+      globalThis._isWebKit ??
+      Boolean(globalThis._isIOS || globalThis._isSafari),
   };
 });
 
@@ -146,6 +148,207 @@ describe('DynascaleManager', () => {
       expect(audioElement.volume).toBe(0.5);
 
       cleanup?.();
+    });
+
+    it('audio: reloads the element of a remote track that is not played out', async () => {
+      vi.useFakeTimers();
+      const audioElement = document.createElement('audio');
+      Object.defineProperty(audioElement, 'srcObject', { writable: true });
+      Object.defineProperty(audioElement, 'paused', { value: false });
+      const play = vi.spyOn(audioElement, 'play').mockResolvedValue();
+
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant('session-id', {
+        userId: 'user-id',
+        sessionId: 'session-id',
+        publishedTracks: [],
+      });
+      const cleanup = dynascaleManager.bindAudioElement(
+        audioElement,
+        'session-id',
+        'audioTrack',
+      );
+      const mediaStream = new MediaStream();
+      vi.mocked(mediaStream.getAudioTracks).mockReturnValue([
+        { id: 'track-1' } as MediaStreamTrack,
+      ]);
+      call.state.updateParticipant('session-id', { audioStream: mediaStream });
+      vi.runAllTimers();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      dynascaleManager.recoverStalledAudio(['other-track'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(1);
+
+      expect(dynascaleManager.hasPlayingAudioElements()).toBe(true);
+
+      Object.defineProperty(document, 'hidden', {
+        value: true,
+        configurable: true,
+      });
+      try {
+        dynascaleManager.recoverStalledAudio(['track-1'], true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(play).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+
+      dynascaleManager.recoverStalledAudio(['track-1'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      // detached until Chromium closed its idle output stream
+      expect(audioElement.srcObject).toBeNull();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(audioElement.srcObject).toBe(mediaStream);
+
+      cleanup?.();
+      expect(dynascaleManager.hasPlayingAudioElements()).toBe(false);
+    });
+
+    /** binds a playing audio element to a participant with one track */
+    const bindPlayingAudio = (sessionId: string, trackId: string) => {
+      const element = document.createElement('audio');
+      Object.defineProperty(element, 'srcObject', { writable: true });
+      Object.defineProperty(element, 'paused', { value: false });
+      const play = vi.spyOn(element, 'play').mockResolvedValue();
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant(sessionId, {
+        userId: `user-${sessionId}`,
+        sessionId,
+        publishedTracks: [],
+      });
+      const cleanup = dynascaleManager.bindAudioElement(
+        element,
+        sessionId,
+        'audioTrack',
+      );
+      const stream = new MediaStream();
+      vi.mocked(stream.getAudioTracks).mockReturnValue([
+        { id: trackId } as MediaStreamTrack,
+      ]);
+      call.state.updateParticipant(sessionId, { audioStream: stream });
+      return { element, play, stream, cleanup };
+    };
+
+    it('audio: reloads only the stalled element while other tracks still play', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // track-b still plays, so the output works: only track-a is reloaded
+      dynascaleManager.recoverStalledAudio(['track-a'], false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(a.play).toHaveBeenCalledTimes(2);
+      expect(b.element.srcObject).toBe(b.stream);
+      expect(b.play).toHaveBeenCalledTimes(1);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: detaches every remote audio element when no track plays', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // nothing plays, so the shared output is dead: both get detached, even
+      // though only track-a is reported (track-b's sender may be muted)
+      dynascaleManager.recoverStalledAudio(['track-a'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBeNull();
+      expect(b.element.srcObject).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(b.element.srcObject).toBe(b.stream);
+      expect(a.play).toHaveBeenCalledTimes(2);
+      expect(b.play).toHaveBeenCalledTimes(2);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: releases the output even for an element in its own reload backoff', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      // a quick reload of track-a puts its element in backoff
+      dynascaleManager.recoverStalledAudio(['track-a'], false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.play).toHaveBeenCalledTimes(2);
+
+      // then the whole output dies: track-a's element is detached anyway
+      dynascaleManager.recoverStalledAudio(['track-a', 'track-b'], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.element.srcObject).toBeNull();
+      expect(b.element.srcObject).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(a.stream);
+      expect(b.element.srcObject).toBe(b.stream);
+
+      a.cleanup?.();
+      b.cleanup?.();
+    });
+
+    it('audio: keeps sources bound during an output release', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      const b = bindPlayingAudio('session-b', 'track-b');
+      vi.runAllTimers();
+
+      dynascaleManager.recoverStalledAudio(['track-a'], true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // a participant joins, track-a is replaced, and b's element is unbound:
+      // the binding attaches the new sources right away
+      const c = bindPlayingAudio('session-c', 'track-c');
+      const replacement = new MediaStream();
+      call.state.updateParticipant('session-a', { audioStream: replacement });
+      b.cleanup?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(c.element.srcObject).toBe(c.stream);
+      expect(c.play).toHaveBeenCalledTimes(1);
+      expect(a.element.srcObject).toBe(replacement);
+
+      // the end of the release doesn't bring the old sources back
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(a.element.srcObject).toBe(replacement);
+      expect(b.element.srcObject).toBeNull();
+      expect(b.play).toHaveBeenCalledTimes(1);
+      expect(c.play).toHaveBeenCalledTimes(1);
+
+      a.cleanup?.();
+      c.cleanup?.();
+    });
+
+    it('audio: waits 10 s between two output releases', async () => {
+      vi.useFakeTimers();
+      const a = bindPlayingAudio('session-a', 'track-a');
+      vi.runAllTimers();
+      const releaseOutput = async () => {
+        dynascaleManager.recoverStalledAudio(['track-a'], true);
+        await vi.advanceTimersByTimeAsync(0);
+        const released = a.element.srcObject === null;
+        await vi.advanceTimersByTimeAsync(6000);
+        return released;
+      };
+
+      expect(await releaseOutput()).toBe(true); // t=0, next one from 10 s
+      expect(await releaseOutput()).toBe(false); // t=6 s, too soon
+      expect(await releaseOutput()).toBe(true); // t=12 s
+      expect(await releaseOutput()).toBe(false); // t=18 s, too soon
+      expect(await releaseOutput()).toBe(true); // t=24 s, keeps retrying
+
+      a.cleanup?.();
     });
 
     it('audio: resets the sinkId to the default output when the speaker is deselected', () => {
@@ -1835,6 +2038,51 @@ describe('DynascaleManager', () => {
     });
   });
 
+  describe('silent audio: mic release', () => {
+    afterEach(() => {
+      globalThis._isIOS = undefined;
+    });
+
+    const restartSpy = () =>
+      vi
+        .spyOn(dynascaleManager['silentAudioPlayer'], 'restart')
+        .mockImplementation(() => {});
+
+    it('restarts the silent element when the mic stream goes away', async () => {
+      globalThis._isIOS = true;
+      await call.setup();
+      const restart = restartSpy();
+      const subject = call.microphone.state['mediaStreamSubject'];
+
+      setCurrentValue(subject, undefined);
+      expect(restart).not.toHaveBeenCalled();
+
+      setCurrentValue(subject, new MediaStream());
+      setCurrentValue(subject, new MediaStream());
+      expect(restart).not.toHaveBeenCalled();
+
+      setCurrentValue(subject, undefined);
+      expect(restart).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not restart when the call settings turn silence off', () => {
+      globalThis._isIOS = true;
+      setCurrentValue(call.state['settingsSubject'], {
+        // @ts-expect-error partial data
+        extra_opts: { audio: { play_silence: false } },
+      });
+      const restart = restartSpy();
+      dynascaleManager.onMicrophoneReleased();
+      expect(restart).not.toHaveBeenCalled();
+    });
+
+    it('does nothing outside iOS', () => {
+      const restart = restartSpy();
+      dynascaleManager.onMicrophoneReleased();
+      expect(restart).not.toHaveBeenCalled();
+    });
+  });
+
   describe('audio settings from the call', () => {
     const setAudioSettings = (audio: object | undefined) => {
       setCurrentValue(call.state['settingsSubject'], {
@@ -2066,6 +2314,119 @@ describe('DynascaleManager', () => {
         expect(context.resume).not.toHaveBeenCalled();
         cleanup?.();
       });
+    });
+  });
+
+  describe('Safari 27 paused remote audio (WebKit bug 328988)', () => {
+    afterEach(() => {
+      dynascaleManager.releaseAudioPlaybackUnlock();
+      globalThis._isSafari = undefined;
+      globalThis._isIOS = undefined;
+      globalThis._isWebKit = undefined;
+      vi.useRealTimers();
+    });
+
+    const bindStuckAudioElement = (sessionId = 'session-id') => {
+      const audioElement = document.createElement('audio');
+      Object.defineProperties(audioElement, {
+        srcObject: { writable: true },
+        paused: { value: true, writable: true, configurable: true },
+        readyState: { value: 4, writable: true, configurable: true },
+        ended: { value: false, writable: true, configurable: true },
+      });
+      // Simulate Safari 27 leaving the element paused without rejecting with
+      // NotAllowedError (e.g. InvisibleAutoplay interruption).
+      const play = vi
+        .spyOn(audioElement, 'play')
+        .mockImplementation(() => new Promise(() => {}));
+
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant(sessionId, {
+        userId: 'user-id',
+        sessionId,
+        publishedTracks: [TrackType.AUDIO],
+      });
+      const cleanup = call.bindAudioElement(
+        audioElement,
+        sessionId,
+        'audioTrack',
+      );
+      call.state.updateParticipant(sessionId, {
+        audioStream: new MediaStream(),
+      });
+      return { audioElement, play, cleanup };
+    };
+
+    it('detects remote audio stuck paused after canplay and resumes it on the next user gesture', async () => {
+      vi.useFakeTimers();
+      globalThis._isSafari = true;
+      dynascaleManager.keepAudioPlaybackUnlocked();
+
+      const { audioElement, play, cleanup } = bindStuckAudioElement();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+
+      // Safari 27 fires loadedmetadata and canplay while paused stays true,
+      // and never fires play, playing, or pause.
+      audioElement.dispatchEvent(new Event('loadedmetadata'));
+      audioElement.dispatchEvent(new Event('canplay'));
+
+      // After the grace delay, the watchdog attempts play(); when that still
+      // does not start playback, it marks the element blocked for the UI and
+      // gesture recovery.
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        true,
+      );
+      expect(
+        getCurrentValue(call.blockedAudioTracker.blockedSessionIds$),
+      ).toEqual(['session-id']);
+
+      // On the next user gesture, play() succeeds and clears the blocked state.
+      play.mockImplementation(async () => {
+        // @ts-expect-error simulate playback starting on gesture
+        audioElement.paused = false;
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+      document.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(audioElement.paused).toBe(false);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+      expect(
+        getCurrentValue(call.blockedAudioTracker.blockedSessionIds$),
+      ).toEqual([]);
+
+      cleanup?.();
+    });
+
+    it('watches gestures on non-Safari WebKit hosts (e.g. macOS WKWebView)', async () => {
+      vi.useFakeTimers();
+      globalThis._isWebKit = true;
+      dynascaleManager.keepAudioPlaybackUnlocked();
+
+      const { audioElement, play, cleanup } = bindStuckAudioElement();
+      await vi.advanceTimersByTimeAsync(0);
+      play.mockClear();
+      play.mockImplementation(async () => {
+        // @ts-expect-error simulate playback starting on gesture
+        audioElement.paused = false;
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+
+      document.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(audioElement.paused).toBe(false);
+
+      cleanup?.();
     });
   });
 });

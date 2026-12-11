@@ -67,6 +67,23 @@ export class SilentAudioPlayer {
   };
 
   /**
+   * Replaces the element with a new one, e.g. after the mic was released:
+   * on iOS, an element that kept playing while the page captured the mic
+   * keeps the audio route in call mode, so a Bluetooth headset stays in
+   * mono. The new element starts like {@link play}. Does nothing before
+   * {@link play} or after {@link dispose}.
+   */
+  restart = () => {
+    if (!this.element) return;
+    this.tracer.trace('silentAudio.restart', null);
+    this.logger.info('Restarting the silent audio element');
+    const held = this.held;
+    this.dispose();
+    this.held = held;
+    this.play();
+  };
+
+  /**
    * Pauses the element, e.g. while the page is hidden. Its source is
    * detached so iOS shows no lock screen controls for it.
    */

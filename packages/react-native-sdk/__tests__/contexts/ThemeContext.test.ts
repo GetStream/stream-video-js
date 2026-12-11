@@ -1,19 +1,13 @@
 /**
  * Tests for the theme override type and the deep merge behind `StreamTheme`.
  *
- * The type-level assertions below are the regression guard for the case where
- * `DeepPartial` recursed unconditionally: `Theme` carries a
- * `[component: string]: any` index signature, the mapped type inherited it as
- * `DeepPartial<any>`, and every override with a primitive leaf stopped
- * typechecking. These declarations only compile while that stays fixed, so they
- * are checked by `yarn test:types` rather than at runtime.
- *
- * The overrides deliberately name blocks `Theme` actually declares. Anything
- * else still compiles through that same index signature, so a stale block name
- * would leave these assertions passing against `undefined` rather than failing.
+ * The type-level assertions below check that inline overrides with primitive
+ * leaves typecheck at every depth of `DeepPartial<Theme>`. They are checked by
+ * `yarn test:types` rather than at runtime.
  */
 
 import { type DeepPartial, mergeThemes } from '../../src/contexts/ThemeContext';
+import { deepMerge } from '../../src/theme/deepMerge';
 import { defaultTheme, resolveTheme, type Theme } from '../../src/theme/theme';
 
 const semanticsOverride: DeepPartial<Theme> = {
@@ -32,10 +26,6 @@ const sliceOverride: DeepPartial<Theme['semantics']> = {
   textPrimary: '#000000',
 };
 
-const customComponentOverride: DeepPartial<Theme> = {
-  myCustomComponent: { anything: true },
-};
-
 describe('DeepPartial<Theme>', () => {
   it('accepts inline overrides at every depth', () => {
     expect(semanticsOverride.semantics?.textPrimary).toBe('#000000');
@@ -46,7 +36,6 @@ describe('DeepPartial<Theme>', () => {
       nestedComponentOverride.avatar?.container?.base?.backgroundColor,
     ).toBe('red');
     expect(sliceOverride.textPrimary).toBe('#000000');
-    expect(customComponentOverride.myCustomComponent?.anything).toBe(true);
   });
 });
 
@@ -122,35 +111,17 @@ describe('mergeThemes', () => {
   });
 
   it('lets null overwrite a value', () => {
-    const base = mergeThemes({
-      style: { myCustomComponent: { nested: true } },
-    });
-    const merged = mergeThemes({
-      theme: base,
-      style: { myCustomComponent: null },
-    });
+    const target: Record<string, unknown> = { block: { nested: true } };
 
-    expect(merged.myCustomComponent).toBeNull();
+    expect(deepMerge(target, { block: null }).block).toBeNull();
   });
 
   it('replaces a non-object target with an object override', () => {
-    const base = mergeThemes({
-      style: { myCustomComponent: 'not-an-object' },
+    const target: Record<string, unknown> = { block: 'not-an-object' };
+
+    expect(deepMerge(target, { block: { nested: true } }).block).toEqual({
+      nested: true,
     });
-
-    const merged = mergeThemes({
-      theme: base,
-      style: { myCustomComponent: { nested: true } },
-    });
-
-    expect(merged.myCustomComponent).toEqual({ nested: true });
-  });
-
-  it('adds a component block the theme does not declare', () => {
-    const merged = mergeThemes({ style: customComponentOverride });
-
-    expect(merged.myCustomComponent).toEqual({ anything: true });
-    expect(merged.semantics).toEqual(defaultTheme.semantics);
   });
 
   it('ignores undefined values in the override', () => {

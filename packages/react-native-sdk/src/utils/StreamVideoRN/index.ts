@@ -59,7 +59,6 @@ const DEFAULT_STREAM_VIDEO_CONFIG: StreamVideoConfig = {
         title: 'Call in progress',
         body: 'Tap to return to the call',
       },
-      taskToRun: () => new Promise(() => {}),
     },
   },
 };

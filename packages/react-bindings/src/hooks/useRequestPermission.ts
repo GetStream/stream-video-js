@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { OwnCapability } from '@stream-io/video-client';
-import { useCall, useHasPermissions } from '@stream-io/video-react-bindings';
+import { useCall } from '../contexts';
+import { useHasPermissions } from './callStateHooks';
 
+/**
+ * Lets the local participant ask the call's host for a permission they
+ * don't have yet, e.g. `send-audio` for a "raise hand" button.
+ *
+ * Requesting works only when the call type enables access requests for
+ * that permission (`canRequestPermission`). `isAwaitingPermission` stays
+ * `true` until the permission is granted.
+ *
+ * @param permission the permission to request.
+ */
 export const useRequestPermission = (permission: OwnCapability) => {
   const call = useCall();
   const hasPermission = useHasPermissions(permission);

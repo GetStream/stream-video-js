@@ -203,26 +203,35 @@ export const CallParticipantsList = ({
     [],
   );
 
+  // onLayout reports the FlatList's outer width, but the tiles are laid out
+  // inside the content container, so its horizontal padding is not available
+  const { participantWrapperHorizontal, container } = callParticipantsList;
+  const contentHorizontalPadding = Number(container.paddingHorizontal ?? 0) * 2;
+  const contentWidth = Math.max(
+    0,
+    containerLayout.width - contentHorizontalPadding,
+  );
+
   const numberOfColumns =
     numberOfColumnsProp ??
     (horizontal
       ? DEFAULT_NUMBER_OF_COLUMNS
       : getAutoNumberOfColumns({
           containerHeight: containerLayout.height,
-          containerWidth: containerLayout.width,
+          containerWidth: contentWidth,
           participantsLength: participants.length,
           evenGridColumns,
         }));
 
   const { itemHeight, itemWidth } = calculateParticipantViewSize({
     containerHeight: containerLayout.height,
-    containerWidth: containerLayout.width,
+    containerWidth: contentWidth,
     participantsLength: participants.length,
     numberOfColumns,
     horizontal,
     margin: Number(callParticipantsList.participant.margin ?? 0),
     horizontalMargin: Number(
-      callParticipantsList.participantWrapperHorizontal.margin ?? 0,
+      participantWrapperHorizontal.marginHorizontal ?? 0,
     ),
   });
 
