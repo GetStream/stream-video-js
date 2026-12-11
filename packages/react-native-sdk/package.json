@@ -119,7 +119,7 @@
     "@react-native/metro-config": "0.86.2",
     "@stream-io/noise-cancellation-react-native": "workspace:^",
     "@stream-io/react-native-callingx": "workspace:^",
-    "@stream-io/react-native-webrtc": "156.0.0",
+    "@stream-io/react-native-webrtc": "156.0.1",
     "@stream-io/typescript-config": "workspace:^",
     "@stream-io/video-filters-react-native": "workspace:^",
     "@testing-library/jest-native": "^5.4.3",
