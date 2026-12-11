@@ -19,6 +19,11 @@ export interface MediaStreamFilterEntry {
   start: MediaStreamFilter;
 
   /**
+   * The capture constraints the filter needs, if any.
+   */
+  constraints: MediaTrackConstraints | undefined;
+
+  /**
    * When the filter is running, it holds a cleanup callback returned when the filter
    * was started.
    */
@@ -32,7 +37,8 @@ export interface MediaStreamFilterRegistrationResult {
   registered: Promise<void>;
 
   /**
-   * Function that can be called to unregister the filter.
+   * Function that can be called to unregister the filter. It does nothing
+   * when a newer filter already replaced this one.
    */
   unregister: () => Promise<void>;
 }

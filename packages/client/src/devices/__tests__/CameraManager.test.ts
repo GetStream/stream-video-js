@@ -217,6 +217,28 @@ describe('CameraManager', () => {
     expect(manager.state.selectedDevice).toBeDefined();
   });
 
+  it('swaps filters on the live camera stream', async () => {
+    await manager.enable();
+    const rootStream = manager.state.mediaStream!;
+    getVideoStream.mockClear();
+
+    const filtered = mockVideoStream();
+    const { registered, unregister } = manager.registerFilter(() => ({
+      output: filtered,
+    }));
+    await registered;
+
+    expect(getVideoStream).not.toHaveBeenCalled();
+    expect(manager.state.mediaStream).toBe(filtered);
+    expect(rootStream.getTracks()[0].readyState).toBe('live');
+
+    await unregister();
+
+    expect(getVideoStream).not.toHaveBeenCalled();
+    expect(manager.state.mediaStream).toBe(rootStream);
+    expect(rootStream.getTracks()[0].readyState).toBe('live');
+  });
+
   it('publish stream', async () => {
     manager['call'].state.setCallingState(CallingState.JOINED);
 
