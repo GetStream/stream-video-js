@@ -76,12 +76,11 @@ else
   echo "$scaffold_log"
 fi
 scaffold_marker='// AUTO-SCAFFOLDED by react-native spm scaffold'
-for dep in @react-native-community/netinfo react-native-svg; do
-  if ! grep -qF "$scaffold_marker" "$dst/node_modules/$dep/Package.swift" 2>/dev/null; then
-    echo "error: \`react-native spm scaffold\` did not generate $dst/node_modules/$dep/Package.swift" >&2
-    exit 1
-  fi
-done
+netinfo_manifest="$dst/node_modules/@react-native-community/netinfo/Package.swift"
+if ! grep -qF "$scaffold_marker" "$netinfo_manifest" 2>/dev/null; then
+  echo "error: \`react-native spm scaffold\` did not generate $netinfo_manifest" >&2
+  exit 1
+fi
 repo_root="$(cd "$src/../../.." && pwd)"
 if leaked="$(grep -rlF --include=Package.swift "$scaffold_marker" "$repo_root/node_modules" "$src/node_modules")"; then
   echo "error: scaffolded manifests leaked into shared node_modules:" >&2
@@ -89,44 +88,19 @@ if leaked="$(grep -rlF --include=Package.swift "$scaffold_marker" "$repo_root/no
   exit 1
 fi
 
-# Small fixes to the scaffolded manifests (react-native 0.88.0 scaffolder):
-# - it does not define RCT_NEW_ARCH_ENABLED (CocoaPods' install_modules_dependencies does), so the
-#   libraries compile their old-architecture code: svg's Fabric views then crash the app at launch
-#   (EXC_BAD_ACCESS in ComponentDescriptorRegistry::add) and netinfo is no TurboModule;
-# - the RNSVG target (`path: "."`) compiles react-native-svg's .metal shaders as SPM resources, which needs
-#   the optional Metal Toolchain ("cannot execute tool 'metal' due to missing Metal Toolchain"). CocoaPods
-#   never compiles them (its podspec bundles the prebuilt *.metallib), so exclude them;
-# - new-arch headers the podspecs expose through CocoaPods-only paths: netinfo's flat
-#   `#import "RNCNetInfoSpec.h"` (codegen header, at <RNCNetInfoSpec/RNCNetInfoSpec.h> under SPM; a shim
-#   next to the importing file wins quoted-include lookup) and svg's `<rnsvg/...>` (podspec `header_dir`).
-for dep in @react-native-community/netinfo react-native-svg; do
-  manifest="$dst/node_modules/$dep/Package.swift"
-  sed -i '' -E 's/(c|cxx)Settings: \[/&.define("RCT_NEW_ARCH_ENABLED", to: "1"), /' "$manifest"
-  for settings in cSettings cxxSettings; do
-    if ! grep -qE "$settings: \\[.*define\\(\"RCT_NEW_ARCH_ENABLED\"" "$manifest"; then
-      echo "error: could not define RCT_NEW_ARCH_ENABLED in $settings of $manifest" >&2
-      exit 1
-    fi
-  done
+# Small fixes to the scaffolded netinfo manifest (react-native 0.88.0 scaffolder):
+# - it does not define RCT_NEW_ARCH_ENABLED (CocoaPods' install_modules_dependencies does), so netinfo
+#   compiles its old-architecture code and is no TurboModule;
+# - netinfo's flat `#import "RNCNetInfoSpec.h"` (codegen header, at <RNCNetInfoSpec/RNCNetInfoSpec.h> under
+#   SPM; a shim next to the importing file wins quoted-include lookup).
+sed -i '' -E 's/(c|cxx)Settings: \[/&.define("RCT_NEW_ARCH_ENABLED", to: "1"), /' "$netinfo_manifest"
+for settings in cSettings cxxSettings; do
+  if ! grep -qE "$settings: \\[.*define\\(\"RCT_NEW_ARCH_ENABLED\"" "$netinfo_manifest"; then
+    echo "error: could not define RCT_NEW_ARCH_ENABLED in $settings of $netinfo_manifest" >&2
+    exit 1
+  fi
 done
 echo '#import <RNCNetInfoSpec/RNCNetInfoSpec.h>' >"$dst/node_modules/@react-native-community/netinfo/ios/RNCNetInfoSpec.h"
-svg_manifest="$dst/node_modules/react-native-svg/Package.swift"
-sed -i '' -E 's/(c|cxx)Settings: \[/&.headerSearchPath("common\/cpp\/react\/renderer\/components"), /' "$svg_manifest"
-for settings in cSettings cxxSettings; do
-  if ! grep -qE "$settings: \\[.*headerSearchPath\\(\"common/cpp/react/renderer/components\"\\)" "$svg_manifest"; then
-    echo "error: could not add the rnsvg header search path to $settings of $svg_manifest" >&2
-    exit 1
-  fi
-done
-svg_metal="$(cd "$dst/node_modules/react-native-svg" && find apple -name '*.metal' | sort | sed 's/.*/"&"/' | paste -sd, -)"
-if [[ -n "$svg_metal" ]]; then
-  sed -i '' "s|^\\( *\\)path: \".\",\$|&\\
-\\1exclude: [$svg_metal],|" "$svg_manifest"
-  if ! grep -qF "exclude: [$svg_metal]" "$svg_manifest"; then
-    echo "error: could not exclude .metal files from $svg_manifest" >&2
-    exit 1
-  fi
-fi
 
 npx react-native spm add --deintegrate --yes
 

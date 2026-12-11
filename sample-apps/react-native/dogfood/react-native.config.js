@@ -5,9 +5,9 @@ const path = require('path');
 // app with Swift Package Manager. SPM cannot link a library without a
 // Package.swift, so those are dropped from iOS autolinking in that mode.
 const spmOnly = process.env.STREAM_VIDEO_SPM_ONLY === '1';
-// Required by the SDK and ship no Package.swift: kept in SPM autolinking,
+// Required by the SDK and ships no Package.swift: kept in SPM autolinking,
 // `scripts/ios-spm-build.sh` generates one with `react-native spm scaffold`.
-const SPM_SCAFFOLDED = ['@react-native-community/netinfo', 'react-native-svg'];
+const SPM_SCAFFOLDED = ['@react-native-community/netinfo'];
 
 const dependencies = {
   '@react-native-firebase/app': {

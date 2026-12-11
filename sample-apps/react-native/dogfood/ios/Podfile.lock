@@ -2354,7 +2354,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - RNSVG (15.16.0):
+  - RNSVG (15.16.2):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2376,9 +2376,9 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
-    - RNSVG/common (= 15.16.0)
+    - RNSVG/common (= 15.16.2)
     - Yoga
-  - RNSVG/common (15.16.0):
+  - RNSVG/common (15.16.2):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -3094,7 +3094,7 @@ SPEC CHECKSUMS:
   RNReanimated: c05e7571b22197b945edd15ea9f4595c2cd184c1
   RNScreens: fb7fbcd4fb6b3aa630979c1c10900399a685201c
   RNShare: aa20a61ea0feb24a53271cfc2e64bff57d0aa748
-  RNSVG: 5ba6ae7e4887d875f114720a1cae0a2fdcffc30d
+  RNSVG: 1120cfc2a27e5561fed703e5daaec7484d6021e5
   RNWorklets: ec2adca24e3ce8d80b14b976cfe7b8d22b9d7682
   SocketRocket: d57b1af80c029e12a75cd9b218287c67381e4593
   stream-chat-react-native: 75225eb1bf1a4823d7a8f282b0b822edebe47e9d

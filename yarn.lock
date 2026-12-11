@@ -7112,7 +7112,7 @@ __metadata:
     react-native-reanimated: "npm:4.7.1"
     react-native-safe-area-context: "npm:~5.10.1"
     react-native-screens: "npm:~4.30.0"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-worklets: "npm:0.13.0"
     typescript: "npm:^6.0.3"
   languageName: unknown
@@ -7575,7 +7575,7 @@ __metadata:
     react-native-safe-area-context: "npm:~5.10.1"
     react-native-screens: "npm:~4.30.0"
     react-native-share: "npm:^12.3.1"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-teleport: "npm:^1.2.2"
     react-native-toast-message: "npm:^2.5.2"
     react-native-video: "npm:^6.19.3"
@@ -7621,7 +7621,7 @@ __metadata:
     react-native-reanimated: "npm:4.7.1"
     react-native-safe-area-context: "npm:~5.10.1"
     react-native-screens: "npm:~4.30.0"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-worklets: "npm:0.13.0"
     typescript: "npm:^6.0.3"
   languageName: unknown
@@ -7665,7 +7665,7 @@ __metadata:
     react-native-builder-bob: "npm:^0.43.2"
     react-native-gesture-handler: "npm:~3.4.0"
     react-native-reanimated: "npm:4.7.1"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-url-polyfill: "npm:^3.0.0"
     react-native-worklets: "npm:0.13.0"
     react-test-renderer: "npm:19.3.0"
@@ -7685,7 +7685,7 @@ __metadata:
     react-native: ">=0.79.0"
     react-native-gesture-handler: ">=2.8.0"
     react-native-reanimated: ">=2.7.0"
-    react-native-svg: ">=13.6.0"
+    react-native-svg: ">=15.16.2"
   peerDependenciesMeta:
     "@stream-io/noise-cancellation-react-native":
       optional: true
@@ -19003,16 +19003,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-native-svg@npm:15.16.0":
-  version: 15.16.0
-  resolution: "react-native-svg@npm:15.16.0"
+"react-native-svg@npm:15.16.2":
+  version: 15.16.2
+  resolution: "react-native-svg@npm:15.16.2"
   dependencies:
     css-select: "npm:^5.1.0"
     css-tree: "npm:^1.1.3"
   peerDependencies:
     react: "*"
     react-native: "*"
-  checksum: 10/8b182240fdefd93615f025409491e390ecadd8756d7575f1b68e9b7c27728d8eb9900248b6ad4919f7a6711d1e3b3f271c1d4b4dd721ecd43d3fe6daf0d13ee9
+  checksum: 10/9a35750834588ab6851f357b30bc95513706dc0dd596f5b455ec5dd65559cdcd063237d06267e8abe4af927ec8da980c36a959e20448e3ac37cbdc7f9e338eb2
   languageName: node
   linkType: hard
 
