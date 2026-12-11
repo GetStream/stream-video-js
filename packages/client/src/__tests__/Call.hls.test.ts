@@ -461,18 +461,19 @@ describe('Call HLS playback', () => {
     });
 
     it('keeps following the speaker across a broadcast restart', () => {
-      const subscribe = vi.spyOn(call.speaker.state.volume$, 'subscribe');
       const { Hls } = createFakeHls();
       const video = createVideo();
-      call.bindHlsVideoElement(video, Hls);
+      const unbind = call.bindHlsVideoElement(video, Hls);
 
       call.state.setPlaybackType({
         type: 'hls',
         playlistUrl: 'https://cdn.example.com/restarted.m3u8',
       });
       call.speaker.setVolume(0.4);
+      expect(video.volume).toBe(0.4);
 
-      expect(subscribe).toHaveBeenCalledTimes(1);
+      unbind();
+      call.speaker.setVolume(0.9);
       expect(video.volume).toBe(0.4);
     });
 
