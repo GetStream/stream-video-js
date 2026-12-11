@@ -37,7 +37,7 @@ jobs:
       e2e_batches: ${{ steps.check.outputs.e2e_batches }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: 3.3.14
           working-directory: sample-apps/react-native/dogfood
@@ -61,7 +61,7 @@ jobs:
           java-version: '21'
       # Caches Gradle's dependencies, wrapper and build cache. It only writes on the default branch by
       # default, and this workflow doesn't run there, so let PR runs write: their reruns reuse it.
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: false
       - uses: ./.github/actions/rn-e2e-setup
@@ -86,7 +86,7 @@ jobs:
       launch_id: ${{ steps.launch.outputs.launch_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: 3.3.14
           working-directory: sample-apps/react-native/dogfood
