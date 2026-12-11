@@ -15,7 +15,10 @@ Pod::Spec.new do |s|
 
   s.source_files = "ios/**/*.{h,m,mm,swift,cpp}"
   s.private_header_files = "ios/CallingxModule.h"
-  s.public_header_files = "ios/CallingxPublic.h", "ios/VoipPushHandler.h"
+  # Public: app-facing API + `CallingxEventEmitters.h` (used by Swift). `*API.h` protocols stay private.
+  s.public_header_files = "ios/interfaces/include/Callingx/CallingxPublic.h",
+                          "ios/interfaces/include/Callingx/VoipPushHandler.h",
+                          "ios/interfaces/include/Callingx/CallingxEventEmitters.h"
   s.swift_version = "5.0"
   s.frameworks = "CallKit", "PushKit", "AVFoundation"
   # LiveCommunicationKit (opt-in backend) needs iOS 17.4

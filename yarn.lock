@@ -7091,7 +7091,7 @@ __metadata:
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
@@ -7112,7 +7112,7 @@ __metadata:
     react-native-reanimated: "npm:4.7.1"
     react-native-safe-area-context: "npm:~5.10.1"
     react-native-screens: "npm:~4.30.0"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-worklets: "npm:0.13.0"
     typescript: "npm:^6.0.3"
   languageName: unknown
@@ -7213,7 +7213,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7237,7 +7237,7 @@ __metadata:
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7256,15 +7256,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@stream-io/react-native-webrtc@npm:156.0.1":
-  version: 156.0.1
-  resolution: "@stream-io/react-native-webrtc@npm:156.0.1"
+"@stream-io/react-native-webrtc@npm:156.1.0-alpha.1":
+  version: 156.1.0-alpha.1
+  resolution: "@stream-io/react-native-webrtc@npm:156.1.0-alpha.1"
   dependencies:
     base64-js: "npm:^1.5.1"
     debug: "npm:^4.4.3"
   peerDependencies:
     react-native: ">=0.73.0"
-  checksum: 10/e8a3c376385822f525970cb7d90b1358d20df5ca0280a1d10ca21a8c60cbede35104ff93a83559f8c4e557a7d0e6c56aa6f8b205995d2ff40ceec967ef5f8179
+  checksum: 10/7dd220790bbf238eb4ab1cbe0e73a16c91ed8df12301b50863e2d02e229217a4fb80bf51bf40c78356bbdcbf1bff84a08ed1c8fc4e5ad83e9818d6046b5a6306
   languageName: node
   linkType: hard
 
@@ -7373,7 +7373,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7543,7 +7543,7 @@ __metadata:
     "@react-navigation/native-stack": "npm:^7.21.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@testing-library/react-native": "npm:13.3.3"
@@ -7575,7 +7575,7 @@ __metadata:
     react-native-safe-area-context: "npm:~5.10.1"
     react-native-screens: "npm:~4.30.0"
     react-native-share: "npm:^12.3.1"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-teleport: "npm:^1.2.2"
     react-native-toast-message: "npm:^2.5.2"
     react-native-video: "npm:^6.19.3"
@@ -7601,7 +7601,7 @@ __metadata:
     "@react-native-community/netinfo": "npm:12.0.1"
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
     expo: "npm:~58.0.14"
@@ -7621,7 +7621,7 @@ __metadata:
     react-native-reanimated: "npm:4.7.1"
     react-native-safe-area-context: "npm:~5.10.1"
     react-native-screens: "npm:~4.30.0"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-worklets: "npm:0.13.0"
     typescript: "npm:^6.0.3"
   languageName: unknown
@@ -7644,7 +7644,7 @@ __metadata:
     "@stream-io/i18n": "npm:^1.1.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.1.0-alpha.1"
     "@stream-io/typescript-config": "workspace:^"
     "@stream-io/video-client": "workspace:*"
     "@stream-io/video-filters-react-native": "workspace:^"
@@ -7665,7 +7665,7 @@ __metadata:
     react-native-builder-bob: "npm:^0.43.2"
     react-native-gesture-handler: "npm:~3.4.0"
     react-native-reanimated: "npm:4.7.1"
-    react-native-svg: "npm:15.16.0"
+    react-native-svg: "npm:15.16.2"
     react-native-url-polyfill: "npm:^3.0.0"
     react-native-worklets: "npm:0.13.0"
     react-test-renderer: "npm:19.3.0"
@@ -7685,7 +7685,7 @@ __metadata:
     react-native: ">=0.79.0"
     react-native-gesture-handler: ">=2.8.0"
     react-native-reanimated: ">=2.7.0"
-    react-native-svg: ">=13.6.0"
+    react-native-svg: ">=15.16.2"
   peerDependenciesMeta:
     "@stream-io/noise-cancellation-react-native":
       optional: true
@@ -19003,16 +19003,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-native-svg@npm:15.16.0":
-  version: 15.16.0
-  resolution: "react-native-svg@npm:15.16.0"
+"react-native-svg@npm:15.16.2":
+  version: 15.16.2
+  resolution: "react-native-svg@npm:15.16.2"
   dependencies:
     css-select: "npm:^5.1.0"
     css-tree: "npm:^1.1.3"
   peerDependencies:
     react: "*"
     react-native: "*"
-  checksum: 10/8b182240fdefd93615f025409491e390ecadd8756d7575f1b68e9b7c27728d8eb9900248b6ad4919f7a6711d1e3b3f271c1d4b4dd721ecd43d3fe6daf0d13ee9
+  checksum: 10/9a35750834588ab6851f357b30bc95513706dc0dd596f5b455ec5dd65559cdcd063237d06267e8abe4af927ec8da980c36a959e20448e3ac37cbdc7f9e338eb2
   languageName: node
   linkType: hard
 

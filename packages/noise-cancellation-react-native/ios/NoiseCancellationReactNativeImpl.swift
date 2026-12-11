@@ -1,6 +1,12 @@
 import Foundation
 import StreamVideoNoiseCancellation
+#if canImport(NoiseCancellationReactNativeInterfaces)
+import NoiseCancellationReactNativeInterfaces
+#endif
 
+/// Implements `NoiseCancellationReactNativeImplAPI` (declared in Objective-C, see `ios/interfaces`).
+/// The conformance is stated on the Objective-C side only: declaring it here would make the
+/// generated Swift header import the module's own umbrella header, which CocoaPods names differently.
 @objc(NoiseCancellationReactNativeImpl)
 public final class NoiseCancellationReactNativeImpl: NSObject {
 
@@ -31,3 +37,8 @@ public final class NoiseCancellationReactNativeImpl: NSObject {
         neuralEngineExists
     }
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(NoiseCancellationReactNativeInterfaces)
+extension NoiseCancellationReactNativeImpl: NoiseCancellationReactNativeImplAPI {}
+#endif

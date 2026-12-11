@@ -2,8 +2,12 @@ import Foundation
 import CallKit
 import LiveCommunicationKit
 import UIKit
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
-@objcMembers public class Settings: NSObject {
+// Fixed ObjC name, prefixed (`Settings` is too generic).
+@objc(CallingxSettings) @objcMembers public class Settings: NSObject {
     private static let settingsKey = "CallingxSettings"
 
     // In-memory cache of the settings dictionary
@@ -242,3 +246,8 @@ import UIKit
         }
     }
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(CallingxInterfaces)
+extension Settings: CallingxSettingsAPI {}
+#endif

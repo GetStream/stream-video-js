@@ -1,15 +1,10 @@
 #import "VideoFiltersReactNative.h"
 
-// The generated Swift header declares a VideoFrameProcessorDelegate conformance, and this
-// translation unit is compiled without modules, so its @import lines are skipped.
-// ProcessorProvider.h declares that protocol and imports the WebRTC types it uses.
-#import "ProcessorProvider.h"
+#import "VideoFiltersReactNativeImplAPI.h"
 
-#if __has_include("stream_io_video_filters_react_native/stream_io_video_filters_react_native-Swift.h")
-#import "stream_io_video_filters_react_native/stream_io_video_filters_react_native-Swift.h"
-#else
-#import "stream_io_video_filters_react_native-Swift.h"
-#endif
+// Implemented in VideoFiltersReactNativeImpl.swift.
+@interface VideoFiltersReactNativeImpl : NSObject <VideoFiltersReactNativeImplAPI>
+@end
 
 @implementation VideoFiltersReactNative {
   VideoFiltersReactNativeImpl *_impl;

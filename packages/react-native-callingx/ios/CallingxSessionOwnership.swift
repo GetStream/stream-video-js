@@ -12,10 +12,12 @@ import Foundation
 /// configurations during the transient overlap when a system (CallKit/LiveCommunicationKit) call is winding
 /// down and the SDK is about to take over (or vice versa).
 ///
-/// Exposed as an `@objcMembers NSObject` with an `@objc class var` so that
-/// react-native-sdk can read it via `NSClassFromString("Callingx.CallingxSessionOwnership")`
+/// Exposed as an `@objcMembers NSObject` with an `@objc class var` and a fixed
+/// ObjC name (independent of the Swift module name, CocoaPods vs SPM) so that
+/// react-native-sdk can read it via `NSClassFromString("CallingxSessionOwnership")`
 /// + KVC on the class object — `@stream-io/react-native-callingx` is an *optional*
 /// peer dependency of react-native-sdk, so a direct `import Callingx` is not safe.
+@objc(CallingxSessionOwnership)
 @objcMembers
 public class CallingxSessionOwnership: NSObject {
 

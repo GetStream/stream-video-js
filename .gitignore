@@ -71,3 +71,9 @@ packages/*/.release-notes.md
 # transient bundle-size report artifacts (scripts/bundle-size/measure.mts)
 /bundle-sizes.json
 /baseline/
+
+# Swift Package Manager copies of the RN sample apps (scripts/ios-spm-build.sh)
+/sample-apps/react-native/dogfood-spm/
+
+# SwiftPM / SourceKit-LSP build artifacts
+.build/

@@ -4,6 +4,7 @@
 //
 import UIKit
 import React
+import stream_video_react_native
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?

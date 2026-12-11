@@ -11,9 +11,18 @@ import ReactAppDependencyProvider
 
 import UserNotifications
 import WebRTC
-import RNCPushNotificationIOS
 import stream_io_noise_cancellation_react_native
 import stream_video_react_native
+// Swift Package Manager builds (scripts/ios-spm-build.sh) link only the native
+// libraries that ship a Package.swift, so the others are optional here.
+// Under CocoaPods every module below is present.
+#if canImport(RNCPushNotificationIOS)
+import RNCPushNotificationIOS
+#endif
+// SPM: WebRTCModuleOptions comes from this module (CocoaPods: bridging header)
+#if canImport(stream_react_native_webrtc)
+import stream_react_native_webrtc
+#endif
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -27,12 +36,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
   // Forward device token to push-notification-ios
   func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    #if canImport(RNCPushNotificationIOS)
     RNCPushNotificationIOS.didRegisterForRemoteNotifications(withDeviceToken: deviceToken)
+    #endif
   }
 
 
   func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    #if canImport(RNCPushNotificationIOS)
     RNCPushNotificationIOS.didFailToRegisterForRemoteNotificationsWithError(error)
+    #endif
   }
   
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -42,7 +55,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
   // Forward notification tap to push-notification-ios
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+    #if canImport(RNCPushNotificationIOS)
     RNCPushNotificationIOS.didReceive(response)
+    #endif
     completionHandler()
   }
 

@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import { getFixture } from '../fixtures/index';
 import withAppDelegate from '../src/withAppDelegate';
 import { ExpoConfig } from '@expo/config-types';
@@ -28,18 +29,6 @@ jest.mock('@expo/config-plugins', () => {
     }),
   };
 });
-
-jest.mock('../src/common/addToSwiftBridgingHeaderFile', () => ({
-  addToSwiftBridgingHeaderFile: jest.fn(
-    (_: string, action: (headerFileContents: string) => string) => {
-      const result = action('#import "ExistingImport.h"');
-      expect(result).not.toMatch(/ProcessorProvider/);
-      expect(result).toMatch(/#import "StreamVideoReactNative.h"/);
-      expect(result).toMatch(/#import <WebRTCModuleOptions.h>/);
-      expect(result).toMatch(/#import "ExistingImport.h"/);
-    },
-  ),
-}));
 
 const ExpoModulesAppDelegateSwift = getFixture('AppDelegate.swift');
 
@@ -96,7 +85,11 @@ describe('withStreamVideoReactNativeSDKAppDelegate', () => {
     expect(updatedConfig.modResults.contents).toMatch(
       /NoiseCancellationManager.getInstance/,
     );
-    expect(updatedConfig.modResults.contents).toMatch(/^import WebRTC/m);
+    // Swift module imports (CocoaPods + SPM) instead of bridging-header imports
+    expect(updatedConfig.modResults.contents).toMatch(
+      /^import stream_react_native_webrtc$/m,
+    );
+    expect(updatedConfig.modResults.contents).toMatch(/^import WebRTC$/m);
     expect(updatedConfig.modResults.contents).toMatch(
       /^import stream_video_react_native/m,
     );
@@ -141,6 +134,85 @@ describe('withStreamVideoReactNativeSDKAppDelegate', () => {
       modifiedConfigSwift!.modResults.contents ===
         updatedConfig.modResults.contents,
     ).toBeTruthy();
+  });
+
+  it('swift - imports only the modules the generated code uses', () => {
+    const run = (props: ConfigProps) => {
+      const config: CustomExpoConfig = {
+        name: 'test-app',
+        slug: 'test-app',
+        modResults: {
+          language: 'swift',
+          contents: ExpoModulesAppDelegateSwift,
+        },
+        modRequest: {
+          projectRoot: '.',
+        },
+      };
+      return (withAppDelegate(config, props) as CustomExpoConfig).modResults
+        .contents;
+    };
+
+    const ringingOnly = run({ ringing: true });
+    expect(ringingOnly).toMatch(/^import WebRTC$/m);
+    expect(ringingOnly).toMatch(/^import stream_video_react_native$/m);
+    expect(ringingOnly).not.toMatch(/^import stream_react_native_webrtc$/m);
+    expect(ringingOnly).not.toMatch(/WebRTCModuleOptions/);
+
+    const multitaskingOnly = run({ iOSEnableMultitaskingCameraAccess: true });
+    expect(multitaskingOnly).toMatch(/^import WebRTC$/m);
+    expect(multitaskingOnly).toMatch(/^import stream_react_native_webrtc$/m);
+    expect(multitaskingOnly).toMatch(/WebRTCModuleOptions\.sharedInstance\(\)/);
+    expect(multitaskingOnly).not.toMatch(/^import stream_video_react_native$/m);
+    expect(multitaskingOnly).not.toMatch(/StreamVideoReactNative\./);
+  });
+
+  it('swift - always imports WebRTC once when the AppDelegate is modified', () => {
+    const config: CustomExpoConfig = {
+      name: 'test-app',
+      slug: 'test-app',
+      modResults: {
+        language: 'swift',
+        contents: ExpoModulesAppDelegateSwift,
+      },
+      modRequest: {
+        projectRoot: '.',
+      },
+    };
+    const contents = (
+      withAppDelegate(config, {
+        addNoiseCancellation: true,
+      }) as CustomExpoConfig
+    ).modResults.contents;
+    expect(contents.match(/^import WebRTC$/gm)).toHaveLength(1);
+  });
+
+  it('swift - does not write to the Swift bridging header', () => {
+    const writeFileSync = jest.spyOn(fs, 'writeFileSync');
+    const writeFile = jest.spyOn(fs.promises, 'writeFile');
+    try {
+      const config: CustomExpoConfig = {
+        name: 'test-app',
+        slug: 'test-app',
+        modResults: {
+          language: 'swift',
+          contents: ExpoModulesAppDelegateSwift,
+        },
+        modRequest: {
+          projectRoot: '.',
+        },
+      };
+      withAppDelegate(config, {
+        iOSEnableMultitaskingCameraAccess: true,
+        addNoiseCancellation: true,
+        ringing: true,
+      });
+      expect(writeFileSync).not.toHaveBeenCalled();
+      expect(writeFile).not.toHaveBeenCalled();
+    } finally {
+      writeFileSync.mockRestore();
+      writeFile.mockRestore();
+    }
   });
 
   it('swift - adds the continue user activity method when the template has none', () => {

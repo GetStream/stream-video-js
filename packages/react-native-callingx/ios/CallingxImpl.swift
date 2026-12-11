@@ -3,6 +3,10 @@ import AVFoundation
 import UIKit
 import Intents
 import stream_react_native_webrtc
+import React
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
 // MARK: - Event Names
 @objcMembers public class CallingxEvents: NSObject {
@@ -21,13 +25,9 @@ import stream_react_native_webrtc
     public static let callBackRequested = "callBackRequested"
 }
 
-// MARK: - Event Emitter Protocol
-@objc public protocol CallingxEventEmitter {
-    func emitEvent(_ dictionary: [String: Any])
-}
-
 // MARK: - Callingx Implementation
-@objc public class CallingxImpl: NSObject {
+// Fixed ObjC name (used by the ObjC(++) glue via its `*API` protocol).
+@objc(CallingxImpl) public final class CallingxImpl: NSObject {
 
     // MARK: - Shared State
     @objc public static var uuidStorage: UUIDStorage?
@@ -39,7 +39,13 @@ import stream_react_native_webrtc
     private static let backendLock = NSLock()
 
     // MARK: - Instance Properties
+    /// Public only under SPM (protocol witness): its type comes from this module's Objective-C
+    /// headers, which the generated Swift header of the CocoaPods framework cannot import.
+    #if canImport(CallingxInterfaces)
     @objc public weak var eventEmitter: CallingxEventEmitter?
+    #else
+    @objc weak var eventEmitter: CallingxEventEmitter?
+    #endif
     @objc public weak var webRTCModule: WebRTCModule?
 
     private var canSendEvents: Bool = false
@@ -180,7 +186,7 @@ import stream_react_native_webrtc
     }
     
     @objc public static func reportNewIncomingCall(
-        callId: String,
+        withCallId callId: String,
         handle: String,
         handleType: String,
         hasVideo: Bool,
@@ -189,7 +195,7 @@ import stream_react_native_webrtc
         supportsDTMF: Bool,
         supportsGrouping: Bool,
         supportsUngrouping: Bool,
-        payload: [String: Any]?,
+        payload: [AnyHashable: Any]?,
         completion: (() -> Void)?,
         resolve: RCTPromiseResolveBlock?,
         reject: RCTPromiseRejectBlock?
@@ -205,7 +211,7 @@ import stream_react_native_webrtc
             supportsDTMF: supportsDTMF,
             supportsGrouping: supportsGrouping,
             supportsUngrouping: supportsUngrouping,
-            payload: payload,
+            payload: payload as? [String: Any],
             completion: completion,
             resolve: resolve,
             reject: reject
@@ -433,7 +439,7 @@ import stream_react_native_webrtc
     }
     
     @objc public func displayIncomingCall(
-        callId: String,
+        withCallId callId: String,
         phoneNumber: String,
         callerName: String,
         hasVideo: Bool,
@@ -441,7 +447,7 @@ import stream_react_native_webrtc
         reject: @escaping RCTPromiseRejectBlock
     ) {
         CallingxImpl.reportNewIncomingCall(
-            callId: callId,
+            withCallId: callId,
             handle: phoneNumber,
             handleType: "generic",
             hasVideo: hasVideo,
@@ -479,7 +485,7 @@ import stream_react_native_webrtc
     }
     
     @objc public func startCall(
-        callId: String,
+        withCallId callId: String,
         phoneNumber: String,
         callerName: String,
         hasVideo: Bool
@@ -488,7 +494,7 @@ import stream_react_native_webrtc
     }
     
     @objc public func updateDisplay(
-        callId: String,
+        withCallId callId: String,
         phoneNumber: String,
         callerName: String
     ) -> Bool {
@@ -533,3 +539,8 @@ import stream_react_native_webrtc
         return adm
     }
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(CallingxInterfaces)
+extension CallingxImpl: CallingxImplAPI {}
+#endif

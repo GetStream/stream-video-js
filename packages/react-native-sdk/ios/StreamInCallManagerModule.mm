@@ -2,14 +2,13 @@
 
 #import <React/RCTInitializing.h>
 #import <React/RCTInvalidating.h>
-// Compiled without modules, so the Swift header's @imports are skipped; import its dependencies first.
-#import <WebRTC/WebRTC.h>
+#import "StreamInCallManagerImplAPI.h"
+#import "StreamVideoReactNativeEventEmitters.h"
 
-#if __has_include("stream_video_react_native-Swift.h")
-#import "stream_video_react_native-Swift.h"
-#else
-#import <stream_video_react_native/stream_video_react_native-Swift.h>
-#endif
+// Swift classes, declared through their protocols instead of the generated Swift header (which
+// Swift Package Manager builds of this target cannot see); resolved at link time.
+@interface StreamInCallManagerImpl : NSObject <StreamInCallManagerImplAPI>
+@end
 
 @interface StreamInCallManagerModule () <StreamInCallManagerEventEmitter, RCTInitializing, RCTInvalidating>
 @end
