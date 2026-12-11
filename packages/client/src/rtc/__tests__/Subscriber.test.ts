@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DispatchableMessage, Dispatcher } from '../Dispatcher';
 import { StreamSfuClient } from '../../StreamSfuClient';
 import { Subscriber } from '../Subscriber';
-import { CallState } from '../../store';
+import { CallingState, CallState } from '../../store';
 import { SfuEvent, SubscriberOffer } from '../../gen/video/sfu/event/events';
 import { ICERestartResponse } from '../../gen/video/sfu/signal_rpc/signal';
 import {
@@ -945,6 +945,262 @@ describe('Subscriber', () => {
       expect(subscriber.negotiate).toHaveBeenCalledTimes(1);
       // @ts-expect-error - private method
       expect(subscriber.negotiate).toHaveBeenCalledWith(subscriberOffer);
+    });
+  });
+
+  describe('TURN fallback and mid-call failover config', () => {
+    const turnIceServers: RTCIceServer[] = [
+      { urls: 'turns:turn.example.invalid:443?transport=tcp' },
+    ];
+
+    it('applyTurnConfig preserves pc.getConfiguration() fields including certificates and is one-shot', () => {
+      const pc = subscriber['pc'];
+      const setConfiguration = vi.fn();
+      const cert = {} as RTCCertificate;
+      pc.setConfiguration = setConfiguration;
+      pc.getConfiguration = vi.fn().mockReturnValue({
+        iceServers: [],
+        iceCandidatePoolSize: 1,
+        bundlePolicy: 'max-bundle',
+        certificates: [cert],
+      });
+
+      const appliedFirst = subscriber.applyTurnConfig({
+        iceServers: turnIceServers,
+        certificates: [{} as RTCCertificate],
+      });
+      const appliedSecond = subscriber.applyTurnConfig({
+        iceServers: turnIceServers,
+      });
+
+      expect(appliedFirst).toBe(true);
+      expect(appliedSecond).toBe(false);
+      expect(setConfiguration).toHaveBeenCalledTimes(1);
+      expect(setConfiguration).toHaveBeenCalledWith({
+        iceServers: turnIceServers,
+        iceCandidatePoolSize: 1,
+        bundlePolicy: 'max-bundle',
+        certificates: [cert],
+      });
+    });
+
+    it('silently applies TURN config without restarting ICE when direct UDP connects', () => {
+      vi.useFakeTimers();
+      const pc = subscriber['pc'];
+      const setConfiguration = vi.fn();
+      pc.setConfiguration = setConfiguration;
+      pc.getConfiguration = vi.fn().mockReturnValue({
+        iceServers: [],
+        iceCandidatePoolSize: 1,
+      });
+      const restartIceSpy = vi
+        .spyOn(subscriber, 'restartIce')
+        .mockResolvedValue(undefined);
+      const onBeforeFallback = vi.fn();
+
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'checking';
+      subscriber.scheduleTurnFallback(
+        { iceServers: turnIceServers, iceCandidatePoolSize: 1 },
+        600,
+        onBeforeFallback,
+      );
+
+      // Direct UDP connects before fallback timer expires
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'connected';
+      for (const [ev, handler] of vi.mocked(pc.addEventListener).mock.calls) {
+        if (
+          ev === 'iceconnectionstatechange' &&
+          typeof handler === 'function'
+        ) {
+          handler(new Event('iceconnectionstatechange'));
+        }
+      }
+
+      expect(setConfiguration).toHaveBeenCalledTimes(1);
+      expect(setConfiguration).toHaveBeenCalledWith({
+        iceServers: turnIceServers,
+        iceCandidatePoolSize: 1,
+      });
+      expect(restartIceSpy).not.toHaveBeenCalled();
+      expect(onBeforeFallback).not.toHaveBeenCalled();
+
+      // Advancing past delay must not trigger a fallback restart
+      vi.advanceTimersByTime(2000);
+      expect(restartIceSpy).not.toHaveBeenCalled();
+    });
+
+    it('applies TURN config, runs onBeforeFallback, and restarts ICE on fallback timeout', async () => {
+      vi.useFakeTimers();
+      const pc = subscriber['pc'];
+      const setConfiguration = vi.fn();
+      pc.setConfiguration = setConfiguration;
+      pc.getConfiguration = vi.fn().mockReturnValue({
+        iceServers: [],
+        iceCandidatePoolSize: 1,
+      });
+      const restartIceSpy = vi
+        .spyOn(subscriber, 'restartIce')
+        .mockResolvedValue(undefined);
+      const onBeforeFallback = vi.fn();
+
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'checking';
+      subscriber.scheduleTurnFallback(
+        { iceServers: turnIceServers, iceCandidatePoolSize: 1 },
+        600,
+        onBeforeFallback,
+      );
+
+      vi.advanceTimersByTime(600);
+      expect(onBeforeFallback).toHaveBeenCalledTimes(1);
+      expect(setConfiguration).toHaveBeenCalledWith({
+        iceServers: turnIceServers,
+        iceCandidatePoolSize: 1,
+      });
+      expect(restartIceSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('defers BasePeerConnection pre-connect REJOIN when TURN fallback handles early failed state', () => {
+      vi.useFakeTimers();
+      const onReconnectionNeeded = vi.fn();
+      const subWithReconnect = new Subscriber({
+        sfuClient,
+        dispatcher,
+        state,
+        connectionConfig: { iceServers: [] },
+        tag: 'test',
+        enableTracing: true,
+        onReconnectionNeeded,
+      });
+      const pc = subWithReconnect['pc'];
+      const setConfiguration = vi.fn();
+      pc.setConfiguration = setConfiguration;
+      pc.getConfiguration = vi.fn().mockReturnValue({
+        iceServers: [],
+        iceCandidatePoolSize: 1,
+      });
+      const restartIceSpy = vi
+        .spyOn(subWithReconnect, 'restartIce')
+        .mockResolvedValue(undefined);
+
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'checking';
+      subWithReconnect.scheduleTurnFallback(
+        { iceServers: turnIceServers, iceCandidatePoolSize: 1 },
+        600,
+      );
+
+      // Early pre-connect failure should trigger TURN fallback, not immediate REJOIN
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'failed';
+      for (const [ev, handler] of vi.mocked(pc.addEventListener).mock.calls) {
+        if (
+          ev === 'iceconnectionstatechange' &&
+          typeof handler === 'function'
+        ) {
+          handler(new Event('iceconnectionstatechange'));
+        }
+      }
+
+      expect(onReconnectionNeeded).not.toHaveBeenCalled();
+      expect(setConfiguration).toHaveBeenCalledTimes(1);
+      expect(restartIceSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('pending subscriberOffer replay and REJOIN stale-restart guard', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('replays a buffered subscriberOffer on construction and on setSfuClient', async () => {
+      const offer = {
+        sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n',
+        negotiationId: 7,
+        iceRestart: false,
+      };
+      const consumePendingSubscriberOffer = vi.fn().mockReturnValueOnce(offer);
+      const sfuWithBufferedOffer = {
+        ...sfuClient,
+        tag: 'buffered-1',
+        consumePendingSubscriberOffer,
+      } as unknown as StreamSfuClient;
+
+      const sub = new Subscriber({
+        sfuClient: sfuWithBufferedOffer,
+        dispatcher,
+        state,
+        connectionConfig: { iceServers: [] },
+        tag: 'buffered-1',
+        enableTracing: false,
+      });
+
+      await vi.waitFor(() => {
+        expect(sub['pc'].setRemoteDescription).toHaveBeenCalledWith({
+          type: 'offer',
+          sdp: offer.sdp,
+        });
+      });
+
+      const fastOffer = {
+        sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:new\r\n',
+        negotiationId: 8,
+        iceRestart: true,
+      };
+      const nextSfuClient = {
+        ...sfuClient,
+        tag: 'buffered-2',
+        consumePendingSubscriberOffer: vi.fn().mockReturnValueOnce(fastOffer),
+      } as unknown as StreamSfuClient;
+
+      sub.setSfuClient(nextSfuClient);
+
+      await vi.waitFor(() => {
+        expect(sub['pc'].setRemoteDescription).toHaveBeenCalledWith({
+          type: 'offer',
+          sdp: fastOffer.sdp,
+        });
+      });
+
+      await sub.dispose();
+    });
+
+    it('ignores disconnected/failed transitions on an already-connected PC while Call is JOINING during REJOIN', () => {
+      vi.useFakeTimers();
+      const pc = subscriber['pc'];
+      const restartIceSpy = vi
+        .spyOn(subscriber, 'restartIce')
+        .mockResolvedValue(undefined);
+
+      // Mark subscriber as previously connected
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'connected';
+      for (const [ev, handler] of vi.mocked(pc.addEventListener).mock.calls) {
+        if (
+          ev === 'iceconnectionstatechange' &&
+          typeof handler === 'function'
+        ) {
+          handler(new Event('iceconnectionstatechange'));
+        }
+      }
+
+      // Simulate Call.doJoin setting CallingState.JOINING during REJOIN
+      state.setCallingState(CallingState.JOINING);
+      // @ts-expect-error - test mock property
+      pc.iceConnectionState = 'disconnected';
+      for (const [ev, handler] of vi.mocked(pc.addEventListener).mock.calls) {
+        if (
+          ev === 'iceconnectionstatechange' &&
+          typeof handler === 'function'
+        ) {
+          handler(new Event('iceconnectionstatechange'));
+        }
+      }
+
+      vi.advanceTimersByTime(5000);
+      expect(restartIceSpy).not.toHaveBeenCalled();
     });
   });
 

@@ -2386,3 +2386,259 @@ describe('Call SFU session id and the unified session id', () => {
     expect(call['unifiedSessionId']).toBe('unified-1');
   });
 });
+
+describe('Call.reconnect immediate FAST -> REJOIN escalation on PARTICIPANT_NOT_FOUND', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('escalates straight to REJOIN without retrying FAST or sleeping on backoff', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    (
+      call as unknown as { fastReconnectDeadlineSeconds: number }
+    ).fastReconnectDeadlineSeconds = 60;
+
+    const sleepSpy = vi
+      .spyOn(connectionUtils, 'sleep')
+      .mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    const reconnectFastSpy = vi
+      .spyOn(
+        call as unknown as { reconnectFast: () => Promise<void> },
+        'reconnectFast',
+      )
+      .mockRejectedValue(
+        new SfuJoinError({
+          error: {
+            code: ErrorCode.PARTICIPANT_NOT_FOUND,
+            message: 'participant not found',
+          },
+          reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+        }),
+      );
+
+    const reconnectRejoinSpy = vi
+      .spyOn(
+        call as unknown as { reconnectRejoin: () => Promise<void> },
+        'reconnectRejoin',
+      )
+      .mockImplementation(async () => {
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.FAST,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(reconnectFastSpy).toHaveBeenCalledTimes(1);
+    expect(reconnectRejoinSpy).toHaveBeenCalledTimes(1);
+    expect(sleepSpy).not.toHaveBeenCalled();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+
+  it('keeps retrying FAST past 3 failures during signaling-only outage while media PCs remain healthy', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    (
+      call as unknown as { fastReconnectDeadlineSeconds: number }
+    ).fastReconnectDeadlineSeconds = 60;
+
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    let fastCalls = 0;
+    const reconnectFastSpy = vi
+      .spyOn(
+        call as unknown as { reconnectFast: () => Promise<void> },
+        'reconnectFast',
+      )
+      .mockImplementation(async () => {
+        fastCalls++;
+        if (fastCalls < 5) {
+          throw new Error('signaling TCP blocked');
+        }
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    const reconnectRejoinSpy = vi
+      .spyOn(
+        call as unknown as { reconnectRejoin: () => Promise<void> },
+        'reconnectRejoin',
+      )
+      .mockImplementation(async () => {
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.FAST,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(reconnectFastSpy).toHaveBeenCalledTimes(5);
+    expect(reconnectRejoinSpy).not.toHaveBeenCalled();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+
+  it('does not blacklist the current SFU on coordinator network errors and clears migrating_from_list on HTTP 500', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    call['joinCallData'] = { create: true };
+    call['credentials'] = {
+      token: 'tok',
+      server: { edge_name: 'sfu-only', url: 'https://sfu-only.example.com' },
+    } as never;
+    primeForReconnect(call);
+    call.setRejoinAttemptLimit(5, 60);
+
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    const sent: Array<{ migrating_from_list?: string[] }> = [];
+    vi.spyOn(
+      call as unknown as {
+        doJoinRequest: (data?: unknown) => Promise<unknown>;
+      },
+      'doJoinRequest',
+    )
+      // First 2 failures are client-side Axios network errors (e.g. TCP reset):
+      // must NOT add sfu-only to migrating_from_list.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw Object.assign(new Error('Network Error'), {
+          isAxiosError: true,
+          code: 'ERR_NETWORK',
+        });
+      })
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw Object.assign(new Error('Network Error'), {
+          isAxiosError: true,
+          code: 'ERR_NETWORK',
+        });
+      })
+      // Next call succeeds cleanly with no migrating_from_list exclusion.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(sent).toHaveLength(3);
+    expect(sent[0].migrating_from_list).toBeUndefined();
+    expect(sent[1].migrating_from_list).toBeUndefined();
+    expect(sent[2].migrating_from_list).toBeUndefined();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+
+  it('clears migrating_from_list after coordinator returns HTTP 500 so single-SFU reconnect recovers', async () => {
+    const call = makeCall();
+    call.state.setCallingState(CallingState.IDLE);
+    call['joinCallData'] = { create: true };
+    call['credentials'] = {
+      token: 'tok',
+      server: { edge_name: 'sfu-only', url: 'https://sfu-only.example.com' },
+    } as never;
+    primeForReconnect(call);
+    call.setRejoinAttemptLimit(5, 60);
+
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    vi.spyOn(call, 'get').mockResolvedValue({} as never);
+
+    const sent: Array<{ migrating_from_list?: string[] }> = [];
+    vi.spyOn(
+      call as unknown as {
+        doJoinRequest: (data?: unknown) => Promise<unknown>;
+      },
+      'doJoinRequest',
+    )
+      // Two genuine SFU failures put sfu-only into migrating_from_list.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw new Error('sfu connect failed');
+      })
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw new Error('sfu connect failed');
+      })
+      // Coordinator returns 500 because no alternative SFU exists.
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        throw Object.assign(new Error('Request failed with status code 500'), {
+          isAxiosError: true,
+          response: { status: 500 },
+        });
+      })
+      // Next retry drops migrating_from_list and succeeds!
+      .mockImplementationOnce(async (data?: unknown) => {
+        sent.push(JSON.parse(JSON.stringify(data ?? {})));
+        call.state.setCallingState(CallingState.JOINED);
+      });
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.WS_CLOSE,
+    );
+
+    expect(sent).toHaveLength(4);
+    expect(sent[2].migrating_from_list).toEqual(['sfu-only']);
+    expect(sent[3].migrating_from_list).toBeUndefined();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+});
+
+describe('Call.doJoinRequest non-blocking location hint during REJOIN', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('does not block on streamClient.getLocationHint() during REJOIN', async () => {
+    const call = makeCall();
+    const hintSpy = vi
+      .spyOn(call.streamClient, 'getLocationHint')
+      .mockImplementation(() => new Promise(() => {}));
+    const apiJoinSpy = vi.spyOn(call['api'], 'join').mockResolvedValue({
+      call: {
+        id: 'test-call',
+        type: 'default',
+        cid: 'default:test-call',
+        egress: {},
+        custom: {},
+        created_by: { id: 'user' },
+      },
+      members: [],
+      own_capabilities: [],
+      stats_options: { enable_rtc_stats: false, reporting_interval_ms: 0 },
+      credentials: {
+        token: 'tok',
+        server: {
+          edge_name: 'sfu-1',
+          url: 'https://sfu-1',
+          ws_endpoint: 'wss://sfu-1/ws',
+        },
+        ice_servers: [],
+      },
+    } as never);
+
+    (
+      call as unknown as { reconnectStrategy: WebsocketReconnectStrategy }
+    ).reconnectStrategy = WebsocketReconnectStrategy.REJOIN;
+
+    await call.doJoinRequest();
+
+    expect(hintSpy).not.toHaveBeenCalled();
+    expect(apiJoinSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ location: 'auto' }),
+    );
+  });
+});

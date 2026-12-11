@@ -96,14 +96,6 @@ export class StreamClient {
     this.browser = inputOptions.browser || typeof window !== 'undefined';
     this.node = !this.browser;
 
-    if (this.browser) {
-      this.locationHint = getLocationHint(
-        options?.locationHintUrl,
-        options?.locationHintTimeout,
-        options?.locationHintMaxAttempts,
-      );
-    }
-
     this.options = {
       timeout: 5000,
       withCredentials: false, // making sure cookies are not sent
@@ -150,19 +142,60 @@ export class StreamClient {
     return this.anonymous ? 'anonymous' : 'jwt';
   };
 
+  private static readonly LOCATION_HINT_FAILURE_COOLDOWN_MS = 30_000;
+  private resolvedLocationHint?: string;
+  private locationHintFailedAt = 0;
+  private locationHintInFlight?: Promise<string>;
+
+  /**
+   * Returns the last successfully resolved location hint (non-'ERR'), if any,
+   * without triggering network requests. Used on reconnects so outages never
+   * block behind sequential hint retries.
+   */
+  getCachedLocationHint = (): string | undefined => this.resolvedLocationHint;
+
   getLocationHint = async (
     hintUrl?: string,
     timeout?: number,
   ): Promise<string> => {
     const hint = await this.locationHint;
-    if (!hint || hint === 'ERR') {
-      this.locationHint = getLocationHint(
-        hintUrl ?? this.options.locationHintUrl,
-        timeout ?? this.options.locationHintTimeout,
-      );
-      return this.locationHint;
+    if (hint && hint !== 'ERR') {
+      this.resolvedLocationHint = hint;
+      return hint;
     }
-    return hint;
+    if (this.locationHintInFlight) {
+      return this.locationHintInFlight;
+    }
+    const now = Date.now();
+    if (
+      this.locationHintFailedAt > 0 &&
+      now - this.locationHintFailedAt <
+        StreamClient.LOCATION_HINT_FAILURE_COOLDOWN_MS
+    ) {
+      return 'ERR';
+    }
+    const pending = getLocationHint(
+      hintUrl ?? this.options.locationHintUrl,
+      timeout ?? this.options.locationHintTimeout,
+      this.options.locationHintMaxAttempts,
+    )
+      .then((result) => {
+        if (result && result !== 'ERR') {
+          this.resolvedLocationHint = result;
+          this.locationHintFailedAt = 0;
+        } else {
+          this.locationHintFailedAt = Date.now();
+        }
+        return result;
+      })
+      .finally(() => {
+        if (this.locationHintInFlight === pending) {
+          this.locationHintInFlight = undefined;
+        }
+      });
+    this.locationHintInFlight = pending;
+    this.locationHint = pending;
+    return pending;
   };
 
   _getConnectionID = () => this.wsConnection?.connectionID;
@@ -177,9 +210,52 @@ export class StreamClient {
    *
    * @return {ConnectAPIResponse} Returns a promise that resolves when the connection is setup
    */
+  private fastJoinWsHoldCount = 0;
+  private deferredWsResolvers: Array<() => void> = [];
+
+  /**
+   * Temporarily pauses a deferred coordinator WebSocket open (started by
+   * `new StreamVideoClient({ user, ... })`) while a fast-join flow is in flight
+   * so the coordinator WS TCP/TLS handshake does not compete with `POST /fast_join`
+   * and `POST /FastJoin` on the critical path. Returns an idempotent release
+   * function; also auto-releases after `maxHoldMs`.
+   * @internal
+   */
+  holdWsConnectionForFastJoin = (maxHoldMs = 500): (() => void) => {
+    this.fastJoinWsHoldCount++;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      clearTimeout(timer);
+      this.fastJoinWsHoldCount = Math.max(0, this.fastJoinWsHoldCount - 1);
+      if (this.fastJoinWsHoldCount === 0 && this.deferredWsResolvers.length) {
+        const resolvers = this.deferredWsResolvers.splice(0);
+        resolvers.forEach((r) => r());
+      }
+    };
+    const timer = setTimeout(release, maxHoldMs);
+    return release;
+  };
+
+  private waitForFastJoinWsHold = async (): Promise<void> => {
+    // Yield one macrotask so an immediate `client.call(...).join({ fastJoin: true })`
+    // right after `new StreamVideoClient(...)` can acquire the hold before the
+    // coordinator WebSocket opens.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (this.fastJoinWsHoldCount <= 0) return;
+    await new Promise<void>((resolve) => {
+      this.deferredWsResolvers.push(resolve);
+    });
+  };
+
+  /**
+   * connectUser - Set user and open the websocket connection
+   */
   connectUser = async (
     user: UserWithId,
     tokenOrProvider: TokenOrProvider,
+    opts?: { deferWs?: boolean },
   ): ConnectAPIResponse => {
     if (!user.id) {
       throw new Error('The "id" field on the user is missing');
@@ -211,15 +287,36 @@ export class StreamClient {
     // we generate the client id client side
     this.userID = user.id;
     this.anonymous = false;
-    await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, false);
-    this._setUser(user);
+    // Set up connectionIdPromise BEFORE any async yield (including deferWs hold)
+    // so both legacy doAxiosRequest() callers and fast_join watch/retry callers
+    // always observe a pending connectionIdPromise rather than `undefined`.
+    this._setupConnectionIdPromise();
 
-    this.connectUserTask = this.openConnection();
+    const task = (async () => {
+      await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, false);
+      if (this.userID !== user.id) {
+        return;
+      }
+      this._setUser(user);
+
+      if (opts?.deferWs) {
+        await this.waitForFastJoinWsHold();
+        if (this.userID !== user.id) {
+          return;
+        }
+      }
+
+      addConnectionEventListeners(this.updateNetworkConnectionStatus);
+      return await this.openConnection();
+    })();
+    this.connectUserTask = task;
 
     try {
-      addConnectionEventListeners(this.updateNetworkConnectionStatus);
-      return await this.connectUserTask;
+      return await task;
     } catch (err) {
+      if (this.connectUserTask === task) {
+        this.connectUserTask = null;
+      }
       if (this.persistUserOnConnectionFailure) {
         // cleanup client to allow the user to retry connectUser again
         await this.closeConnection();
@@ -284,7 +381,9 @@ export class StreamClient {
       return;
     }
 
-    this._setupConnectionIdPromise();
+    if (!this.isConnectionIdPromisePending) {
+      this._setupConnectionIdPromise();
+    }
 
     this.clientID = `${this.userID}--${generateUUIDv4()}`;
     const newWsPromise = this.connect();
@@ -307,12 +406,22 @@ export class StreamClient {
     delete this.userID;
 
     this.anonymous = false;
+    this.connectUserTask = null;
+    // Flush any deferred WS hold waiters so an in-flight connectUser() exits promptly.
+    this.fastJoinWsHoldCount = 0;
+    if (this.deferredWsResolvers.length) {
+      const resolvers = this.deferredWsResolvers.splice(0);
+      resolvers.forEach((r) => r());
+    }
 
     await this.closeConnection(timeout);
     removeConnectionEventListeners(this.updateNetworkConnectionStatus);
 
     this.tokenManager.reset();
 
+    if (this.isConnectionIdPromisePending) {
+      this.rejectConnectionId?.(new Error('User disconnected'));
+    }
     this.connectionIdPromiseSafe = undefined;
     this.rejectConnectionId = undefined;
     this.resolveConnectionId = undefined;
@@ -349,7 +458,9 @@ export class StreamClient {
     tokenOrProvider: TokenOrProvider,
   ) => {
     addConnectionEventListeners(this.updateNetworkConnectionStatus);
-    this._setupConnectionIdPromise();
+    if (!this.isConnectionIdPromisePending) {
+      this._setupConnectionIdPromise();
+    }
 
     this.anonymous = true;
     await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, true);
@@ -482,7 +593,18 @@ export class StreamClient {
         await this.connectionIdPromise;
       }
     }
-    const requestConfig = this._enrichAxiosOptions(options);
+    const isCorsSimple =
+      type === 'post' &&
+      typeof window !== 'undefined' &&
+      /\/fast_join$/.test(url);
+    const requestConfig = this._enrichAxiosOptions({
+      ...options,
+      corsSimple: isCorsSimple,
+    });
+    const requestData =
+      isCorsSimple && data !== undefined && typeof data !== 'string'
+        ? JSON.stringify(data)
+        : data;
     try {
       let response: AxiosResponse<T>;
       this._logApiRequest(type, url, data, requestConfig);
@@ -494,7 +616,11 @@ export class StreamClient {
           response = await this.axiosInstance.delete(url, requestConfig);
           break;
         case 'post':
-          response = await this.axiosInstance.post(url, data, requestConfig);
+          response = await this.axiosInstance.post(
+            url,
+            requestData,
+            requestConfig,
+          );
           break;
         case 'put':
           response = await this.axiosInstance.put(url, data, requestConfig);
@@ -605,6 +731,7 @@ export class StreamClient {
   _enrichAxiosOptions = (
     options: AxiosRequestConfig & { config?: AxiosRequestConfig } & {
       publicEndpoint?: boolean;
+      corsSimple?: boolean;
     } = {
       params: {},
       headers: {},
@@ -613,6 +740,34 @@ export class StreamClient {
   ): AxiosRequestConfig => {
     const token =
       options.publicEndpoint && !this.user ? undefined : this._getToken();
+
+    const {
+      params: axiosConfigParams,
+      headers: axiosConfigHeaders,
+      ...axiosRequestConfig
+    } = this.options.axiosRequestConfig || {};
+
+    if (options.corsSimple) {
+      const authType =
+        options.publicEndpoint && !this.user ? 'anonymous' : this.getAuthType();
+      return {
+        ...options,
+        params: {
+          ...options.params,
+          ...axiosConfigParams,
+          user_id: this.userID,
+          api_key: this.key,
+          'stream-auth-type': authType,
+          ...(token ? { authorization: token } : {}),
+        },
+        headers: {
+          'Content-Type': 'text/plain',
+        },
+        ...options.config,
+        ...axiosRequestConfig,
+      };
+    }
+
     const authorization = token ? { Authorization: token } : undefined;
 
     if (!options.headers?.['x-client-request-id']) {
@@ -621,12 +776,6 @@ export class StreamClient {
         'x-client-request-id': generateUUIDv4(),
       };
     }
-
-    const {
-      params: axiosConfigParams,
-      headers: axiosConfigHeaders,
-      ...axiosRequestConfig
-    } = this.options.axiosRequestConfig || {};
 
     return {
       ...options,

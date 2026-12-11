@@ -216,6 +216,45 @@ describe('SfuStatsReporter delta delivery', () => {
     const traces = JSON.parse(t.sendStats.mock.calls[0][0].rtcStats);
     expect(traces.some((r: unknown[]) => r[0] === 'getstats')).toBe(false);
   });
+
+  it('drops pending deltas and backs off scheduled flushes after repeated send failures', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = build({ withPublisher: true });
+      const firstSlice = makeSlice();
+      const secondSlice = makeSlice();
+      t.callTracer.take
+        .mockReturnValueOnce(firstSlice)
+        .mockReturnValueOnce(secondSlice);
+      t.sendStats.mockRejectedValue(new Error('500 internal server error'));
+
+      t.reporter.start();
+      // Tick 1 (1500ms): 1st failure retains chain and rolls back traces
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(t.sendStats).toHaveBeenCalledTimes(1);
+      expect(firstSlice.rollback).toHaveBeenCalledTimes(1);
+      expect(t.subStats.clearPendingDeltas).not.toHaveBeenCalled();
+
+      // Tick 2 (+3000ms): 2nd consecutive failure clears pending deltas and backs off 2 ticks
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(t.sendStats).toHaveBeenCalledTimes(2);
+      expect(secondSlice.rollback).not.toHaveBeenCalled();
+      expect(t.subStats.clearPendingDeltas).toHaveBeenCalledTimes(1);
+      expect(t.pubStats!.clearPendingDeltas).toHaveBeenCalledTimes(1);
+
+      // Next 2 scheduled ticks (+3000ms, +5000ms) must be skipped by backoff
+      await vi.advanceTimersByTimeAsync(3000 + 5000);
+      expect(t.sendStats).toHaveBeenCalledTimes(2);
+
+      // Following interval tick (+1000ms) resumes probing
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(t.sendStats).toHaveBeenCalledTimes(3);
+
+      t.reporter.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('SfuStatsReporter SFU client rebinding', () => {

@@ -48,7 +48,7 @@ export abstract class BasePeerConnection {
   private onPeerConnectionStateChange?: OnPeerConnectionStateChange;
   protected onRemoteTrackUnmute?: OnRemoteTrackUnmute;
   private readonly iceRestartDelay: number;
-  private iceHasEverConnected = false;
+  protected iceHasEverConnected = false;
   private localCandidatesGathered = 0;
   private iceRestartTimeout?: NodeJS.Timeout;
   private preConnectStuckTimeout?: NodeJS.Timeout;
@@ -86,6 +86,7 @@ export abstract class BasePeerConnection {
       e2ee,
       iceRestartDelay = 2500,
       statsTimestampDriftThresholdMs = 0,
+      precreatedPeerConnection,
     }: BasePeerConnectionOpts,
   ) {
     this.peerType = peerType;
@@ -105,7 +106,10 @@ export abstract class BasePeerConnection {
       peerType === PeerType.SUBSCRIBER ? 'Subscriber' : 'Publisher',
       { tags: [tag] },
     );
-    this.pc = this.createPeerConnection(connectionConfig);
+    this.pc = this.createPeerConnection(
+      connectionConfig,
+      precreatedPeerConnection,
+    );
     this.stats = new StatsTracer(
       this.pc,
       peerType,
@@ -124,14 +128,17 @@ export abstract class BasePeerConnection {
     }
   }
 
-  private createPeerConnection = (connectionConfig?: RTCConfiguration) => {
+  private createPeerConnection = (
+    connectionConfig?: RTCConfiguration,
+    precreated?: RTCPeerConnection,
+  ) => {
     const config: RTCConfiguration = { ...connectionConfig };
     // The legacy Insertable Streams path requires this non-standard flag.
     if (this.e2ee && hasInsertableStreams()) {
       // @ts-expect-error not part of the standard lib yet
       config.encodedInsertableStreams = true;
     }
-    const pc = new RTCPeerConnection(config);
+    const pc = precreated ?? new RTCPeerConnection(config);
     pc.addEventListener('icecandidate', this.onIceCandidate);
     pc.addEventListener('icecandidateerror', this.onIceCandidateError);
     pc.addEventListener(
@@ -195,12 +202,23 @@ export abstract class BasePeerConnection {
   protected abstract restartIce(): Promise<void>;
 
   /**
+   * Hook allowing subclasses (such as Subscriber during fast-join direct-UDP
+   * TURN fallback) to handle a pre-connect ICE `failed` transition via ICE
+   * restart before BasePeerConnection escalates to a full REJOIN.
+   */
+  protected shouldDeferPreConnectIceFailure(): boolean {
+    return false;
+  }
+
+  /**
    * Attempts to restart ICE on the `RTCPeerConnection`.
    * This method intentionally doesn't await the `restartIce()` method,
    * allowing it to run in the background and handle any errors that may occur.
    */
   protected tryRestartIce = () => {
+    if (this.isDisposed) return;
     this.restartIce().catch((e) => {
+      if (this.isDisposed) return;
       this.logger.error('restartICE() failed, initiating reconnect', e);
       const strategy =
         e instanceof NegotiationError &&
@@ -279,7 +297,10 @@ export abstract class BasePeerConnection {
   setSfuClient = (sfuClient: StreamSfuClient) => {
     this.sfuClient = sfuClient;
     this.tag = sfuClient.tag;
+    this.onSfuClientChanged();
   };
+
+  protected onSfuClientChanged(): void {}
 
   /**
    * Returns the result of the `RTCPeerConnection.getStats()` method
@@ -357,6 +378,8 @@ export abstract class BasePeerConnection {
       clearTimeout(this.noLocalCandidatesTimeout);
       this.noLocalCandidatesTimeout = undefined;
     }
+    // the SFU is ICE-lite and learns the address from the checks
+    if (this.sfuClient.isFastJoined) return;
 
     const iceCandidate = toJSON(candidate);
     this.sfuClient
@@ -388,8 +411,25 @@ export abstract class BasePeerConnection {
       }
     }
 
+    if (this.isDisposed) return;
+
     // we can't recover from a failed connection state (contrary to ICE)
     if (state === 'failed') {
+      const { callingState } = this.state;
+      if (
+        callingState === CallingState.OFFLINE ||
+        callingState === CallingState.RECONNECTING ||
+        (callingState === CallingState.JOINING && this.iceHasEverConnected) ||
+        this.isIceRestarting
+      ) {
+        return;
+      }
+      if (!this.iceHasEverConnected && this.shouldDeferPreConnectIceFailure()) {
+        this.logger.info(
+          'PeerConnection failed before connected while TURN fallback is pending, deferring REJOIN',
+        );
+        return;
+      }
       const reason = this.iceHasEverConnected
         ? ReconnectReason.CONNECTION_FAILED
         : ReconnectReason.ICE_NEVER_CONNECTED;
@@ -435,6 +475,8 @@ export abstract class BasePeerConnection {
   private handleConnectionStateUpdate = (
     state: RTCIceConnectionState | RTCPeerConnectionState,
   ) => {
+    if (this.isDisposed) return;
+
     // Fire `onIceConnected` exactly once per peer-connection lifetime, the
     // first time ICE reaches `connected`/`completed` end-to-end. Recorded
     // ahead of the guards below so a connection established while offline,
@@ -448,10 +490,20 @@ export abstract class BasePeerConnection {
       this.iceHasEverConnected = true;
       this.onIceConnected?.(this.peerType);
     }
-
     const { callingState } = this.state;
     if (callingState === CallingState.OFFLINE) return;
     if (callingState === CallingState.RECONNECTING) return;
+    // During a REJOIN, Call.doJoin sets CallingState.JOINING while awaiting
+    // coordinator /join and SFU WS join before disposing the old peer
+    // connections. Ignore disconnect/failure transitions on an already-connected
+    // superseded PC so it does not call restartICE() against an evicted session.
+    if (
+      callingState === CallingState.JOINING &&
+      this.iceHasEverConnected &&
+      (state === 'disconnected' || state === 'failed')
+    ) {
+      return;
+    }
 
     // do nothing when ICE is restarting
     if (this.isIceRestarting) return;
@@ -468,6 +520,12 @@ export abstract class BasePeerConnection {
     //   the branch above will take over.
     if (!this.iceHasEverConnected) {
       if (state === 'failed') {
+        if (this.shouldDeferPreConnectIceFailure()) {
+          this.logger.info(
+            'ICE failed before connected while TURN fallback is pending, deferring REJOIN',
+          );
+          return;
+        }
         this.logger.info('ICE failed before connected, escalating to REJOIN');
         clearTimeout(this.preConnectStuckTimeout);
         this.preConnectStuckTimeout = undefined;
@@ -517,6 +575,15 @@ export abstract class BasePeerConnection {
         this.logger.info('disconnected connection, scheduling restartICE');
         clearTimeout(this.iceRestartTimeout);
         this.iceRestartTimeout = setTimeout(() => {
+          if (this.isDisposed) return;
+          const cs = this.state.callingState;
+          if (
+            cs === CallingState.OFFLINE ||
+            cs === CallingState.RECONNECTING ||
+            (cs === CallingState.JOINING && this.iceHasEverConnected)
+          ) {
+            return;
+          }
           const currentState = this.pc.iceConnectionState;
           if (currentState === 'disconnected' || currentState === 'failed') {
             this.tryRestartIce();
