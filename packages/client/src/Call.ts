@@ -140,6 +140,7 @@ import { StreamClient } from './coordinator/connection/client';
 import {
   generateUUIDv4,
   isHttpsUrl,
+  KnownCodes,
   retryInterval,
   sleep,
 } from './coordinator/connection/utils';
@@ -172,6 +173,16 @@ import { ensureExhausted } from './helpers/ensureExhausted';
 import { pushToIfMissing } from './helpers/array';
 import { makeSafePromise } from './helpers/promise';
 import { isReactNative } from './helpers/platforms';
+
+/**
+ * Whether JoinCall failed because the coordinator found no SFU to place the
+ * call on. An SFU exclusion list (`migrating_from_list`) sent with the request
+ * can cause this on its own when it covers every SFU the call may use.
+ */
+const isNoSfuAvailableError = (err: unknown) =>
+  err instanceof ErrorFromResponse &&
+  err.code === KnownCodes.VIDEO_JOIN_CALL_FAILURE &&
+  err.status >= 500;
 
 /**
  * An object representation of a `Call`.
@@ -1349,6 +1360,7 @@ export class Call {
         const sfuJoinFailures = new Map<string, number>();
         const joinData: JoinCallData = data;
         maxJoinRetries = Math.max(maxJoinRetries, 1);
+        let retriedWithoutExclusions = false;
         await this.clientEventReporter.withJoinLifecycle(
           this.cid,
           { joinReason: 'first-attempt', joinSource },
@@ -1359,6 +1371,10 @@ export class Call {
                 this.logger.debug('Join superseded by leave; not attempting');
                 return;
               }
+              // JoinCall replaces the credentials when it returns. If they
+              // are still these after a failure, the attempt never reached
+              // an SFU.
+              const credentialsBeforeAttempt = this.credentials;
               try {
                 this.logger.trace(`Joining call (${attempt})`, this.cid);
                 await this.doJoin(data);
@@ -1383,7 +1399,11 @@ export class Call {
                   err instanceof SfuJoinError &&
                   SfuJoinError.isJoinErrorCode(err.errorEvent);
 
-                const sfuId = this.credentials?.server.edge_name;
+                // only blame an SFU this attempt was placed on
+                const sfuId =
+                  this.credentials !== credentialsBeforeAttempt
+                    ? this.credentials?.server.edge_name
+                    : undefined;
                 if (sfuId) {
                   const failures = (sfuJoinFailures.get(sfuId) || 0) + 1;
                   sfuJoinFailures.set(sfuId, failures);
@@ -1398,6 +1418,23 @@ export class Call {
                         'first-attempt',
                       );
                     }
+                  }
+                } else if (
+                  joinData.migrating_from_list?.length &&
+                  isNoSfuAvailableError(err)
+                ) {
+                  // The exclusion list left the coordinator nothing to pick.
+                  // Ask again without it, with one extra attempt if this was
+                  // the last one.
+                  this.logger.info(
+                    `No SFU available outside ${joinData.migrating_from_list.join(', ')}; retrying without the exclusion list`,
+                  );
+                  sfuJoinFailures.clear();
+                  delete joinData.migrating_from;
+                  delete joinData.migrating_from_list;
+                  if (!retriedWithoutExclusions) {
+                    retriedWithoutExclusions = true;
+                    if (attempt === maxJoinRetries - 1) maxJoinRetries++;
                   }
                 }
 
@@ -2468,6 +2505,10 @@ export class Call {
         }
         const attemptedStrategy = this.reconnectStrategy;
         const currentStrategy = WebsocketReconnectStrategy[attemptedStrategy];
+        // JoinCall replaces the credentials when it returns. If they are
+        // still these after a failure, the attempt never reached an SFU.
+        const credentialsBeforeAttempt = this.credentials;
+        let excludedSfus: string[] = [];
         try {
           // wait until the network is available
           await this.offlineState.networkAvailable;
@@ -2490,14 +2531,14 @@ export class Call {
               await this.reconnectFast();
               break;
             case WebsocketReconnectStrategy.REJOIN: {
-              const confirmedBadSfus = Array.from(sfuRejoinFailures)
+              excludedSfus = Array.from(sfuRejoinFailures)
                 .filter(([, failures]) => failures >= 2)
                 .map(([sfu]) => sfu);
 
-              if (this.joinCallData && confirmedBadSfus.length) {
+              if (this.joinCallData && excludedSfus.length) {
                 this.joinCallData.migrating_from =
-                  confirmedBadSfus[confirmedBadSfus.length - 1];
-                this.joinCallData.migrating_from_list = confirmedBadSfus;
+                  excludedSfus[excludedSfus.length - 1];
+                this.joinCallData.migrating_from_list = excludedSfus;
               }
 
               try {
@@ -2524,7 +2565,13 @@ export class Call {
         } catch (error) {
           if (supersededByLeave()) return;
           if (attemptedStrategy === WebsocketReconnectStrategy.REJOIN) {
-            const failedSfu = this.credentials?.server.edge_name;
+            // Count the failure only against an SFU this attempt was placed
+            // on. A network or coordinator error before JoinCall returned
+            // says nothing about the SFU of an earlier attempt.
+            const failedSfu =
+              this.credentials !== credentialsBeforeAttempt
+                ? this.credentials?.server.edge_name
+                : undefined;
             if (failedSfu) {
               const switchSfu =
                 error instanceof SfuJoinError &&
@@ -2534,6 +2581,13 @@ export class Call {
                 failedSfu,
                 switchSfu ? Math.max(failures, 2) : failures,
               );
+            } else if (excludedSfus.length && isNoSfuAvailableError(error)) {
+              // The exclusion list left the coordinator nothing to pick.
+              // Start over, so the next attempt asks without it.
+              this.logger.info(
+                `[Reconnect] No SFU available outside ${excludedSfus.join(', ')}; retrying without the exclusion list`,
+              );
+              sfuRejoinFailures.clear();
             }
           }
 

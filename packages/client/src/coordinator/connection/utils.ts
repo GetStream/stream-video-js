@@ -34,6 +34,8 @@ export function isFunction<T>(value: Function | T): value is Function {
  */
 export const KnownCodes = {
   TOKEN_EXPIRED: 40,
+  // JoinCall: with HTTP 500, no SFU could be picked or reached for the call
+  VIDEO_JOIN_CALL_FAILURE: 101,
   WS_CLOSED_SUCCESS: 1000,
 };
 
