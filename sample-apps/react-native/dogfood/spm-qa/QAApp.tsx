@@ -560,6 +560,9 @@ const styles = StyleSheet.create({
     borderColor: '#888',
     borderRadius: 6,
     padding: 8,
+    // Explicit colors: in iOS dark mode the default TextInput text color is white.
+    color: '#000',
+    backgroundColor: '#fff',
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   button: { margin: 2 },

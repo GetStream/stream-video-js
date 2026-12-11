@@ -11,8 +11,8 @@ import {
 } from '@stream-io/video-react-native-sdk';
 import { createToken } from '../src/modules/helpers/createToken';
 
-// Dogfood's default environment (src/contexts/AppContext.tsx).
-export const QA_ENVIRONMENT: AppEnvironment = 'demo';
+// pronto: development-signed device builds receive ringing VoIP pushes there (not on demo).
+export const QA_ENVIRONMENT: AppEnvironment = 'pronto';
 
 const USER_ID_KEY = 'streamSpmQaUserId';
 const USE_LCK_KEY = 'streamSpmQaUseLiveCommunicationKit';
@@ -44,8 +44,11 @@ export const getStoredUserId = (): string | undefined => {
 export const clearStoredUserId = () => writeSetting(USER_ID_KEY, '');
 
 /** Push backend switch; read once per launch by callingx, so a change needs an app relaunch. */
-export const getUseLiveCommunicationKit = () =>
-  readSetting(USE_LCK_KEY) !== false;
+export const getUseLiveCommunicationKit = () => {
+  // NSUserDefaults returns a stored `false` as the number 0.
+  const value = readSetting(USE_LCK_KEY);
+  return !(value === false || value === 0);
+};
 
 export const setUseLiveCommunicationKit = (value: boolean) =>
   writeSetting(USE_LCK_KEY, value);

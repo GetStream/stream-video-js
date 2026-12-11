@@ -50,7 +50,7 @@ or Console.app filtered on `STREAM_QA`.
 
 ## QA screen
 
-- **Connect**: user id (default `spm-qa-<random>`), environment `demo` (dogfood's default; token from
+- **Connect**: user id (default `spm-qa-<random>`), environment `pronto` (VoIP push works for development-signed builds; token from
   `src/modules/helpers/createToken.ts`). The connected user id is kept in NSUserDefaults (React Native
   `Settings`) so a ringing push can rebuild the client after the app was killed; **Disconnect** forgets it.
 - **Lobby**: call id (default `spm-qa`) + **Join**, ring user id + **Ring user**, audio and thermal buttons,
@@ -61,7 +61,7 @@ or Console.app filtered on `STREAM_QA`.
 ## Checklist
 
 Run every row in CocoaPods mode first, then in SPM mode; both must log the same lines. Use 2 devices or
-another client (e.g. https://pronto.getstream.io, environment `demo`) for the other side.
+another client (e.g. https://pronto.getstream.io) for the other side.
 
 | #   | Area                | Steps                                                                                           | Expected log                                                                                                                                                                                                              |
 | --- | ------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,7 +73,7 @@ another client (e.g. https://pronto.getstream.io, environment `demo`) for the ot
 | 6   | Ringing, foreground | Ring user B from A while B is in the foreground; accept on B; repeat and decline                | A: `STREAM_QA ring-start ok <cid> -> <B>`, `STREAM_QA ring ok outgoing <cid>`; B: `STREAM_QA ring ok incoming <cid>`, `STREAM_QA calling-state ok <cid> joined` (accept) / `... left` (decline)                           |
 | 7   | Ringing, background | As 6 with B's app in the background; accept and decline from the system call UI                 | B: `STREAM_QA ring ok incoming <cid>`, `STREAM_QA calling-state ok <cid> joined` / `... left`                                                                                                                             |
 | 8   | Ringing, killed     | As 6 with B's app killed (B connected before); accept and decline from the system UI            | B (after launch by the push): `STREAM_SPM_SMOKE_OK`, `STREAM_QA connect ok <B>`, `STREAM_QA ring ok incoming <cid>`, `STREAM_QA calling-state ok <cid> joined` (accept)                                                   |
-| 9   | Recents callback    | After a ringing call, open Phone > Recents, tap the app's entry                                 | `STREAM_QA callback ok <old cid> -> <new cid>`, then `STREAM_QA ring ok outgoing <new cid>`                                                                                                                               |
+| 9   | Recents callback    | CallKit backend only (row 10). After a ringing call, open Phone > Recents, tap the app's entry  | `STREAM_QA callback ok <old cid> -> <new cid>`, then `STREAM_QA ring ok outgoing <new cid>`                                                                                                                               |
 | 10  | LCK vs CallKit      | Tap Backend to switch, relaunch, repeat 6-8                                                     | `STREAM_QA backend ok callkit after relaunch` / `... lck after relaunch`; the system UI matches the backend (LiveCommunicationKit needs iOS 17.4+, else CallKit)                                                          |
 | 11  | Noise cancellation  | In a call, tap NC on, then NC off (needs NC enabled for the call type)                          | `STREAM_QA nc-toggle ok`, `STREAM_QA nc ok enabled=true` / `enabled=false`; `STREAM_QA nc fail not supported ...` when the call type has no NC                                                                            |
 | 12  | Video filters       | Blur, Virtual bg, Filters off                                                                   | `STREAM_QA filters-blur ok`, `STREAM_QA filters ok current={"blur":"heavy"}`, `STREAM_QA filters-image ok`, `STREAM_QA filters ok current={"image":...}`, `STREAM_QA filters-off ok`, `STREAM_QA filters ok current=null` |
