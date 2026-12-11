@@ -4000,6 +4000,10 @@ export class Call {
    * `call.resumeAudio()` from a user gesture, or any tap on the page, starts
    * it.
    *
+   * Like WebRTC playback, the stream keeps playing when headphones are taken
+   * out or a media key pauses it, except with native `controls` or in
+   * Picture-in-Picture.
+   *
    * ```ts
    * const { default: Hls } = await import('hls.js');
    * const unbind = call.bindHlsVideoElement(videoElement, Hls);
