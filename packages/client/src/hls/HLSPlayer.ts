@@ -154,6 +154,8 @@ export class HLSPlayer {
   private isDestroyed = false;
   private hasFailed = false;
   private firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
+  private resumes = 0;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     Hls: HlsJsConstructor,
@@ -262,6 +264,7 @@ export class HLSPlayer {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
     clearTimeout(this.firstFrameTimer);
+    clearTimeout(this.settleTimer);
     this.stats.stop();
     for (const event of VIDEO_EVENTS) {
       this.video.removeEventListener(event, this.onVideoEvent);
@@ -294,10 +297,49 @@ export class HLSPlayer {
     });
   };
 
+  /**
+   * Whether to play on after a pause from outside the app (headphones taken
+   * out, a media key): a live stream doesn't pause, like WebRTC playback.
+   * Not when the viewer can pause it (native controls, Picture-in-Picture),
+   * not in a hidden page. Like `MediaPlaybackWatchdog`, it gives up after 10
+   * resumes in a row; 1 s of playback resets the count.
+   */
+  private shouldResume = () => {
+    const { video } = this;
+    if (
+      !this.hasPlayed ||
+      video.ended ||
+      video.controls ||
+      document.pictureInPictureElement === video ||
+      document.visibilityState !== 'visible'
+    ) {
+      return false;
+    }
+    if (this.resumes >= 10) return false;
+    this.resumes += 1;
+    return true;
+  };
+
+  private onSettled = () => {
+    this.settleTimer = undefined;
+    if (!this.video.paused) this.resumes = 0;
+  };
+
   private onVideoEvent = (event: Event) => {
     if (this.isStopped) return;
+    if (event.type === 'pause') {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = undefined;
+      if (this.shouldResume()) {
+        this.play();
+        return;
+      }
+    }
     const { paused, readyState } = this.video;
     if (event.type === 'playing' && paused) return;
+    if (event.type === 'playing' && this.resumes > 0) {
+      this.settleTimer ??= setTimeout(this.onSettled, 1000);
+    }
     if (event.type === 'seeked') {
       if (paused) {
         if (this.hasPlayed) this.setState('paused');

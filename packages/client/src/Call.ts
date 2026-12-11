@@ -4243,6 +4243,10 @@ export class Call {
    * Plays the call's HLS stream in a `<video>` element. Web only.
    * Binding another element stops the previous one.
    *
+   * Like WebRTC playback, the stream keeps playing when headphones are taken
+   * out or a media key pauses it, except with native `controls` or in
+   * Picture-in-Picture.
+   *
    * @param videoElement the video element to play the stream in.
    * @param Hls the `Hls` class of hls.js 1.x.
    * @returns a function that stops playback.
