@@ -2,6 +2,29 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.49.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.48.1...@stream-io/video-react-native-sdk-1.49.0) (2026-12-11)
+
+### Dependency Updates
+
+- `@stream-io/noise-cancellation-react-native` updated to version `0.15.0`
+- `@stream-io/react-native-callingx` updated to version `0.13.0`
+- `@stream-io/video-filters-react-native` updated to version `0.18.0`
+- `@stream-io/video-client` updated to version `1.68.2`
+- `@stream-io/video-react-bindings` updated to version `1.24.0`
+
+### Features
+
+- **react-bindings:** share useRequestPermission with React Native ([#2692](https://github.com/GetStream/stream-video-js/issues/2692)) ([e6f7cf1](https://github.com/GetStream/stream-video-js/commit/e6f7cf19b8b389717fc04309c91e8ed55ed52a7f))
+- **react-native:** require @stream-io/react-native-webrtc 156 ([#2694](https://github.com/GetStream/stream-video-js/issues/2694)) ([49c12b7](https://github.com/GetStream/stream-video-js/commit/49c12b76c4756c4fdf1142c84b3841af19e9b35a))
+
+### Bug Fixes
+
+- **react-native:** build on React Native 0.89 ([#2715](https://github.com/GetStream/stream-video-js/issues/2715)) ([2e3436e](https://github.com/GetStream/stream-video-js/commit/2e3436eef6ae354f1931456cb1f92bbf95ddfc83)), closes [#2702](https://github.com/GetStream/stream-video-js/issues/2702)
+
+### Reverts
+
+- **react-native:** "build on React Native 0.89" ([#2715](https://github.com/GetStream/stream-video-js/issues/2715)) ([#2720](https://github.com/GetStream/stream-video-js/issues/2720)) ([3e5e8d9](https://github.com/GetStream/stream-video-js/commit/3e5e8d9c6dce58660580104bd4ea18e89b82ef6d))
+
 ## [1.48.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.48.0...@stream-io/video-react-native-sdk-1.48.1) (2026-12-07)
 
 ### Dependency Updates
