@@ -94,8 +94,6 @@ export class StreamClient {
   connectUserTask: ConnectAPIResponse | null;
   /** The user's token, shared by the requests and the WebSocket. Unset while no user is connected. */
   tokenManager?: TokenManager;
-  /** Whether the token is a fixed string: one the API refuses is not asked for again. */
-  private isStaticToken = false;
   user?: UserWithId;
   private cachedUserAgent?: string;
   userID?: string;
@@ -331,13 +329,8 @@ export class StreamClient {
 
     const socket = (this.socket ??= this.createSocket(this._user));
     try {
-      // The token is asked for along with the connection, so a failing token provider
-      // rejects at once instead of after the connection timeout.
-      const [connected] = await Promise.all([
-        socket.connect(this.defaultWSTimeout),
-        this.tokenManager?.getToken(),
-      ]);
-      // video's coordinator sends unix-nanosecond timestamps
+      const connected = await socket.connect(this.defaultWSTimeout);
+      // video's own ConnectedEvent brands its nanosecond timestamps
       return connected as unknown as ConnectedEvent;
     } catch (err) {
       throw toConnectionError(err);
@@ -382,26 +375,7 @@ export class StreamClient {
     const kind = socket?.state.getLatestValue().kind;
     if (!socket || kind === 'idle' || kind === 'closed') return undefined;
 
-    const timers = getTimers();
-    let timer: number | undefined;
-    try {
-      return await Promise.race([
-        socket.connectionId(),
-        new Promise<never>((_, reject) => {
-          timer = timers.setTimeout(
-            () =>
-              reject(
-                new Error(
-                  `The connection was not ready within ${this.defaultWSTimeout} ms`,
-                ),
-              ),
-            this.defaultWSTimeout,
-          );
-        }),
-      ]);
-    } finally {
-      timers.clearTimeout(timer);
-    }
+    return socket.connectionId(this.defaultWSTimeout);
   };
 
   /**
@@ -484,7 +458,6 @@ export class StreamClient {
   ) => {
     this.tokenManager?.reset();
     this.tokenManager = undefined;
-    this.isStaticToken = false;
     // an anonymous user may have no token
     if (isAnonymous && !tokenOrProvider) return;
 
@@ -494,8 +467,9 @@ export class StreamClient {
 
     if (typeof tokenOrProvider === 'string') {
       const token = tokenOrProvider;
-      this.isStaticToken = true;
-      this.tokenManager = new TokenManager(() => token);
+      this.tokenManager = new TokenManager(() => token, {
+        refreshable: false,
+      });
     } else if (isFunction(tokenOrProvider)) {
       const provider = tokenOrProvider;
       this.tokenManager = new TokenManager(async () => {
@@ -639,7 +613,7 @@ export class StreamClient {
       const { data: responseData, status } = response;
       const isTokenExpired = responseData.code === KnownCodes.TOKEN_EXPIRED;
       const { tokenManager } = this;
-      if (isTokenExpired && tokenManager && !this.isStaticToken) {
+      if (isTokenExpired && tokenManager?.refreshable) {
         this.logger.warn(
           `client:${type}: url: ${url}`,
           describeFailedRequest(e),

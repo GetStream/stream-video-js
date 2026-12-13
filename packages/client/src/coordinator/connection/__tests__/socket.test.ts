@@ -312,7 +312,9 @@ describe('StreamClient over the coordinator socket', () => {
       FakeWebSocket.latest().drop();
 
       const sent = request();
-      const failed = expect(sent).rejects.toThrow(/not ready within 15000 ms/);
+      const failed = expect(sent).rejects.toMatchObject({
+        kind: 'handshake-timeout',
+      });
       await vi.advanceTimersByTimeAsync(15_000);
       await failed;
       expect(requests).toHaveLength(0);
@@ -402,16 +404,15 @@ describe('StreamClient over the coordinator socket', () => {
     expect(provider).toHaveBeenCalledTimes(2);
   });
 
-  it('gives up on a static token the socket keeps refusing', async () => {
+  it('gives up on a static token the socket refuses', async () => {
     const connected = client.connectUser({ id: 'jane' }, tokenFor('jane'));
     const rejected = expect(connected).rejects.toThrow(/"code":40/);
 
     (await nextSocket()).refuse(KnownCodes.TOKEN_EXPIRED);
-    (await redial()).refuse(KnownCodes.TOKEN_EXPIRED);
-    (await redial()).refuse(KnownCodes.TOKEN_EXPIRED);
 
     await rejected;
-    expect(FakeWebSocket.instances).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
   it('connects again when connectUser is retried after a failure that kept the user', async () => {
