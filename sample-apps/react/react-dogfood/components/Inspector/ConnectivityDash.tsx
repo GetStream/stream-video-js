@@ -8,7 +8,7 @@ export function ConnectivityDash() {
   const call = useCall();
 
   const getCoordinatorWs = (): WebSocket | undefined =>
-    (client?.streamClient.wsConnection as any)?.ws;
+    (client?.streamClient.socket as any)?.ws;
   const getSfuWs = (): WebSocket | undefined =>
     (call as any)?.sfuClient?.signalWs;
 

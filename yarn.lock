@@ -7038,6 +7038,12 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@stream-io/coordinator-socket@link:../../../../../../js-toolkit-coordinator-socket/packages/coordinator-socket::locator=%40stream-io%2Fvideo-client%40workspace%3Apackages%2Fclient":
+  version: 0.0.0-use.local
+  resolution: "@stream-io/coordinator-socket@link:../../../../../../js-toolkit-coordinator-socket/packages/coordinator-socket::locator=%40stream-io%2Fvideo-client%40workspace%3Apackages%2Fclient"
+  languageName: node
+  linkType: soft
+
 "@stream-io/e2ee-demo@workspace:sample-apps/react/e2ee-demo":
   version: 0.0.0-use.local
   resolution: "@stream-io/e2ee-demo@workspace:sample-apps/react/e2ee-demo"
@@ -7327,6 +7333,7 @@ __metadata:
     "@rollup/plugin-replace": "npm:^6.0.3"
     "@rollup/plugin-typescript": "npm:^12.3.0"
     "@stream-io/audio-filters-web": "workspace:^"
+    "@stream-io/coordinator-socket": "link:../../../../../../js-toolkit-coordinator-socket/packages/coordinator-socket"
     "@stream-io/logger": "npm:^2.1.0"
     "@stream-io/node-sdk": "npm:^0.8.13"
     "@stream-io/typescript-config": "workspace:^"

@@ -6,18 +6,29 @@ import axios, {
   AxiosResponse,
 } from 'axios';
 import https from 'https';
-import { StableWSConnection } from './connection';
-import { TokenManager } from './token_manager';
+import {
+  CoordinatorSocket,
+  NetworkMonitor,
+  TokenManager,
+  type WebSocketConstructor,
+} from '@stream-io/coordinator-socket';
 import {
   addConnectionEventListeners,
   generateUUIDv4,
   invokeEventListener,
   isErrorResponse,
+  isFunction,
   KnownCodes,
   removeConnectionEventListeners,
   retryInterval,
   sleep,
 } from './utils';
+import {
+  reportConnectionChanges,
+  toConnectionError,
+  type VideoCoordinatorSocket,
+} from './socket';
+import { getUserFromToken } from './signing';
 import {
   AllClientEvents,
   AllClientEventTypes,
@@ -36,8 +47,9 @@ import { stringifyQueryParams } from './query-params';
 import { buildRequestMetadata } from './api-client';
 import type { ConnectedEvent } from '../../gen/coordinator';
 import type { CreateGuestRequest, CreateGuestResponse } from '../../gen/shims';
-import { makeSafePromise, type SafePromise } from '../../helpers/promise';
 import { ScopedLogger, videoLoggerSystem } from '../../logger';
+import { getTimers } from '../../timers';
+import { isReactNative } from '../../helpers/platforms';
 
 const stripCredentials = (error: AxiosError) => {
   if (error.config) {
@@ -69,7 +81,6 @@ export class StreamClient {
   axiosInstance: AxiosInstance;
   readonly baseURL: string;
   browser: boolean;
-  clientID?: string;
   key: string;
   listeners: Partial<
     Record<AllClientEventTypes, ClientEventListener<any>[] | undefined>
@@ -81,18 +92,20 @@ export class StreamClient {
   node: boolean;
   options: StreamClientOptions;
   connectUserTask: ConnectAPIResponse | null;
-  tokenManager: TokenManager;
+  /** The user's token, shared by the requests and the WebSocket. Unset while no user is connected. */
+  tokenManager?: TokenManager;
+  /** Whether the token is a fixed string: one the API refuses is not asked for again. */
+  private isStaticToken = false;
   user?: UserWithId;
   private cachedUserAgent?: string;
   userID?: string;
-  readonly wsBaseURL: string;
-  wsConnection: StableWSConnection | null;
-  private wsPromiseSafe: SafePromise<ConnectedEvent | undefined> | null;
+  /** The WebSocket of the connected user. Anonymous users have none. */
+  socket?: VideoCoordinatorSocket;
+  private stopReportingConnectionChanges?: () => void;
+  /** The device's network, read by the WebSocket. */
+  readonly network: NetworkMonitor;
   consecutiveFailures: number;
   defaultWSTimeout: number;
-  resolveConnectionId?: Function;
-  rejectConnectionId?: Function;
-  private connectionIdPromiseSafe?: SafePromise<string | undefined>;
   guestUserCreatePromise?: Promise<CreateGuestResponse>;
 
   /**
@@ -142,9 +155,6 @@ export class StreamClient {
     }
 
     this.baseURL = this.options.baseURL || 'https://video.stream-io-api.com';
-    this.wsBaseURL = this.baseURL
-      .replace('http', 'ws')
-      .replace(':3030', ':8800');
 
     this.axiosInstance = axios.create({
       ...this.options,
@@ -152,9 +162,6 @@ export class StreamClient {
       paramsSerializer: stringifyQueryParams,
     });
 
-    // WS connection is initialized when setUser is called
-    this.wsConnection = null;
-    this.wsPromiseSafe = null;
     this.connectUserTask = null;
 
     // mapping between channel groups and configs
@@ -162,12 +169,21 @@ export class StreamClient {
     this.persistUserOnConnectionFailure =
       this.options?.persistUserOnConnectionFailure;
 
-    this.tokenManager = new TokenManager();
     this.consecutiveFailures = 0;
 
     this.defaultWSTimeout = this.options.defaultWsTimeout ?? 15000;
 
     this.logger = videoLoggerSystem.getLogger('coordinator');
+
+    this.network = new NetworkMonitor();
+    const appForeground =
+      globalThis.streamRNVideoSDK?.nativeEvents?.appForeground;
+    if (isReactNative() && appForeground) {
+      this.network.setPlatformReporters({
+        foregroundReporter: (onForeground) =>
+          appForeground.subscribe(onForeground),
+      });
+    }
   }
 
   getAuthType = () => {
@@ -189,7 +205,7 @@ export class StreamClient {
     return hint;
   };
 
-  _getConnectionID = () => this.wsConnection?.connectionID;
+  _getConnectionID = () => this.socket?.currentConnectionId;
 
   _hasConnectionID = () => Boolean(this._getConnectionID());
 
@@ -235,7 +251,12 @@ export class StreamClient {
     // we generate the client id client side
     this.userID = user.id;
     this.anonymous = false;
-    await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, false);
+    try {
+      this.setTokenOrProvider(tokenOrProvider, user, false);
+    } catch (err) {
+      delete this.userID;
+      throw err;
+    }
     this._setUser(user);
 
     this.connectUserTask = this.openConnection();
@@ -279,41 +300,94 @@ export class StreamClient {
    *                https://developer.mozilla.org/en-US/docs/Web/API/CloseEvent
    */
   closeConnection = async (timeout?: number) => {
-    await this.wsConnection?.disconnect(timeout);
+    await this.socket?.disconnect(timeout);
   };
 
   /**
-   * Creates a new WebSocket connection with the current user. Returns empty promise, if there is an active connection
+   * Opens the WebSocket connection of the current user, and keeps it up from then on.
+   * Resolves right away when it is already connected.
    */
-  openConnection = async () => {
-    if (!this.userID) {
+  openConnection = async (): Promise<ConnectedEvent | undefined> => {
+    if (!this.userID || !this._user) {
       throw Error(
         'UserWithId is not set on client, use client.connectUser or client.connectAnonymousUser instead',
       );
     }
+    if (this.anonymous) return;
 
-    const wsPromise = this.wsPromiseSafe?.();
-    if (this.wsConnection?.isConnecting && wsPromise) {
-      this.logger.info(
-        'client:openConnection() - connection already in progress',
-      );
-      return await wsPromise;
+    const socket = (this.socket ??= this.createSocket(this._user));
+    try {
+      // The token is asked for along with the connection, so a failing token provider
+      // rejects at once instead of after the connection timeout.
+      const [connected] = await Promise.all([
+        socket.connect(this.defaultWSTimeout),
+        this.tokenManager?.getToken(),
+      ]);
+      // video's coordinator sends unix-nanosecond timestamps
+      return connected as unknown as ConnectedEvent;
+    } catch (err) {
+      throw toConnectionError(err);
     }
+  };
 
-    if (this.wsConnection?.isHealthy && this._hasConnectionID()) {
-      this.logger.info(
-        'client:openConnection() - openConnection called twice, healthy connection already exists',
-      );
+  private createSocket = (user: UserWithId): VideoCoordinatorSocket => {
+    const socket = new CoordinatorSocket<StreamVideoEvent>({
+      baseUrl: this.baseURL,
+      apiKey: this.key,
+      userAgent: this.getUserAgent(),
+      products: ['video'],
+      user: {
+        id: user.id,
+        name: user.name,
+        image: user.image,
+        custom: user.custom as Record<string, unknown> | undefined,
+      },
+      tokens: this.tokenManager,
+      logger: this.logger,
+      network: this.network,
+      timers: getTimers(),
+      WebSocketImpl: this.options.WebSocketImpl as
+        WebSocketConstructor | undefined,
+      timing: { connectTimeoutMs: this.defaultWSTimeout },
+    });
+    socket.on('*', this.dispatchEvent);
+    this.stopReportingConnectionChanges = reportConnectionChanges(
+      socket,
+      this.dispatchEvent,
+    );
+    return socket;
+  };
 
-      return;
+  /**
+   * Waits for the id of the live connection, which requests send along.
+   * Resolves with nothing when no connection is wanted: before `connectUser`, for anonymous
+   * users and after `closeConnection`.
+   */
+  private connectionId = async (): Promise<string | undefined> => {
+    const { socket } = this;
+    const kind = socket?.state.getLatestValue().kind;
+    if (!socket || kind === 'idle' || kind === 'closed') return undefined;
+
+    const timers = getTimers();
+    let timer: number | undefined;
+    try {
+      return await Promise.race([
+        socket.connectionId(),
+        new Promise<never>((_, reject) => {
+          timer = timers.setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `The connection was not ready within ${this.defaultWSTimeout} ms`,
+                ),
+              ),
+            this.defaultWSTimeout,
+          );
+        }),
+      ]);
+    } finally {
+      timers.clearTimeout(timer);
     }
-
-    this._setupConnectionIdPromise();
-
-    this.clientID = `${this.userID}--${generateUUIDv4()}`;
-    const newWsPromise = this.connect();
-    this.wsPromiseSafe = makeSafePromise(newWsPromise);
-    return await newWsPromise;
   };
 
   /**
@@ -332,14 +406,17 @@ export class StreamClient {
 
     this.anonymous = false;
 
-    await this.closeConnection(timeout);
+    const { socket } = this;
+    this.socket = undefined;
+    this.connectUserTask = null;
+    await socket?.disconnect(timeout);
+    this.stopReportingConnectionChanges?.();
+    this.stopReportingConnectionChanges = undefined;
+    socket?.dispose();
     removeConnectionEventListeners(this.updateNetworkConnectionStatus);
 
-    this.tokenManager.reset();
-
-    this.connectionIdPromiseSafe = undefined;
-    this.rejectConnectionId = undefined;
-    this.resolveConnectionId = undefined;
+    this.tokenManager?.reset();
+    this.tokenManager = undefined;
   };
 
   /**
@@ -373,16 +450,46 @@ export class StreamClient {
     tokenOrProvider: TokenOrProvider,
   ) => {
     addConnectionEventListeners(this.updateNetworkConnectionStatus);
-    this._setupConnectionIdPromise();
 
     this.anonymous = true;
-    await this.tokenManager.setTokenOrProvider(tokenOrProvider, user, true);
+    this.setTokenOrProvider(tokenOrProvider, user, true);
+    await this.tokenManager?.getToken();
 
+    // anonymous users open no WebSocket: their requests go without a connection id
     this._setUser(user);
-    // some endpoints require a connection_id to be resolved.
-    // as anonymous users aren't allowed to open WS connections, we just
-    // resolve the connection_id here.
-    this.resolveConnectionId?.();
+  };
+
+  /**
+   * Holds the user's token, or asks `tokenOrProvider` for it from now on.
+   * Throws when it is empty, or is not the token of `user`.
+   */
+  private setTokenOrProvider = (
+    tokenOrProvider: TokenOrProvider,
+    user: UserWithId,
+    isAnonymous: boolean,
+  ) => {
+    this.tokenManager?.reset();
+    this.tokenManager = undefined;
+    this.isStaticToken = false;
+    // an anonymous user may have no token
+    if (isAnonymous && !tokenOrProvider) return;
+
+    const validate = (token: unknown) =>
+      validateToken(token, user.id, isAnonymous);
+    validate(tokenOrProvider);
+
+    if (typeof tokenOrProvider === 'string') {
+      const token = tokenOrProvider;
+      this.isStaticToken = true;
+      this.tokenManager = new TokenManager(() => token);
+    } else if (isFunction(tokenOrProvider)) {
+      const provider = tokenOrProvider;
+      this.tokenManager = new TokenManager(async () => {
+        const token = await provider();
+        validate(token);
+        return token;
+      });
+    }
   };
 
   /**
@@ -427,31 +534,6 @@ export class StreamClient {
     );
   };
 
-  /**
-   * sets up the this.connectionIdPromise
-   */
-  _setupConnectionIdPromise = () => {
-    /** a promise that is resolved once connection id is set */
-    this.connectionIdPromiseSafe = makeSafePromise(
-      new Promise<string | undefined>((resolve, reject) => {
-        this.resolveConnectionId = resolve;
-        this.rejectConnectionId = reject;
-      }),
-    );
-  };
-
-  get connectionIdPromise() {
-    return this.connectionIdPromiseSafe?.();
-  }
-
-  get isConnectionIdPromisePending() {
-    return this.connectionIdPromiseSafe?.checkPending() ?? false;
-  }
-
-  get wsPromise() {
-    return this.wsPromiseSafe?.();
-  }
-
   _logApiRequest = (
     type: string,
     url: string,
@@ -491,22 +573,13 @@ export class StreamClient {
     } = {},
   ): Promise<AxiosResponse<T>> => {
     if (!options.publicEndpoint) {
-      await Promise.all([
-        this.tokenManager.tokenReady(),
-        this.guestUserCreatePromise,
-      ]);
-      // we need to wait for presence of connection id before making requests
-      try {
-        await this.connectionIdPromise;
-      } catch {
-        // in case connection id was rejected
-        // reconnection maybe in progress
-        // we can wait for healthy connection to resolve, which rejects when 15s timeout is reached
-        await this.wsConnection?._waitForHealthy();
-        await this.connectionIdPromise;
-      }
+      await this.guestUserCreatePromise;
+      await this.tokenManager?.getToken();
+      // requests carry the id of the live connection
+      await this.connectionId();
     }
     const requestConfig = this._enrichAxiosOptions(options);
+    const sentToken = this._getToken();
     try {
       let response: AxiosResponse<T>;
       this._logApiRequest(type, url, data, requestConfig);
@@ -551,7 +624,7 @@ export class StreamClient {
 
       const { data: responseData, status } = response;
       const isTokenExpired = responseData.code === KnownCodes.TOKEN_EXPIRED;
-      if (isTokenExpired && !this.tokenManager.isStatic()) {
+      if (isTokenExpired && this.tokenManager && !this.isStaticToken) {
         this.logger.warn(
           `client:${type}: url: ${url}`,
           describeFailedRequest(e),
@@ -559,8 +632,8 @@ export class StreamClient {
         if (this.consecutiveFailures > 1) {
           await sleep(retryInterval(this.consecutiveFailures));
         }
-        // refresh and retry the request
-        await this.tokenManager.loadToken();
+        // refresh and retry the request; the WebSocket shares the new token
+        await this.tokenManager.refresh(sentToken);
         return await this.doAxiosRequest<T, D>(type, url, data, options);
       } else {
         this.logger.error(
@@ -592,24 +665,6 @@ export class StreamClient {
     for (const listener of this.listeners[event.type] || []) {
       invokeEventListener(listener, event, this.logger);
     }
-  };
-
-  /**
-   * @private
-   */
-  connect = async () => {
-    if (!this.userID || !this._user) {
-      throw Error(
-        'Call connectUser or connectAnonymousUser before starting the connection',
-      );
-    }
-    if (!this.clientID) throw Error('clientID is not set');
-
-    // The StableWSConnection handles all the reconnection logic.
-    this.wsConnection = new StableWSConnection(this);
-
-    this.logger.info('StreamClient.connect: this.wsConnection.connect()');
-    return await this.wsConnection.connect(this.defaultWSTimeout);
   };
 
   getSdkVersion = (): string =>
@@ -686,11 +741,7 @@ export class StreamClient {
     };
   };
 
-  _getToken = () => {
-    if (!this.tokenManager) return null;
-
-    return this.tokenManager.getToken();
-  };
+  _getToken = () => this.tokenManager?.token;
 
   /**
    * Checks that the coordinator WebSocket still reaches the server, even
@@ -699,11 +750,15 @@ export class StreamClient {
    * @returns `false` without an open connection.
    */
   probeConnection = (): Promise<boolean> =>
-    this.wsConnection?.probe() ?? Promise.resolve(false);
+    this.socket?.probe() ?? Promise.resolve(false);
 
   updateNetworkConnectionStatus = (
     event: { type: 'online' | 'offline' } | Event,
   ) => {
+    if (event.type === 'offline' || event.type === 'online') {
+      // React Native has no browser events: its network comes from here
+      this.network.setStatus(event.type === 'online');
+    }
     if (event.type === 'offline') {
       this.logger.debug('device went offline');
       this.dispatchEvent({ type: 'network.changed', online: false });
@@ -713,3 +768,28 @@ export class StreamClient {
     }
   };
 }
+
+/**
+ * Checks a token, or that a token provider is a function.
+ * A token has to name `userId`, unless the user is anonymous.
+ */
+const validateToken = (
+  tokenOrProvider: unknown,
+  userId: string,
+  isAnonymous: boolean,
+) => {
+  if (!tokenOrProvider) {
+    throw new Error('User token can not be empty');
+  }
+  if (typeof tokenOrProvider !== 'string' && !isFunction(tokenOrProvider)) {
+    throw new Error('User token should either be a string or a function');
+  }
+  if (typeof tokenOrProvider !== 'string') return;
+
+  const tokenUserId = getUserFromToken(tokenOrProvider);
+  if (!tokenUserId || (!isAnonymous && tokenUserId !== userId)) {
+    throw new Error(
+      'userToken does not have a user_id or is not matching with user.id',
+    );
+  }
+};

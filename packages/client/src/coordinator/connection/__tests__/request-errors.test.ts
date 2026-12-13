@@ -7,6 +7,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { describe, expect, it, vi } from 'vitest';
+import { TokenManager } from '@stream-io/coordinator-socket';
 import { StreamClient } from '../client';
 import { ErrorFromResponse } from '../types';
 import { KnownCodes } from '../utils';
@@ -212,12 +213,13 @@ describe('StreamClient failed request errors', () => {
           : respondWith(200, {})(config);
       },
     });
-    vi.spyOn(client.tokenManager, 'isStatic').mockReturnValue(false);
-    vi.spyOn(client.tokenManager, 'loadToken').mockResolvedValue(TOKEN);
+    client.tokenManager = new TokenManager(() => TOKEN);
+    const refresh = vi.spyOn(client.tokenManager, 'refresh');
 
     await request();
 
     expect(sent).toEqual([TOKEN, TOKEN]);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('redacts errors from the real Node HTTP adapter', async () => {
