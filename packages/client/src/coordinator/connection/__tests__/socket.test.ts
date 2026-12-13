@@ -471,6 +471,15 @@ describe('StreamClient over the coordinator socket', () => {
     expect(client.userID).toBeUndefined();
   });
 
+  it('rejects a token provider that answers with the token of another user', async () => {
+    const connected = client.connectUser({ id: 'jane' }, async () =>
+      tokenFor('john'),
+    );
+    await expect(connected).rejects.toThrow(/not matching with user.id/);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(client.userID).toBeUndefined();
+  });
+
   it('opens no socket for anonymous users', async () => {
     await client.connectAnonymousUser({ id: '!anon' }, undefined);
     await request();

@@ -90,6 +90,12 @@ export const toConnectionError = (error: unknown): Error => {
       { cause: error },
     );
   }
+  if (error.kind === 'token-mismatch') {
+    return new Error(
+      'userToken does not have a user_id or is not matching with user.id',
+      { cause: error },
+    );
+  }
   const reason =
     error.kind === 'handshake-timeout' &&
     error.cause instanceof CoordinatorSocketError

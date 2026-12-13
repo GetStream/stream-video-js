@@ -263,7 +263,7 @@ export class StreamClient {
     this.userID = user.id;
     this.anonymous = false;
     try {
-      this.setTokenOrProvider(tokenOrProvider, user, false);
+      this.setTokenOrProvider(tokenOrProvider, false);
     } catch (err) {
       delete this.userID;
       throw err;
@@ -440,7 +440,7 @@ export class StreamClient {
     addConnectionEventListeners(this.updateNetworkConnectionStatus);
 
     this.anonymous = true;
-    this.setTokenOrProvider(tokenOrProvider, user, true);
+    this.setTokenOrProvider(tokenOrProvider, true);
     await this.tokenManager?.getToken();
 
     // anonymous users open no WebSocket: their requests go without a connection id
@@ -449,11 +449,11 @@ export class StreamClient {
 
   /**
    * Holds the user's token, or asks `tokenOrProvider` for it from now on.
-   * Throws when it is empty, or is not the token of `user`.
+   * Throws when it is neither a token nor a token provider. Whether a token belongs to the
+   * user is checked by the WebSocket, before it dials.
    */
   private setTokenOrProvider = (
     tokenOrProvider: TokenOrProvider,
-    user: UserWithId,
     isAnonymous: boolean,
   ) => {
     this.tokenManager?.reset();
@@ -461,8 +461,7 @@ export class StreamClient {
     // an anonymous user may have no token
     if (isAnonymous && !tokenOrProvider) return;
 
-    const validate = (token: unknown) =>
-      validateToken(token, user.id, isAnonymous);
+    const validate = (token: unknown) => validateToken(token, isAnonymous);
     validate(tokenOrProvider);
 
     if (typeof tokenOrProvider === 'string') {
@@ -764,21 +763,17 @@ export class StreamClient {
  * Checks a token, or that a token provider is a function.
  * A token has to name `userId`, unless the user is anonymous.
  */
-const validateToken = (
-  tokenOrProvider: unknown,
-  userId: string,
-  isAnonymous: boolean,
-) => {
+const validateToken = (tokenOrProvider: unknown, isAnonymous: boolean) => {
   if (!tokenOrProvider) {
     throw new Error('User token can not be empty');
   }
   if (typeof tokenOrProvider !== 'string' && !isFunction(tokenOrProvider)) {
     throw new Error('User token should either be a string or a function');
   }
-  if (typeof tokenOrProvider !== 'string') return;
+  // the WebSocket checks that a connected user's token is theirs
+  if (!isAnonymous || typeof tokenOrProvider !== 'string') return;
 
-  const tokenUserId = getUserFromToken(tokenOrProvider);
-  if (!tokenUserId || (!isAnonymous && tokenUserId !== userId)) {
+  if (!getUserFromToken(tokenOrProvider)) {
     throw new Error(
       'userToken does not have a user_id or is not matching with user.id',
     );
