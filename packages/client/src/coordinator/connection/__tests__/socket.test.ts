@@ -233,8 +233,7 @@ describe('StreamClient over the coordinator socket', () => {
     const ws = FakeWebSocket.latest();
     ws.answersHealthChecks = false;
 
-    client.updateNetworkConnectionStatus({ type: 'offline' });
-    expect(events).toContainEqual({ type: 'network.changed', online: false });
+    client.network.setStatus(false);
 
     // the probe finds the connection dead
     await vi.advanceTimersByTimeAsync(2_100);
@@ -244,8 +243,7 @@ describe('StreamClient over the coordinator socket', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(FakeWebSocket.instances).toHaveLength(1);
 
-    client.updateNetworkConnectionStatus({ type: 'online' });
-    expect(events).toContainEqual({ type: 'network.changed', online: true });
+    client.network.setStatus(true);
     (await redial()).accept('conn-2');
     expect(connectionEvents()).toEqual([
       'changed:true',
@@ -258,11 +256,24 @@ describe('StreamClient over the coordinator socket', () => {
   it('keeps a connection that still answers when the device says offline', async () => {
     await connect();
 
-    client.updateNetworkConnectionStatus({ type: 'offline' });
+    client.network.setStatus(false);
     await vi.advanceTimersByTimeAsync(2_100);
 
     expect(client.socket?.state.getLatestValue().kind).toBe('connected');
     expect(connectionEvents()).toEqual(['changed:true']);
+  });
+
+  it('keeps requests tied to the connection while it redials', async () => {
+    expect(client._hasConnectionID()).toBe(false);
+    await connect();
+    expect(client._hasConnectionID()).toBe(true);
+
+    FakeWebSocket.latest().drop();
+    expect(client._getConnectionID()).toBeUndefined();
+    expect(client._hasConnectionID()).toBe(true);
+
+    await client.closeConnection(0);
+    expect(client._hasConnectionID()).toBe(false);
   });
 
   it('answers probeConnection over the socket', async () => {
@@ -348,6 +359,32 @@ describe('StreamClient over the coordinator socket', () => {
       expect(ws.authFrame().token).toBe(tokenFor('jane', 1));
       expect(provider).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('stops retrying a refused request when the user disconnects meanwhile', async () => {
+    await connect();
+    client.axiosInstance.defaults.adapter = async (config) => {
+      requests.push(config);
+      return Promise.reject({
+        response: {
+          status: 401,
+          data: { code: KnownCodes.TOKEN_EXPIRED, message: 'expired' },
+          headers: {},
+        },
+      });
+    };
+    vi.spyOn(client.logger, 'error').mockImplementation(() => {});
+
+    const sent = request();
+    const failed = expect(sent).rejects.toThrow(
+      'The user was disconnected before the request was retried',
+    );
+    // the second refusal waits before it retries
+    await vi.waitUntil(() => requests.length === 2);
+    await client.disconnectUser(0);
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(requests).toHaveLength(2);
   });
 
   it('refreshes a token the socket refused, for the requests too', async () => {

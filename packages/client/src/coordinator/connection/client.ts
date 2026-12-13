@@ -207,7 +207,15 @@ export class StreamClient {
 
   _getConnectionID = () => this.socket?.currentConnectionId;
 
-  _hasConnectionID = () => Boolean(this._getConnectionID());
+  /**
+   * Whether requests are tied to a connection: true from `connectUser` until
+   * `closeConnection` or `disconnectUser`, also while the WebSocket redials.
+   * Calls watched in that time are watched again after each redial.
+   */
+  _hasConnectionID = () => {
+    const kind = this.socket?.state.getLatestValue().kind;
+    return !!kind && kind !== 'idle' && kind !== 'closed';
+  };
 
   /**
    * connectUser - Set the current user and open a WebSocket connection
@@ -624,7 +632,8 @@ export class StreamClient {
 
       const { data: responseData, status } = response;
       const isTokenExpired = responseData.code === KnownCodes.TOKEN_EXPIRED;
-      if (isTokenExpired && this.tokenManager && !this.isStaticToken) {
+      const { tokenManager } = this;
+      if (isTokenExpired && tokenManager && !this.isStaticToken) {
         this.logger.warn(
           `client:${type}: url: ${url}`,
           describeFailedRequest(e),
@@ -632,8 +641,14 @@ export class StreamClient {
         if (this.consecutiveFailures > 1) {
           await sleep(retryInterval(this.consecutiveFailures));
         }
+        if (tokenManager !== this.tokenManager) {
+          throw new Error(
+            'The user was disconnected before the request was retried',
+            { cause: e },
+          );
+        }
         // refresh and retry the request; the WebSocket shares the new token
-        await this.tokenManager.refresh(sentToken);
+        await tokenManager.refresh(sentToken);
         return await this.doAxiosRequest<T, D>(type, url, data, options);
       } else {
         this.logger.error(
@@ -755,10 +770,6 @@ export class StreamClient {
   updateNetworkConnectionStatus = (
     event: { type: 'online' | 'offline' } | Event,
   ) => {
-    if (event.type === 'offline' || event.type === 'online') {
-      // React Native has no browser events: its network comes from here
-      this.network.setStatus(event.type === 'online');
-    }
     if (event.type === 'offline') {
       this.logger.debug('device went offline');
       this.dispatchEvent({ type: 'network.changed', online: false });
