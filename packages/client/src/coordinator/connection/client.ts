@@ -244,6 +244,11 @@ export class StreamClient {
       return this.connectUserTask;
     }
 
+    if (this.userID === user.id && !this.anonymous && !this.connectUserTask) {
+      // an earlier attempt failed and kept the user: start over
+      await this.disconnectUser();
+    }
+
     if (this.userID) {
       throw new Error(
         'Use client.disconnect() before trying to connect as a different user. connectUser was called twice.',
@@ -275,6 +280,7 @@ export class StreamClient {
     } catch (err) {
       if (this.persistUserOnConnectionFailure) {
         // cleanup client to allow the user to retry connectUser again
+        this.connectUserTask = null;
         await this.closeConnection();
       } else {
         await this.disconnectUser();

@@ -414,6 +414,27 @@ describe('StreamClient over the coordinator socket', () => {
     expect(FakeWebSocket.instances).toHaveLength(3);
   });
 
+  it('connects again when connectUser is retried after a failure that kept the user', async () => {
+    client = new StreamClient('key', {
+      baseURL: 'https://video.example.com',
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+      persistUserOnConnectionFailure: true,
+    });
+    vi.spyOn(client.logger, 'warn').mockImplementation(() => {});
+    vi.spyOn(client.logger, 'info').mockImplementation(() => {});
+
+    const failed = client.connectUser({ id: 'jane' }, provider);
+    const rejected = expect(failed).rejects.toThrow(/"code":43/);
+    (await nextSocket()).refuse(43);
+    await rejected;
+    expect(client.userID).toBe('jane');
+
+    const retried = client.connectUser({ id: 'jane' }, provider);
+    (await nextSocket()).accept('conn-2');
+    await expect(retried).resolves.toMatchObject({ connection_id: 'conn-2' });
+    expect(client._getConnectionID()).toBe('conn-2');
+  });
+
   it('rejects connectUser with the JSON summary of a refusal', async () => {
     const connected = client.connectUser({ id: 'jane' }, provider);
     const rejected = connected.catch((err: Error) => err);
