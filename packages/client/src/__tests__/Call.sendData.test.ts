@@ -206,6 +206,19 @@ describe('Call.sendData', () => {
       expect(err.seq).toBe(1);
     });
 
+    it('rethrows an error that has a read-only seq of its own', async () => {
+      const { call, request } = fakeCall('session-1');
+      const failure = new Error('failure');
+      Object.defineProperty(failure, 'seq', { get: () => 7 });
+      request.mockRejectedValueOnce(failure);
+
+      await expect(call.sendData('whiteboard', {})).rejects.toBe(failure);
+      // the number can still be sent again
+      expect(await call.sendData('whiteboard', {}, { seq: 1 })).toEqual({
+        seq: 1,
+      });
+    });
+
     it('sends the message under the given number without moving the counter', async () => {
       const { call, request } = fakeCall('session-1');
       request.mockRejectedValueOnce(rateLimited({ 'retry-after': '1' }));

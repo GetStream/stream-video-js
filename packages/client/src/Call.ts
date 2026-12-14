@@ -3755,7 +3755,11 @@ export class Call {
       // a rejoin the number is not offered again in the new session.
       counter.failed.add(seq);
       if (typeof err === 'object' && err !== null && Object.isExtensible(err)) {
-        (err as { seq?: number }).seq = seq;
+        try {
+          (err as { seq?: number }).seq = seq;
+        } catch {
+          // the error has a read-only `seq`: rethrow it as it is
+        }
       }
       throw err;
     }
