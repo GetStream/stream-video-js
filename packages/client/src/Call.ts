@@ -86,6 +86,7 @@ import {
   ClientPublishOptions,
   ClosedCaptionsSettings,
   JoinCallData,
+  SendDataOptions,
   TrackMuteType,
   VideoTrackType,
 } from './types';
@@ -316,9 +317,10 @@ export class Call {
   private readonly offlineState: CallOfflineState;
 
   // (10 attempts per rolling 120 s window).
-  // Sequence numbers of sent data messages, per topic, for one SFU session.
-  // Created on the first `sendData` call.
-  private dataSeq?: Map<string, number>;
+  // Sequence numbers of sent data messages, per topic, for one SFU session:
+  // the last number issued, and the numbers whose send failed and that may be
+  // sent again. Created on the first `sendData` call.
+  private dataSeq?: Map<string, { last: number; failed: Set<number> }>;
   private dataSeqSessionId?: string;
 
   private readonly rejoinRateLimiter = new SlidingWindowRateLimiter(10, 120000);
@@ -3672,9 +3674,19 @@ export class Call {
    * Delivery is best effort: a message is not stored, not retried and not
    * replayed after a reconnect, and the sender does not receive its own message.
    * Every message carries a sequence number, counted per topic for the time
-   * this client stays joined with the same session. A receiver that sees a gap
-   * in `seq` from one `user_session_id` on one topic has missed a message.
-   * A refused message uses up its sequence number, so receivers see the gap.
+   * this client stays joined with the same session. The numbers start at 1
+   * and are not shared between topics; a rejoin starts a new session, with a
+   * new `user_session_id`, and the numbers start again at 1.
+   *
+   * A receiver that sees a gap in `seq` from one `user_session_id` on one
+   * topic has not received that message, at least not yet. A failed send uses
+   * up its number, so if the app gives up on the message, the gap stays and
+   * tells receivers it is lost. If the app sends it again with the same
+   * number, `sendData(topic, data, { seq })`, the gap closes when the message
+   * arrives, later than the messages after it. A message can also arrive
+   * twice under one number when a request failed on the network after the
+   * server had received it; receivers can drop the second copy by its `seq`.
+   * `seq` does not tell a receiver anything about other topics or senders.
    *
    * Requires the `send-data` capability, and the caller has to be joined.
    *
@@ -3684,14 +3696,22 @@ export class Call {
    * @param topic the topic, chosen by the application: letters, digits, dashes
    * and underscores, up to 64 characters.
    * @param data the payload. The encoded request can be at most 8 KB.
+   * @param options `seq`: send a message again under the number of an earlier
+   * send that failed (the `seq` of the error it threw). The counter does not
+   * move. Only a number whose send failed during the current session, and
+   * that has not been sent again since, is accepted; any other number throws
+   * before a request is made.
    * @returns the sequence number the message was sent with.
-   * @throws ErrorFromResponse when the server refuses the message. For a rate
-   * limit (`status` 429), `metadata.rate_limit` has `retry_after_ms` and
+   * @throws the error of the failed request, the same object, with the
+   * message's sequence number added as its `seq` property. When the server
+   * refuses the message this is an `ErrorFromResponse`; for a rate limit
+   * (`status` 429), `metadata.rate_limit` has `retry_after_ms` and
    * `rate_limit_hit_context` (`app`, `user` or `call`).
    */
   sendData = async (
     topic: string,
     data: { [key: string]: any },
+    options: SendDataOptions = {},
   ): Promise<{ seq: number }> => {
     // The SFU client exists before the join completes, so its session id
     // alone does not mean the call is joined.
@@ -3703,15 +3723,42 @@ export class Call {
       this.dataSeqSessionId = sessionId;
       this.dataSeq = new Map();
     }
-    const seq = (this.dataSeq.get(topic) ?? 0) + 1;
-    this.dataSeq.set(topic, seq);
+    let counter = this.dataSeq.get(topic);
+    if (!counter) {
+      counter = { last: 0, failed: new Set() };
+      this.dataSeq.set(topic, counter);
+    }
 
-    await this.api.sendCallData({
-      topic,
-      seq,
-      user_session_id: sessionId,
-      data,
-    });
+    let seq: number;
+    if (options.seq === undefined) {
+      seq = ++counter.last;
+    } else {
+      seq = options.seq;
+      // Taking the number out of the set also stops a second, concurrent
+      // send of it. A number of an earlier session was never in this set.
+      if (!counter.failed.delete(seq)) {
+        throw new Error(
+          `seq ${seq} on topic "${topic}" is not a failed send of the current session`,
+        );
+      }
+    }
+
+    try {
+      await this.api.sendCallData({
+        topic,
+        seq,
+        user_session_id: sessionId,
+        data,
+      });
+    } catch (err) {
+      // `counter` belongs to the session the message was sent in, so after
+      // a rejoin the number is not offered again in the new session.
+      counter.failed.add(seq);
+      if (typeof err === 'object' && err !== null && Object.isExtensible(err)) {
+        (err as { seq?: number }).seq = seq;
+      }
+      throw err;
+    }
     return { seq };
   };
 
