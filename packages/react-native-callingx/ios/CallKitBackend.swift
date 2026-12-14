@@ -3,6 +3,7 @@ import CallKit
 import AVFoundation
 import UIKit
 import stream_react_native_webrtc
+import React
 
 // MARK: - CallKit Backend
 /// `CallingxBackend` on CallKit (the default). Created once per process; it is the `CXProvider`

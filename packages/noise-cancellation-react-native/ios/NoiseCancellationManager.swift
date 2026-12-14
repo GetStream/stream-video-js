@@ -1,8 +1,13 @@
 import Foundation
 import StreamVideoNoiseCancellation
 import stream_react_native_webrtc
+#if canImport(NoiseCancellationReactNativeInterfaces)
+import NoiseCancellationReactNativeInterfaces
+#endif
 
-@objc
+/// Implements `NoiseCancellationManagerAPI` (declared in Objective-C, see `ios/interfaces`); as with
+/// `NoiseCancellationReactNativeImpl`, the conformance is stated on the Objective-C side only.
+@objc(NoiseCancellationManager)
 public final class NoiseCancellationManager: NSObject {
     // MARK: - Singleton Instance
     private static let _sharedInstance = NoiseCancellationManager()
@@ -40,3 +45,8 @@ public final class NoiseCancellationManager: NSObject {
         options.audioProcessingModule = AudioManager.sharedInstance().audioProcessingModule
     }
 } 
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(NoiseCancellationReactNativeInterfaces)
+extension NoiseCancellationManager: NoiseCancellationManagerAPI {}
+#endif

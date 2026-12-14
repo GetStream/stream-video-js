@@ -14,6 +14,7 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/GetStream/stream-video-js.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift,cpp}"
+  # `ios/interfaces/include` protocols stay public (Swift conforms to them; Package.swift target).
   s.private_header_files = "ios/VideoFiltersReactNative.h"
   s.dependency "stream-react-native-webrtc"
   # Swift/Objective-C compatibility https://blog.cocoapods.org/CocoaPods-1.5.0/

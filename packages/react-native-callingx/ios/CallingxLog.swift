@@ -1,5 +1,8 @@
 import Foundation
 import os
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
 /// Unified-logging namespace for the Callingx package.
 ///
@@ -41,7 +44,7 @@ extension Logger {
 /// Objective-C bridge so `Callingx.mm` and `VoipPushHandler.m` log through the
 /// same `os.Logger` path. `Logger`'s interpolation API is Swift-only, hence the
 /// thin `@objc` wrapper.
-@objc public final class CallingxLogBridge: NSObject {
+@objc(CallingxLogBridge) public final class CallingxLogBridge: NSObject {
     @objc public static func pushDebug(_ message: String) {
         CallingxLog.push.debugPublic(message)
     }
@@ -65,3 +68,8 @@ extension Logger {
         }
     }
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(CallingxInterfaces)
+extension CallingxLogBridge: CallingxLogBridgeAPI {}
+#endif

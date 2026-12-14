@@ -8,7 +8,12 @@
 // This file is compiled without modules, so the Swift header's @imports are skipped.
 // Import the Objective-C headers for the types it references first.
 #import <UserNotifications/UserNotifications.h>
+// CocoaPods: React-RCTAppDelegate pod; Swift Package Manager: ReactNativeHeaders
+#if __has_include(<React-RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>)
 #import <React-RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>
+#else
+#import <React_RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>
+#endif
 #import "ProcessorProvider.h"
 #import "StreamReactNativeVideoSDKSample-Swift.h"
 

@@ -1,5 +1,8 @@
 import Foundation
 import stream_react_native_webrtc
+#if canImport(VideoFiltersReactNativeInterfaces)
+import VideoFiltersReactNativeInterfaces
+#endif
 
 @objc(VideoFiltersReactNativeImpl)
 public final class VideoFiltersReactNativeImpl: NSObject {
@@ -35,3 +38,8 @@ public final class VideoFiltersReactNativeImpl: NSObject {
         Self.registeredNames.removeAll()
     }
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(VideoFiltersReactNativeInterfaces)
+extension VideoFiltersReactNativeImpl: VideoFiltersReactNativeImplAPI {}
+#endif

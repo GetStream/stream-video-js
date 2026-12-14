@@ -1,13 +1,16 @@
 #import "VoipPushHandler.h"
 #import "CallingxPublic.h"
+#import "CallingxLogBridgeAPI.h"
+#import "VoipNotificationsManagerAPI.h"
 #import <UIKit/UIKit.h>
 
-// Import Swift generated header for VoipNotificationsManager
-#if __has_include("Callingx-Swift.h")
-#import "Callingx-Swift.h"
-#else
-#import <Callingx/Callingx-Swift.h>
-#endif
+// Swift classes, declared through their protocols instead of the generated Swift header (which
+// Swift Package Manager builds of this target cannot see); resolved at link time.
+@interface VoipNotificationsManager : NSObject <VoipNotificationsManagerAPI>
+@end
+
+@interface CallingxLogBridge : NSObject <CallingxLogBridgeAPI>
+@end
 
 static NSString *const DEFAULT_DISPLAY_NAME = @"Unknown Caller";
 

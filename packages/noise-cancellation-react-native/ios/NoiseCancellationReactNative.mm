@@ -1,14 +1,10 @@
 #import "NoiseCancellationReactNative.h"
 
-// The generated Swift header declares a subclass of RTCDefaultAudioProcessingModule, and this
-// translation unit is compiled without modules, so its @import WebRTC is skipped.
-#import <WebRTC/WebRTC.h>
+#import "NoiseCancellationReactNativeImplAPI.h"
 
-#if __has_include("stream_io_noise_cancellation_react_native/stream_io_noise_cancellation_react_native-Swift.h")
-#import "stream_io_noise_cancellation_react_native/stream_io_noise_cancellation_react_native-Swift.h"
-#else
-#import "stream_io_noise_cancellation_react_native-Swift.h"
-#endif
+// Implemented in NoiseCancellationReactNativeImpl.swift.
+@interface NoiseCancellationReactNativeImpl : NSObject <NoiseCancellationReactNativeImplAPI>
+@end
 
 @implementation NoiseCancellationReactNative {
   NoiseCancellationReactNativeImpl *_impl;

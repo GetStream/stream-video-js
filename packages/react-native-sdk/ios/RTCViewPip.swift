@@ -8,6 +8,9 @@
 import Foundation
 import WebRTC
 import stream_react_native_webrtc
+#if canImport(StreamVideoReactNativeInterfaces)
+import StreamVideoReactNativeInterfaces
+#endif
 
 /// Hosted by the `RTCViewPipComponentView` Fabric component view.
 @objc(RTCViewPip)
@@ -28,18 +31,18 @@ public class RTCViewPip: UIView {
     // MARK: - Avatar Placeholder Properties
 
     /// The participant's name for the avatar placeholder
-    @objc public var participantName: NSString? = nil {
+    @objc public var participantName: String? = nil {
         didSet {
-            PictureInPictureLogger.log("RTCViewPip.participantName didSet: \(participantName as String? ?? "nil"), controller exists: \(pictureInPictureController != nil)")
-            pictureInPictureController?.participantName = participantName as String?
+            PictureInPictureLogger.log("RTCViewPip.participantName didSet: \(participantName ?? "nil"), controller exists: \(pictureInPictureController != nil)")
+            pictureInPictureController?.participantName = participantName
         }
     }
 
     /// The URL string for the participant's profile image
-    @objc public var participantImageURL: NSString? = nil {
+    @objc public var participantImageURL: String? = nil {
         didSet {
-            PictureInPictureLogger.log("RTCViewPip.participantImageURL didSet: \(participantImageURL as String? ?? "nil"), controller exists: \(pictureInPictureController != nil)")
-            pictureInPictureController?.participantImageURL = participantImageURL as String?
+            PictureInPictureLogger.log("RTCViewPip.participantImageURL didSet: \(participantImageURL ?? "nil"), controller exists: \(pictureInPictureController != nil)")
+            pictureInPictureController?.participantImageURL = participantImageURL
         }
     }
 
@@ -113,10 +116,10 @@ public class RTCViewPip: UIView {
         )
     }
     
-    @objc public var streamURL: NSString? = nil {
+    @objc public var streamURL: String? = nil {
         didSet {
             // https://github.com/react-native-webrtc/react-native-webrtc/blob/8dfc9c394b4bf627c0214255466ebd3b160ca563/ios/RCTWebRTC/RTCVideoViewManager.m#L405-L418
-            guard let streamURLString = streamURL as String? else {
+            guard let streamURLString = streamURL else {
                 PictureInPictureLogger.log("No streamURL set, clearing track")
                 DispatchQueue.main.async {
                     self.applyTrackStateToController(track: nil, isVideoEnabled: false)
@@ -228,13 +231,13 @@ public class RTCViewPip: UIView {
         }
 
         PictureInPictureLogger.log("applyCurrentPropertiesToController STARTING:")
-        PictureInPictureLogger.log("  participantName: '\(participantName as String? ?? "nil")'")
-        PictureInPictureLogger.log("  participantImageURL: '\(participantImageURL as String? ?? "nil")'")
-        PictureInPictureLogger.log("  streamURL: '\(streamURL as String? ?? "nil")'")
+        PictureInPictureLogger.log("  participantName: '\(participantName ?? "nil")'")
+        PictureInPictureLogger.log("  participantImageURL: '\(participantImageURL ?? "nil")'")
+        PictureInPictureLogger.log("  streamURL: '\(streamURL ?? "nil")'")
 
         let resolvedTrack: RTCVideoTrack?
         let isVideoEnabled: Bool
-        if let streamURLString = streamURL as String?,
+        if let streamURLString = streamURL,
            let stream = webRtcModule?.stream(forReactTag: streamURLString),
            let videoTrack = stream.videoTracks.first {
             PictureInPictureLogger.log("Re-applying track from streamURL: \(streamURLString), trackId: \(videoTrack.trackId)")
@@ -250,8 +253,8 @@ public class RTCViewPip: UIView {
         // Keep PiP content transitions store-driven with one snapshot update.
         controller.applyContentSnapshot(
             track: resolvedTrack,
-            participantName: participantName as String?,
-            participantImageURL: participantImageURL as String?,
+            participantName: participantName,
+            participantImageURL: participantImageURL,
             isVideoEnabled: isVideoEnabled,
             isScreenSharing: isScreenSharing,
             isReconnecting: isReconnecting
@@ -269,8 +272,8 @@ public class RTCViewPip: UIView {
     private func applyTrackStateToController(track: RTCVideoTrack?, isVideoEnabled: Bool) {
         pictureInPictureController?.applyContentSnapshot(
             track: track,
-            participantName: participantName as String?,
-            participantImageURL: participantImageURL as String?,
+            participantName: participantName,
+            participantImageURL: participantImageURL,
             isVideoEnabled: isVideoEnabled,
             isScreenSharing: isScreenSharing,
             isReconnecting: isReconnecting
@@ -317,3 +320,8 @@ public class RTCViewPip: UIView {
         onPiPBoundsChange(bounds.width, bounds.height)
     }
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(StreamVideoReactNativeInterfaces)
+extension RTCViewPip: RTCViewPipAPI {}
+#endif

@@ -5,6 +5,9 @@ import AVFoundation
 import stream_react_native_webrtc
 import AVKit
 import MediaPlayer
+#if canImport(StreamVideoReactNativeInterfaces)
+import StreamVideoReactNativeInterfaces
+#endif
 
 enum CallAudioRole {
     case listener
@@ -43,14 +46,6 @@ private enum Constants {
     static let stereoRefreshDebounceSeconds: TimeInterval = 0.5
 }
 
-/// Implemented by the `StreamInCallManagerModule` TurboModule adapter, which forwards
-/// to the codegen `emitOn*` emitters.
-@objc public protocol StreamInCallManagerEventEmitter: AnyObject {
-    func emitAudioDeviceChanged(_ payload: [String: Any])
-    func emitAudioInterruption(_ payload: [String: Any])
-    func emitAudioSessionDiagnostic(_ payload: [String: Any])
-}
-
 /// Stable device-id scheme for the JS layer. The built-in speaker is synthetic; every
 /// other device is keyed by its `AVAudioSessionPortDescription.uid` (the
 /// built-in earpiece is the built-in mic input routed with `.none`).
@@ -58,10 +53,17 @@ private enum AudioDeviceId {
     static let speaker = "speaker"
 }
 
-@objc public class StreamInCallManagerImpl: NSObject {
+// Fixed ObjC name (used by the ObjC(++) glue via its `*API` protocol).
+@objc(StreamInCallManagerImpl) public class StreamInCallManagerImpl: NSObject {
 
-    /// The TurboModule adapter; events are dropped when it is gone.
+    /// The TurboModule adapter; events are dropped when it is gone. Public only under SPM (protocol
+    /// witness): its type (`StreamVideoReactNativeEventEmitters.h`) comes from this module's
+    /// Objective-C headers, which the generated Swift header of the CocoaPods framework cannot import.
+    #if canImport(StreamVideoReactNativeInterfaces)
     @objc public weak var eventEmitter: StreamInCallManagerEventEmitter?
+    #else
+    @objc weak var eventEmitter: StreamInCallManagerEventEmitter?
+    #endif
     /// Resolves the live `WebRTCModule` through the adapter's module registry.
     @objc public var webRTCModuleProvider: (() -> WebRTCModule?)?
 
@@ -194,7 +196,7 @@ private enum AudioDeviceId {
     }
 
     @objc(setAudioRole:)
-    public func setAudioRole(audioRole: String) {
+    public func setAudioRole(_ audioRole: String) {
         audioSessionQueue.async { [self] in
             if isStarted {
                 log("AudioManager is already activated, audio role cannot be changed.")
@@ -205,7 +207,7 @@ private enum AudioDeviceId {
     }
 
     @objc(setDefaultAudioDeviceEndpointType:)
-    public func setDefaultAudioDeviceEndpointType(endpointType: String) {
+    public func setDefaultAudioDeviceEndpointType(_ endpointType: String) {
         audioSessionQueue.async { [self] in
             if isStarted {
                 log("AudioManager is already activated, default audio device cannot be changed.")
@@ -216,7 +218,7 @@ private enum AudioDeviceId {
     }
     
     @objc(setEnableStereoAudioOutput:)
-    public func setEnableStereoAudioOutput(enabled: Bool) {
+    public func setEnableStereoAudioOutput(_ enabled: Bool) {
         audioSessionQueue.async { [self] in
             if isStarted {
                 log("AudioManager is already activated, enable stereo audio output cannot be changed.")
@@ -227,7 +229,7 @@ private enum AudioDeviceId {
     }
 
     @objc(setMuteMode:)
-    public func setMuteMode(mode: Int) {
+    public func setMuteMode(_ mode: Int) {
         audioSessionQueue.async { [self] in
             guard let adm = getAudioDeviceModule() else {
                 log("setMuteMode(\(mode)) skipped: no live call ADM")
@@ -243,7 +245,7 @@ private enum AudioDeviceId {
     }
 
     @objc(setRecordingAlwaysPreparedMode:)
-    public func setRecordingAlwaysPreparedMode(enabled: Bool) {
+    public func setRecordingAlwaysPreparedMode(_ enabled: Bool) {
         audioSessionQueue.async { [self] in
             guard let adm = getAudioDeviceModule() else {
                 log("setRecordingAlwaysPreparedMode(\(enabled)) skipped: no live call ADM")
@@ -456,7 +458,7 @@ private enum AudioDeviceId {
     /// afterwards (`false` when the call manager is not started or callingx owns the session);
     /// rejects with the AVAudioSession error, e.g. `561017449` ('!int') while another app still
     /// owns the audio.
-    @objc public func reactivateAudioSession(resolve: @escaping (Bool) -> Void, reject: @escaping (NSError) -> Void) {
+    @objc public func reactivateAudioSession(resolve: @escaping (Bool) -> Void, reject: @escaping (Error) -> Void) {
         audioSessionQueue.async { [self] in
             guard isStarted, !Self.callingxOwnsSession() else {
                 log("reactivateAudioSession: skipped, \(isStarted ? "callingx owns the session" : "call manager not started")")
@@ -483,7 +485,7 @@ private enum AudioDeviceId {
                 DispatchQueue.main.async { [weak self] in
                     self?.sendAudioSessionDiagnostic("sessionReactivateError", error: error)
                 }
-                reject(error as NSError)
+                reject(error)
             }
         }
     }
@@ -520,7 +522,10 @@ private enum AudioDeviceId {
     /// `@stream-io/react-native-callingx` is an optional peer dep, so a direct
     /// Swift `import` is not safe
     private static func callingxOwnsSession() -> Bool {
-        guard let cls = NSClassFromString("Callingx.CallingxSessionOwnership") else {
+        // Fixed ObjC name first; module-qualified name for older callingx versions.
+        guard let cls = NSClassFromString("CallingxSessionOwnership")
+            ?? NSClassFromString("Callingx.CallingxSessionOwnership")
+        else {
             return false
         }
         return ((cls as AnyObject).value(forKey: "callingxOwnsSession") as? Bool) ?? false
@@ -682,7 +687,7 @@ private enum AudioDeviceId {
     }
 
     @objc(setForceSpeakerphoneOn:)
-    public func setForceSpeakerphoneOn(enable: Bool) {
+    public func setForceSpeakerphoneOn(_ enable: Bool) {
         audioSessionQueue.async { [self] in
             AudioSessionConfigLock.run { session in
                 do {
@@ -703,7 +708,7 @@ private enum AudioDeviceId {
     // MARK: - Audio Device Picker
 
     @objc(getAudioDeviceStatus:)
-    public func getAudioDeviceStatus(resolve: @escaping ([String: Any]) -> Void) {
+    public func getAudioDeviceStatus(_ resolve: @escaping ([String: Any]) -> Void) {
         audioSessionQueue.async { [weak self] in
             guard let self else {
                 resolve(["devices": [], "currentEndpointType": "Unknown"])
@@ -715,7 +720,7 @@ private enum AudioDeviceId {
 
     /// Switches the audio output to the device with the given id.
     @objc(chooseAudioDeviceEndpoint:)
-    public func chooseAudioDeviceEndpoint(id: String) {
+    public func chooseAudioDeviceEndpoint(_ id: String) {
         audioSessionQueue.async { [self] in
             guard callAudioRole == .communicator else {
                 log("chooseAudioDeviceEndpoint ignored: only supported in communicator role")
@@ -1190,7 +1195,7 @@ private enum AudioDeviceId {
     /// - Parameter playIfMuted: Android-only, accepted so the spec signature matches across
     ///   platforms; iOS playback follows the call's audio session.
     @objc(playSound:playIfMuted:)
-    public func playSound(soundName: String?, playIfMuted: Bool) {
+    public func playSound(_ soundName: String?, playIfMuted: Bool) {
         soundPlayer.playSound(soundName)
     }
 
@@ -1294,3 +1299,8 @@ private enum AudioDeviceId {
     }
 
 }
+
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(StreamVideoReactNativeInterfaces)
+extension StreamInCallManagerImpl: StreamInCallManagerImplAPI {}
+#endif

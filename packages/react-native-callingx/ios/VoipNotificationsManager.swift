@@ -1,19 +1,25 @@
 import Foundation
 import PushKit
 import React
+#if canImport(CallingxInterfaces)
+import CallingxInterfaces
+#endif
 
 @objcMembers public class VoipNotificationsEvents: NSObject {
     public static let registered = "voipNotificationsRegistered"
     public static let newNotification = "voipNotificationReceived"
 }
 
-@objc public protocol VoipNotificationsEventEmitter {
-    func emitVoipEvent(_ dictionary: [String: Any])
-}
-
-@objc public class VoipNotificationsManager: NSObject {
+// Fixed ObjC name (react-native-sdk looks it up).
+@objc(VoipNotificationsManager) public final class VoipNotificationsManager: NSObject {
     
+    // Public only under SPM (protocol witness): its type comes from this module's Objective-C
+    // headers, which the generated Swift header of the CocoaPods framework cannot import.
+    #if canImport(CallingxInterfaces)
     @objc public weak var eventEmitter: VoipNotificationsEventEmitter?
+    #else
+    @objc weak var eventEmitter: VoipNotificationsEventEmitter?
+    #endif
     
     private static var isVoipRegistered = false
     private static var lastVoipToken = ""
@@ -164,3 +170,7 @@ import React
     }
 }
 
+// SPM-only conformance check (CocoaPods -Swift.h would self-import the pod module).
+#if canImport(CallingxInterfaces)
+extension VoipNotificationsManager: VoipNotificationsManagerAPI {}
+#endif

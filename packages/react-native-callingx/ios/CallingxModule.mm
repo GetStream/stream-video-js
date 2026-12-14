@@ -1,10 +1,23 @@
 #import "CallingxModule.h"
+#import "CallingxEventEmitters.h"
+#import "CallingxImplAPI.h"
+#import "CallingxLogBridgeAPI.h"
+#import "CallingxSettingsAPI.h"
+#import "VoipNotificationsManagerAPI.h"
 
-#if __has_include("Callingx-Swift.h")
-#import "Callingx-Swift.h"
-#else
-#import <Callingx/Callingx-Swift.h>
-#endif
+// Swift classes, declared through their protocols instead of the generated Swift header (which
+// Swift Package Manager builds of this target cannot see); resolved at link time.
+@interface CallingxImpl : NSObject <CallingxImplAPI>
+@end
+
+@interface CallingxSettings : NSObject <CallingxSettingsAPI>
+@end
+
+@interface VoipNotificationsManager : NSObject <VoipNotificationsManagerAPI>
+@end
+
+@interface CallingxLogBridge : NSObject <CallingxLogBridgeAPI>
+@end
 
 @interface CallingxModule () <CallingxEventEmitter, VoipNotificationsEventEmitter>
 @end
@@ -115,7 +128,7 @@
 #pragma mark - Settings
 
 - (NSNumber *)setShouldRejectCallWhenBusy:(BOOL)shouldReject {
-  [Settings setShouldRejectCallWhenBusy:shouldReject];
+  [CallingxSettings setShouldRejectCallWhenBusy:shouldReject];
   return @YES;
 }
 
@@ -144,7 +157,7 @@
 }
 
 - (NSNumber *)setVoipTokenRegistered:(BOOL)registered {
-  [Settings setVoipTokenRegistered:registered];
+  [CallingxSettings setVoipTokenRegistered:registered];
   return @YES;
 }
 

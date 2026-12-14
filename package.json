@@ -7,7 +7,8 @@
   "license": "See license in LICENSE",
   "workspaces": [
     "packages/*",
-    "sample-apps/*/*"
+    "sample-apps/*/*",
+    "!sample-apps/*/*-spm"
   ],
   "scripts": {
     "start:react:sdk": "yarn workspace @stream-io/video-react-sdk run start",

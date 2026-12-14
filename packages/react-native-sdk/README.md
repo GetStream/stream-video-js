@@ -112,6 +112,19 @@ yarn add @stream-io/react-native-callingx@beta
 Installing the `latest` builds of these packages alongside the v2 beta pulls the
 v1 line and will report an unmet peer dependency.
 
+## Swift Package Manager (React Native 0.88+)
+
+The SDK and its optional native add-ons (`@stream-io/react-native-callingx`, `@stream-io/noise-cancellation-react-native`, `@stream-io/video-filters-react-native`) are SPM-ready. Each ships a root `Package.swift`, so iOS apps can link them with Swift Package Manager (`cd ios && npx react-native spm add --deintegrate`) instead of CocoaPods. CocoaPods is still supported. `@stream-io/react-native-webrtc` needs an SPM-capable release, and every other native dependency of the app must ship a `Package.swift` (or be excluded from iOS autolinking).
+
+The SDK itself needs two native dependencies:
+
+- `react-native-svg`: use `>= 15.16.2`, which ships a `Package.swift` (it defines `RCT_NEW_ARCH_ENABLED`).
+- `@react-native-community/netinfo`: ships no `Package.swift` yet. Interim: run `npx react-native spm scaffold` (generates it for pure ObjC/C++ libs), then fix the RN 0.88.0 scaffold output and persist the fixes with `patch-package`:
+  - add `.define("RCT_NEW_ARCH_ENABLED", to: "1")` to the target's `cSettings` and `cxxSettings` (the scaffolder omits it, so the old-architecture code compiles and the module is no TurboModule);
+  - netinfo's `#import "RNCNetInfoSpec.h"` doesn't resolve under SPM: add `ios/RNCNetInfoSpec.h` containing `#import <RNCNetInfoSpec/RNCNetInfoSpec.h>`.
+
+Libraries that mix Swift and ObjC can't be scaffolded: exclude them (`platforms: { ios: null }` in `react-native.config.js`) or wait for upstream. See the [installation docs](https://getstream.io/video/docs/react-native/v2/setup/installation/react-native/).
+
 ## **Contributing** 🤝
 
 - How can I submit a sample app?

@@ -1,13 +1,14 @@
 #import "CallingxPublic.h"
+#import "CallingxImplAPI.h"
+#import "CallingxSettingsAPI.h"
 
-// Compiled without modules, so the Swift header's @imports are skipped; import its dependencies first.
-#import <React/RCTBridgeModule.h>
+// Swift classes, declared through their protocols instead of the generated Swift header (which
+// Swift Package Manager builds of this target cannot see); resolved at link time.
+@interface CallingxImpl : NSObject <CallingxImplAPI>
+@end
 
-#if __has_include("Callingx-Swift.h")
-#import "Callingx-Swift.h"
-#else
-#import <Callingx/Callingx-Swift.h>
-#endif
+@interface CallingxSettings : NSObject <CallingxSettingsAPI>
+@end
 
 @interface Callingx ()
 
@@ -56,7 +57,7 @@
 }
 
 + (BOOL)shouldSkipIncomingPushInForeground {
-  return [Settings getSkipIncomingPushInForeground];
+  return [CallingxSettings getSkipIncomingPushInForeground];
 }
 
 // `reason` keeps the int contract; the active backend maps it to `CXCallEndedReason` (CallKit) or `Conversation.EndedReason` (LiveCommunicationKit).

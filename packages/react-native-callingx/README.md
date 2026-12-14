@@ -42,6 +42,10 @@ With the Stream Video React Native SDK, set `push.ios.useLiveCommunicationKit` i
 - Apple FB16655952 (LiveCommunicationKit): the incoming-call report is async-only, but PushKit needs it entered before the delegate returns. Worked around with Apple DTS's documented approach (start the report in a detached `Task`, stall 50 ms, then call the PushKit completion).
 - Apple FB24933340 (LiveCommunicationKit): the system call UI shows `Handle.value` and ignores `displayName` (seen on iPadOS 27.0.1). Worked around: callingx puts the caller name in the handle value.
 
+## Swift Package Manager (React Native 0.88+)
+
+iOS builds can use Swift Package Manager. This package ships a root `Package.swift`, so iOS apps can link it with Swift Package Manager (`cd ios && npx react-native spm add --deintegrate`) instead of CocoaPods. CocoaPods is still supported. Every other native dependency of the app must also ship a `Package.swift` (or be excluded from iOS autolinking), and `@stream-io/react-native-webrtc` needs an SPM-capable release. See the [installation docs](https://getstream.io/video/docs/react-native/v2/setup/installation/react-native/).
+
 ## Quick start
 
 ```ts
