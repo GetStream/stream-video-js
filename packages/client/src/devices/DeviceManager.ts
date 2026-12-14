@@ -512,6 +512,9 @@ export abstract class DeviceManager<
       },
     );
     if (swapped) return;
+    // the device is off: the next enable() starts it with the new filter.
+    // Restarting would cancel an enable() waiting in the status queue.
+    if (!this.enabled) return;
     const { mediaStream } = this.state;
     try {
       await this.applySettingsToStream();
