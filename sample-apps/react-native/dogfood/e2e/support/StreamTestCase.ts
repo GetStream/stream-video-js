@@ -1,4 +1,5 @@
-import { beforeEach } from '@jest/globals';
+import { afterAll, beforeAll, beforeEach } from '@jest/globals';
+import { disableHeadsUpNotifications } from './AndroidDevice';
 import { ParticipantRobot } from '../robots/ParticipantRobot';
 import { UserRobot } from '../robots/UserRobot';
 
@@ -10,6 +11,13 @@ export const setUpStreamTestCase = () => {
     userRobot: new UserRobot(),
     participantRobot: new ParticipantRobot(),
   };
+  let restoreHeadsUpNotifications: (() => Promise<void>) | undefined;
+  beforeAll(async () => {
+    restoreHeadsUpNotifications = await disableHeadsUpNotifications();
+  });
+  afterAll(async () => {
+    await restoreHeadsUpNotifications?.();
+  });
   beforeEach(async () => {
     testCase.participantRobot = new ParticipantRobot();
     // A call's timers and WebRTC keep the app busy. The robots explicitly wait for each transition.

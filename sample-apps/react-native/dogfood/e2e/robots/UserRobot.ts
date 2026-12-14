@@ -6,6 +6,7 @@ import {
   seconds,
   waitToAppear,
   waitToAppearAndClick,
+  waitToSettleAndClick,
   waitUntil,
 } from '../support/Element';
 
@@ -66,8 +67,9 @@ export class UserRobot extends Robot {
     );
   };
 
+  // The call screen has only just replaced the lobby or the ringing screen when this runs.
   endCall = (): this => {
-    return this.perform(() => waitToAppearAndClick(by.id('hang-up-call')));
+    return this.perform(() => waitToSettleAndClick(by.id('hang-up-call')));
   };
 
   acceptIncomingCall = (): this =>
@@ -125,12 +127,12 @@ export class UserRobot extends Robot {
       await input.replaceText(userId);
       await waitToAppearAndClick(RingingPage.startCallButton);
       await waitToAppear(RingingPage.outgoingCallTitle);
-      await waitToAppear(by.id('hang-up-call'));
+      await waitToAppear(by.id('stream-reject-call'));
     });
 
   cancelOutgoingCall = (): this =>
     this.perform(async () => {
-      await waitToAppearAndClick(by.id('hang-up-call'));
+      await waitToAppearAndClick(by.id('stream-reject-call'));
       await waitFor(element(RingingPage.outgoingCallTitle))
         .not.toBeVisible()
         .withTimeout(seconds(15));

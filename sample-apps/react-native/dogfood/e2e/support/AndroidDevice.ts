@@ -16,3 +16,34 @@ export const adb = async (...args: string[]) => {
   );
   return stdout;
 };
+
+const HEADS_UP_SETTING = 'heads_up_notifications_enabled';
+
+/**
+ * Turns Android's heads-up notifications off and returns a function that restores the setting.
+ *
+ * A heads-up slides in over the top of the screen, where the call screen has its hang-up button,
+ * and a tap on anything under it lands on the notification instead. The calls in these tests post
+ * several (incoming, ongoing, missed) at moments the tests can neither see nor predict. With the
+ * setting off they still reach the status bar and the notification shade.
+ */
+export const disableHeadsUpNotifications = async () => {
+  const previous = (
+    await adb('shell', 'settings', 'get', 'global', HEADS_UP_SETTING)
+  ).trim();
+  await adb('shell', 'settings', 'put', 'global', HEADS_UP_SETTING, '0');
+  return async () => {
+    if (previous === 'null') {
+      await adb('shell', 'settings', 'delete', 'global', HEADS_UP_SETTING);
+    } else {
+      await adb(
+        'shell',
+        'settings',
+        'put',
+        'global',
+        HEADS_UP_SETTING,
+        previous,
+      );
+    }
+  };
+};
