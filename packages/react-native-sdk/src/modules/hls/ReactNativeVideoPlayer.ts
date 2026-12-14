@@ -1,11 +1,4 @@
-import {
-  HlsPlaybackError,
-  HlsStatsTracer,
-  type HlsPlaybackState,
-  type HlsPlayer,
-  type HlsPlayerCallbacks,
-  type HlsPlayerMetrics,
-} from '@stream-io/video-client';
+import type { HlsPlayerCallbacks } from '@stream-io/video-client';
 import type {
   OnBandwidthUpdateData,
   OnBufferData,
@@ -15,23 +8,12 @@ import type {
   OnVideoErrorData,
   VideoRef,
 } from 'react-native-video';
-
-/**
- * How long a stream may load before its first frame: a stream that never
- * becomes playable fails with `load_timeout`, as on the web, iOS and Android.
- */
-export const FIRST_FRAME_TIMEOUT_MS = 60_000;
-
-/** The delays between reloads after a network error: 1, 2, 4, 8, 8… s. */
-const RELOAD_BASE_DELAY_MS = 1000;
-const RELOAD_MAX_DELAY_MS = 8000;
-
-/**
- * How long playback may be paused, or the app away, before resuming reloads
- * the stream: a reloaded live stream starts at the player's own live
- * position, instead of where it stopped.
- */
-const MAX_RESUME_WITHOUT_RELOAD_MS = 10_000;
+import { BaseHlsPlayer, type HlsErrorReason } from './BaseHlsPlayer';
+import {
+  IOS_DECODER_ERRORS,
+  IOS_PERMANENT_HTTP_ERRORS,
+  IOS_SOURCE_ERRORS,
+} from './iosErrorCodes';
 
 /**
  * `currentPlaybackTime` (the `#EXT-X-PROGRAM-DATE-TIME` of the playhead) is
@@ -39,21 +21,6 @@ const MAX_RESUME_WITHOUT_RELOAD_MS = 10_000;
  * seconds.
  */
 const PROGRAM_DATE_TIME_SECONDS_MAX = 1e11;
-
-/** Progress reports further apart than this are gaps, not watched media. */
-const MAX_PROGRESS_STEP_S = 5;
-
-/**
- * Why playback failed, as the native SDKs report it. `network` errors are
- * retried with a reload; the others end playback.
- */
-export type HlsErrorReason = 'network' | 'source' | 'decoder' | 'other';
-
-/** CoreMedia's HTTP 403 and 404 for a playlist or a segment. */
-const IOS_PERMANENT_HTTP_ERRORS = new Set([-12660, -12938]);
-/** AVFoundation: can't open, unsupported format, decode failed. */
-const IOS_SOURCE_ERRORS = new Set([-11828, -11829, -11850]);
-const IOS_DECODER_ERRORS = new Set([-11821, -11833]);
 
 /**
  * Sorts a `react-native-video` error into a reason, and the code the stats
@@ -127,8 +94,6 @@ export type ReactNativeVideoPlayerSnapshot = {
   readonly volume: number;
 };
 
-let nextPlayerId = 0;
-
 /**
  * Plays one HLS playlist in a `react-native-video` `<Video>`, for
  * `call.bindHlsPlayer()`. `<HlsVideo />` renders the `<Video>` and forwards
@@ -137,139 +102,21 @@ let nextPlayerId = 0;
  *
  * @internal
  */
-export class ReactNativeVideoPlayer implements HlsPlayer {
-  readonly id = ++nextPlayerId;
-  readonly playlistUrl: string;
-  readonly stats = new HlsStatsTracer();
-
-  private readonly onStateChange: HlsPlayerCallbacks['onStateChange'];
-  private readonly onError: HlsPlayerCallbacks['onError'];
-
-  private snapshot: ReactNativeVideoPlayerSnapshot = {
-    reloadKey: 0,
-    volume: 1,
-  };
-  private readonly listeners = new Set<() => void>();
+export class ReactNativeVideoPlayer extends BaseHlsPlayer<ReactNativeVideoPlayerSnapshot> {
   private view: VideoRef | null = null;
 
-  private state: HlsPlaybackState = 'loading';
-  private hasStarted = false;
-  private hasPlayed = false;
-  private isDestroyed = false;
-  private hasFailed = false;
-  private isPaused = false;
-  private isBuffering = false;
-  private isSeeking = false;
-
-  private firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
-  private reloadTimer: ReturnType<typeof setTimeout> | undefined;
-  private reloadAttempts = 0;
-
-  private width = 0;
-  private height = 0;
-  private bitrate = 0;
-  private bufferLengthMs = 0;
-  private liveLatencyMs = 0;
-  private lastProgressTime: number | undefined;
-  /** When the viewer paused, to reload a resume after a long pause. */
-  private pausedAt: number | undefined;
-  /** When the app left the foreground, to reload after a long time away. */
-  private inactiveSince: number | undefined;
-
   constructor(playlistUrl: string, callbacks: HlsPlayerCallbacks) {
-    this.playlistUrl = playlistUrl;
-    this.onStateChange = callbacks.onStateChange;
-    this.onError = callbacks.onError;
+    super(playlistUrl, callbacks, { reloadKey: 0, volume: 1 });
   }
 
-  start = () => {
-    if (this.isDestroyed || this.hasStarted) return;
-    this.hasStarted = true;
-    this.onStateChange(this.state);
-    this.firstFrameTimer = setTimeout(() => {
-      this.fail('load_timeout');
-    }, FIRST_FRAME_TIMEOUT_MS);
-  };
-
-  destroy = () => {
-    if (this.isDestroyed) return;
-    this.isDestroyed = true;
-    clearTimeout(this.firstFrameTimer);
-    clearTimeout(this.reloadTimer);
-    this.stats.stop();
-    this.view = null;
-    this.listeners.clear();
-  };
-
-  getMetrics = (): HlsPlayerMetrics => ({
-    width: this.width,
-    height: this.height,
-    // not reported by react-native-video
-    dropped_frames: 0,
-    buffer_length_ms: this.bufferLengthMs,
-    live_latency_ms: this.liveLatencyMs,
-  });
-
   setVolume = (volume: number) => {
-    if (volume === this.snapshot.volume) return;
+    if (volume === this.getSnapshot().volume) return;
     this.update({ volume });
   };
-
-  /** Pauses or resumes playback, as the viewer asked. */
-  setPaused = (paused: boolean) => {
-    if (paused === this.isPaused) return;
-    this.isPaused = paused;
-    if (paused) {
-      this.pausedAt = Date.now();
-      if (this.hasPlayed) this.setState('paused');
-      return;
-    }
-    const { pausedAt } = this;
-    this.pausedAt = undefined;
-    if (this.state !== 'paused') return;
-    // the `<Video>` reports playing again once it resumes
-    this.setState('buffering');
-    if (pausedAt !== undefined && this.isAwayTooLong(pausedAt)) this.reload();
-  };
-
-  // The view
-
-  /** Subscribes the view to snapshot changes (`useSyncExternalStore`). */
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
-
-  getSnapshot = () => this.snapshot;
 
   /** The `<Video>` ref, to resume with. */
   setView = (view: VideoRef | null) => {
     this.view = this.isDestroyed ? null : view;
-  };
-
-  /** When the app leaves the foreground (inactive or in the background). */
-  markInactive = () => {
-    if (this.inactiveSince === undefined) this.inactiveSince = Date.now();
-  };
-
-  /**
-   * When the app becomes active again: unless the viewer paused, resumes
-   * playback, or reloads the stream after a long time away, so it plays live
-   * again instead of where it stopped. iOS pauses the `<Video>` when the app
-   * turns inactive (Notification Center, Control Center) and may not resume
-   * it on its own.
-   */
-  resumeAfterInactive = () => {
-    const { view, inactiveSince } = this;
-    this.inactiveSince = undefined;
-    if (this.isStopped || !view || this.isPaused) return;
-    if (inactiveSince !== undefined && this.isAwayTooLong(inactiveSince)) {
-      this.reload();
-      return;
-    }
-    view.resume();
   };
 
   // `<Video>` events
@@ -291,9 +138,7 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
    * `onPlaybackStateChanged` only.
    */
   handleReadyForDisplay = () => {
-    if (this.isStopped || this.hasPlayed) return;
-    if (this.isPaused || this.isBuffering) return;
-    this.setState('playing');
+    this.firstFrame();
   };
 
   handlePlaybackStateChanged = (data: OnPlaybackStateChangedData) => {
@@ -348,15 +193,7 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
       seekableDuration,
       currentPlaybackTime,
     );
-
-    // the media bitrate, weighted by the time played at each bitrate
-    const previous = this.lastProgressTime;
-    this.lastProgressTime = currentTime;
-    if (this.state !== 'playing' || previous === undefined) return;
-    const step = currentTime - previous;
-    if (step > 0 && step <= MAX_PROGRESS_STEP_S && this.bitrate > 0) {
-      this.stats.onSegment((this.bitrate / 8) * step, step);
-    }
+    this.progress(currentTime);
   };
 
   handleBandwidthUpdate = (data: OnBandwidthUpdateData) => {
@@ -374,79 +211,23 @@ export class ReactNativeVideoPlayer implements HlsPlayer {
   };
 
   handleError = (data: OnVideoErrorData) => {
-    if (this.isStopped) return;
     const { reason, code } = classifyVideoError(data);
-    if (reason !== 'network') {
-      this.fail(code);
-      return;
-    }
-    // the first-frame timeout bounds the retries before the first frame
-    if (!this.hasPlayed) this.stats.traceError(code);
-    if (this.hasPlayed && !this.isPaused) this.setState('buffering');
-    this.scheduleReload();
+    this.playbackError(reason, code);
   };
 
-  /** Whether a pause or a time away since `since` calls for a reload. */
-  private isAwayTooLong = (since: number) =>
-    Date.now() - since > MAX_RESUME_WITHOUT_RELOAD_MS;
+  // The native player
 
-  /**
-   * Reloads the stream: the view re-keys the `<Video>`, and a live stream
-   * starts again at the player's own live position.
-   */
-  private reload = () => {
-    if (this.isStopped) return;
-    clearTimeout(this.reloadTimer);
-    this.reloadTimer = undefined;
-    this.lastProgressTime = undefined;
-    if (this.hasPlayed && !this.isPaused) this.setState('buffering');
-    this.update({ reloadKey: this.snapshot.reloadKey + 1 });
+  protected reloadMedia = () => {
+    this.update({ reloadKey: this.getSnapshot().reloadKey + 1 });
   };
 
-  /** Destroyed, or failed: events that arrive late are ignored. */
-  private get isStopped() {
-    return this.isDestroyed || this.hasFailed;
-  }
-
-  private scheduleReload = () => {
-    if (this.reloadTimer !== undefined) return;
-    const delay = Math.min(
-      RELOAD_BASE_DELAY_MS * 2 ** this.reloadAttempts,
-      RELOAD_MAX_DELAY_MS,
-    );
-    this.reloadAttempts++;
-    this.reloadTimer = setTimeout(() => {
-      this.reloadTimer = undefined;
-      if (this.isStopped) return;
-      this.lastProgressTime = undefined;
-      this.update({ reloadKey: this.snapshot.reloadKey + 1 });
-    }, delay);
+  protected resumeMedia = () => {
+    this.view?.resume();
   };
 
-  private setState = (state: HlsPlaybackState) => {
-    if (state === this.state) return;
-    this.state = state;
-    if (state === 'playing') {
-      this.hasPlayed = true;
-      this.reloadAttempts = 0;
-      clearTimeout(this.firstFrameTimer);
-    }
-    this.stats.onState(state);
-    this.onStateChange(state);
-  };
+  protected canResumeMedia = () => !!this.view;
 
-  private fail = (code: string) => {
-    if (this.isStopped) return;
-    this.hasFailed = true;
-    clearTimeout(this.firstFrameTimer);
-    clearTimeout(this.reloadTimer);
-    this.stats.fail(code);
-    this.stats.stop();
-    this.onError(new HlsPlaybackError(code));
-  };
-
-  private update = (change: Partial<ReactNativeVideoPlayerSnapshot>) => {
-    this.snapshot = { ...this.snapshot, ...change };
-    this.listeners.forEach((listener) => listener());
+  protected releaseMedia = () => {
+    this.view = null;
   };
 }

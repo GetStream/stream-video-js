@@ -1,4 +1,9 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   AppState,
   Platform,
@@ -9,8 +14,18 @@ import {
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { useCall, usePlaybackType } from '@stream-io/video-react-bindings';
 import type { ReactVideoProps } from 'react-native-video';
-import { getReactNativeVideoLib } from '../../../utils/internal/optionallibs';
-import { ReactNativeVideoPlayer } from '../../../modules/hls';
+import type { VideoContentFit } from 'expo-video';
+import {
+  getExpoVideoLib,
+  getReactNativeVideoLib,
+} from '../../../utils/internal/optionallibs';
+import {
+  type BaseHlsPlayer,
+  ExpoVideoPlayer,
+  getHlsVideoBackend,
+  type HlsVideoBackend,
+  ReactNativeVideoPlayer,
+} from '../../../modules/hls';
 import { ViewerHlsStatus } from './ViewerHlsStatus';
 
 /**
@@ -30,8 +45,16 @@ export type HlsVideoProps = {
   paused?: boolean;
   /** Mutes the stream. */
   muted?: boolean;
+  /**
+   * The video library to play the stream with, when both are installed.
+   * Without it, or when it is not installed, `react-native-video` plays it,
+   * then `expo-video`.
+   */
+  preferredVideoPlayer?: HlsVideoBackend;
   style?: StyleProp<ViewStyle>;
 };
+
+type HlsPlayer = ReactNativeVideoPlayer | ExpoVideoPlayer;
 
 const logger = videoLoggerSystem.getLogger('HlsVideo');
 
@@ -40,21 +63,27 @@ const logger = videoLoggerSystem.getLogger('HlsVideo');
  * join time (`usePlaybackType().type === 'hls'`). The playlist comes from the
  * call, not from props. Read the playback state with `useHlsPlaybackState()`.
  *
- * Needs `react-native-video` (v6) installed; renders nothing without it.
+ * Needs `react-native-video` (6.19 or later) or `expo-video` installed;
+ * renders nothing without either.
  *
  * Render one `<HlsVideo />` per call: one view plays the stream at a time, so
  * rendering another restarts playback in it and stops the previous one.
  */
-export const HlsVideo = (props: HlsVideoProps) => {
+export const HlsVideo = ({ preferredVideoPlayer, ...props }: HlsVideoProps) => {
   const call = useCall();
   const isHls = usePlaybackType().type === 'hls';
-  const [player, setPlayer] = useState<ReactNativeVideoPlayer>();
+  const [player, setPlayer] = useState<HlsPlayer>();
+
+  const backend = useMemo(
+    () => getHlsVideoBackend(preferredVideoPlayer),
+    [preferredVideoPlayer],
+  );
 
   useEffect(() => {
     if (!call || !isHls) return;
-    if (!getReactNativeVideoLib()?.default) {
+    if (!backend) {
       logger.error(
-        'HLS playback failed: no Video component found in react-native-video. Make sure react-native-video v6 is installed.',
+        'HLS playback failed: no video library found. Install react-native-video (6.19 or later) or expo-video.',
       );
       return;
     }
@@ -63,7 +92,10 @@ export const HlsVideo = (props: HlsVideoProps) => {
     try {
       // called again with the new URL when the broadcast restarts
       unbind = call.bindHlsPlayer((playlistUrl, callbacks) => {
-        const next = new ReactNativeVideoPlayer(playlistUrl, callbacks);
+        const next =
+          backend === 'expo-video'
+            ? new ExpoVideoPlayer(playlistUrl, callbacks)
+            : new ReactNativeVideoPlayer(playlistUrl, callbacks);
         setPlayer(next);
         return next;
       });
@@ -75,35 +107,27 @@ export const HlsVideo = (props: HlsVideoProps) => {
       unbind?.();
       setPlayer(undefined);
     };
-  }, [call, isHls]);
+  }, [call, isHls, backend]);
 
   if (!player) return null;
 
   return (
     <>
-      <HlsPlayerComponent key={player.id} player={player} {...props} />
+      {player instanceof ExpoVideoPlayer ? (
+        <ExpoVideoHlsView key={player.id} player={player} {...props} />
+      ) : (
+        <ReactNativeVideoHlsView key={player.id} player={player} {...props} />
+      )}
       <ViewerHlsStatus />
     </>
   );
 };
 
-const HlsPlayerComponent = ({
-  player,
-  style,
-  resizeMode = 'contain',
-  paused = false,
-  muted = false,
-}: HlsVideoProps & { player: ReactNativeVideoPlayer }) => {
-  const Video = getReactNativeVideoLib()?.default;
-  const { reloadKey, volume } = useSyncExternalStore(
-    player.subscribe,
-    player.getSnapshot,
-  );
-
-  useEffect(() => {
-    player.setPaused(paused);
-  }, [player, paused]);
-
+/**
+ * Resumes playback when the app becomes active again, or reloads it after a
+ * long time away.
+ */
+const useResumeAfterInactive = <S extends object>(player: BaseHlsPlayer<S>) => {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
@@ -114,6 +138,28 @@ const HlsPlayerComponent = ({
     });
     return () => subscription.remove();
   }, [player]);
+};
+
+type HlsViewProps = Omit<HlsVideoProps, 'preferredVideoPlayer'>;
+
+const ReactNativeVideoHlsView = ({
+  player,
+  style,
+  resizeMode = 'contain',
+  paused = false,
+  muted = false,
+}: HlsViewProps & { player: ReactNativeVideoPlayer }) => {
+  const Video = getReactNativeVideoLib()?.default;
+  const { reloadKey, volume } = useSyncExternalStore(
+    player.subscribe,
+    player.getSnapshot,
+  );
+
+  useEffect(() => {
+    player.setPaused(paused);
+  }, [player, paused]);
+
+  useResumeAfterInactive(player);
 
   if (!Video) return null;
 
@@ -150,6 +196,53 @@ const HlsPlayerComponent = ({
       reportBandwidth={true}
       progressUpdateInterval={1000}
       {...videoProps}
+    />
+  );
+};
+
+const CONTENT_FIT: Record<
+  NonNullable<HlsVideoProps['resizeMode']>,
+  VideoContentFit
+> = {
+  none: 'contain',
+  contain: 'contain',
+  cover: 'cover',
+  stretch: 'fill',
+};
+
+const ExpoVideoHlsView = ({
+  player,
+  style,
+  resizeMode = 'contain',
+  paused = false,
+  muted = false,
+}: HlsViewProps & { player: ExpoVideoPlayer }) => {
+  const VideoView = getExpoVideoLib()?.VideoView;
+  const { videoPlayer } = useSyncExternalStore(
+    player.subscribe,
+    player.getSnapshot,
+  );
+
+  useEffect(() => {
+    player.setPaused(paused);
+  }, [player, paused]);
+
+  useEffect(() => {
+    player.setMuted(muted);
+  }, [player, muted]);
+
+  useResumeAfterInactive(player);
+
+  if (!VideoView || !videoPlayer) return null;
+
+  return (
+    <VideoView
+      player={videoPlayer}
+      style={[styles.video, style]}
+      contentFit={CONTENT_FIT[resizeMode]}
+      nativeControls={false}
+      allowsPictureInPicture={false}
+      onFirstFrameRender={player.handleFirstFrameRender}
     />
   );
 };
