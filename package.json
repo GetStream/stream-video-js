@@ -125,5 +125,8 @@
     "sharp": {
       "built": true
     }
+  },
+  "resolutions": {
+    "@stream-io/coordinator-socket": "link:../../../../js-toolkit-coordinator-socket/packages/coordinator-socket"
   }
 }
