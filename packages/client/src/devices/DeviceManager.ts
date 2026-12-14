@@ -459,9 +459,7 @@ export abstract class DeviceManager<
       this.filterRegistrationConcurrencyTag,
       async () => {
         await settled(this.statusChangeConcurrencyTag);
-        const previous = this.filter;
-        this.filter = entry;
-        await this.applyFilter(previous);
+        await this.setFilter(entry);
       },
     );
 
@@ -471,8 +469,7 @@ export abstract class DeviceManager<
         withoutConcurrency(this.filterRegistrationConcurrencyTag, async () => {
           await settled(this.statusChangeConcurrencyTag);
           if (this.filter !== entry) return;
-          this.filter = undefined;
-          await this.applyFilter(entry);
+          await this.setFilter(undefined);
           this.call.tracer.trace(
             `unregisterFilter.${TrackType[this.trackType]}`,
             null,
@@ -481,21 +478,23 @@ export abstract class DeviceManager<
     };
   };
 
+  protected hasRegisteredFilter = () => !!this.filter;
+
   /**
-   * Applies the registered filter in place of the previous one: swapped on
-   * the live device stream when it can, and by restarting the device
-   * otherwise.
+   * Sets or removes the filter on the live device stream. Restarts the
+   * device when the stream cannot be reused.
    */
-  private applyFilter = async (
-    previous: MediaStreamFilterEntry | undefined,
-  ) => {
+  private setFilter = async (next: MediaStreamFilterEntry | undefined) => {
+    const previous = this.filter;
+    this.filter = next;
+
     const swapped = await withoutConcurrency(
       this.statusChangeConcurrencyTag,
       async () => {
         const { mediaStream: output, rootMediaStream: source } = this.state;
-        if (source && this.canSwapFilter(previous, this.filter)) {
+        if (source && this.canSwapFilter(previous, next)) {
           try {
-            await this.publishFiltered(source, this.filter);
+            await this.publishFiltered(source, next);
             this.stopFilter(previous, output, source);
             return true;
           } catch (error) {

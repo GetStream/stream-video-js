@@ -779,8 +779,7 @@ describe('MicrophoneManager', () => {
       noiseCancellation.engine = undefined;
       noiseCancellation.model = undefined;
       await manager.disableNoiseCancellation();
-      // once from the change event, once as the fallback
-      expect(call.notifyNoiseCancellationStopped).toHaveBeenCalledTimes(2);
+      expect(call.notifyNoiseCancellationStopped).toHaveBeenCalledTimes(1);
       for (const [payload] of vi.mocked(call.notifyNoiseCancellationStopped)
         .mock.calls) {
         expect(payload).toEqual({
@@ -840,19 +839,97 @@ describe('MicrophoneManager', () => {
       );
     });
 
-    it('restores browser noise suppression settings when a regular filter replaces noise cancellation', async () => {
+    it.each([false, true])(
+      'removes noise cancellation before applying a custom filter (engine enabled: %s)',
+      async (enabled) => {
+        await manager.enable();
+        const noiseCancellation = new NoiseCancellationStub();
+        const disable = vi.spyOn(noiseCancellation, 'disable');
+        await manager.enableNoiseCancellation(noiseCancellation);
+        if (enabled) await noiseCancellation.enable();
+        vi.mocked(getAudioStream).mockClear();
+
+        const stopNotification = vi.mocked(call.notifyNoiseCancellationStopped);
+        stopNotification.mockClear();
+        const output = mockAudioStream();
+        const filter = vi.fn(() => ({ output }));
+
+        await manager.registerFilter(filter).registered;
+
+        expect(disable).toHaveBeenCalledTimes(1);
+        expect(stopNotification).toHaveBeenCalledTimes(1);
+        expect(stopNotification.mock.invocationCallOrder[0]).toBeLessThan(
+          filter.mock.invocationCallOrder[0],
+        );
+        expect(manager.state.noiseCancellationStatus).toBe('disabled');
+        expect(manager.state.mediaStream).toBe(output);
+        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
+          'noiseSuppression',
+        );
+        expect(filter).toHaveBeenCalledWith(manager.state.rootMediaStream);
+      },
+    );
+
+    it('serializes pending noise cancellation and custom registrations', async () => {
       await manager.enable();
-      await manager.enableNoiseCancellation(new NoiseCancellationStub());
-      vi.mocked(getAudioStream).mockClear();
+      const noiseCancellation = new NoiseCancellationStub();
+      const disable = vi.spyOn(noiseCancellation, 'disable');
+      const enabling = manager.enableNoiseCancellation(noiseCancellation);
+      const first = manager.registerFilter(() => ({
+        output: mockAudioStream(),
+      }));
+      const lastOutput = mockAudioStream();
+      const last = manager.registerFilter(() => ({ output: lastOutput }));
 
+      await Promise.all([enabling, first.registered, last.registered]);
+      await first.unregister();
+
+      expect(disable).toHaveBeenCalledTimes(1);
+      expect(manager.state.mediaStream).toBe(lastOutput);
+      await last.unregister();
+      expect(manager.state.mediaStream).toBe(manager.state.rootMediaStream);
+    });
+
+    it('keeps noise cancellation active if the custom filter handoff fails to unpublish', async () => {
+      await manager.enable();
+      const noiseCancellation = new NoiseCancellationStub();
+      await manager.enableNoiseCancellation(noiseCancellation);
+      await noiseCancellation.enable();
+      const previous = manager.state.mediaStream;
+      vi.mocked(call.notifyNoiseCancellationStopped).mockClear();
+      vi.mocked(call.stopPublish).mockRejectedValueOnce(new Error('unpublish'));
       const filter = vi.fn(() => ({ output: mockAudioStream() }));
-      await manager.registerFilter(filter).registered;
 
-      expect(getAudioStream).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
-        'noiseSuppression',
+      await expect(manager.registerFilter(filter).registered).rejects.toThrow(
+        'unpublish',
       );
+      expect(manager.state.mediaStream).toBe(previous);
+      expect(manager.state.noiseCancellationStatus).toBe('enabled');
+      expect(call.notifyNoiseCancellationStopped).not.toHaveBeenCalled();
+      expect(filter).not.toHaveBeenCalled();
+
+      await manager.registerFilter(filter).registered;
       expect(filter).toHaveBeenCalledWith(manager.state.rootMediaStream);
+      expect(manager.state.noiseCancellationStatus).toBe('disabled');
+    });
+
+    it('reports noise cancellation stopped if recapture fails after removing it', async () => {
+      await manager.enable();
+      const noiseCancellation = new NoiseCancellationStub();
+      await manager.enableNoiseCancellation(noiseCancellation);
+      await noiseCancellation.enable();
+      vi.mocked(call.notifyNoiseCancellationStopped).mockClear();
+      vi.mocked(getAudioStream).mockRejectedValueOnce(
+        new Error('capture failed'),
+      );
+      const filter = vi.fn(() => ({ output: mockAudioStream() }));
+
+      await expect(manager.registerFilter(filter).registered).rejects.toThrow(
+        'capture failed',
+      );
+      expect(manager.state.noiseCancellationStatus).toBe('disabled');
+      expect(call.notifyNoiseCancellationStopped).toHaveBeenCalledTimes(1);
+      expect(filter).not.toHaveBeenCalled();
     });
 
     it('should track the noise cancellation status', async () => {

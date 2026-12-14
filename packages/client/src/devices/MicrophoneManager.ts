@@ -29,10 +29,14 @@ import {
   createSafeAsyncSubscription,
   createSubscription,
 } from '../store/rxUtils';
-import { withoutConcurrency } from '../helpers/concurrency';
+import { hasPending, withoutConcurrency } from '../helpers/concurrency';
 import { disposeOfMediaStream } from './utils';
 import { promiseWithResolvers } from '../helpers/promise';
 import { DevicePersistenceOptions } from './devicePersistence';
+import type {
+  MediaStreamFilter,
+  MediaStreamFilterRegistrationResult,
+} from './filters';
 import { of } from 'rxjs';
 
 export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState> {
@@ -42,6 +46,7 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
   private soundDetectorDeviceId?: string;
   private noAudioDetectorCleanup?: () => Promise<void>;
   private noiseCancellation: INoiseCancellation | undefined;
+  private noiseCancellationConcurrencyTag = Symbol('noiseCancellation');
   private startedNoiseCancellation?: Omit<
     StartNoiseCancellationRequest,
     'sessionId'
@@ -246,7 +251,15 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
    *
    * @param noiseCancellation - a noise cancellation instance to use.
    */
-  async enableNoiseCancellation(noiseCancellation: INoiseCancellation) {
+  enableNoiseCancellation(noiseCancellation: INoiseCancellation) {
+    return withoutConcurrency(this.noiseCancellationConcurrencyTag, () =>
+      this.installNoiseCancellation(noiseCancellation),
+    );
+  }
+
+  private installNoiseCancellation = async (
+    noiseCancellation: INoiseCancellation,
+  ) => {
     const { ownCapabilities, settings } = this.call.state;
     const hasNoiseCancellationCapability = ownCapabilities.includes(
       OwnCapability.ENABLE_NOISE_CANCELLATION,
@@ -334,34 +347,96 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
       }
     } catch (e) {
       this.logger.warn('Failed to enable noise cancellation', e);
-      await this.disableNoiseCancellation().catch((err) => {
+      await this.removeNoiseCancellation().catch((err) => {
         this.logger.warn('Failed to disable noise cancellation', err);
       });
       throw e;
     }
+  };
+
+  /**
+   * Registers a custom microphone filter, removing web noise cancellation first.
+   */
+  override registerFilter(
+    filter: MediaStreamFilter,
+  ): MediaStreamFilterRegistrationResult {
+    if (
+      !this.unregisterNoiseCancellation &&
+      !hasPending(this.noiseCancellationConcurrencyTag)
+    ) {
+      return super.registerFilter(filter);
+    }
+
+    let registration: MediaStreamFilterRegistrationResult | undefined;
+    const registered = withoutConcurrency(
+      this.noiseCancellationConcurrencyTag,
+      async () => {
+        // Removal uses the device's filter queue, so finish it before
+        // registering the custom filter on that queue.
+        if (this.unregisterNoiseCancellation) {
+          await this.removeNoiseCancellation();
+        }
+        registration = super.registerFilter(filter);
+        await registration.registered;
+      },
+    );
+
+    return {
+      registered,
+      unregister: async () => {
+        await registered.catch(() => {});
+        await registration?.unregister();
+      },
+    };
   }
 
   /**
    * Disables noise cancellation for the microphone.
    */
-  async disableNoiseCancellation() {
-    await (this.unregisterNoiseCancellation?.() ?? Promise.resolve())
-      .then(() => this.noiseCancellation?.disable())
-      .then(() => {
-        this.noiseCancellationUnsubscribers.forEach((unsubscribe) =>
-          unsubscribe(),
-        );
-        this.noiseCancellationUnsubscribers = [];
-      })
-      .catch((err) => {
+  disableNoiseCancellation() {
+    return withoutConcurrency(this.noiseCancellationConcurrencyTag, () =>
+      this.removeNoiseCancellation().catch((err) => {
         this.logger.warn('Failed to unregister noise cancellation', err);
-      });
-
-    this.state.setNoiseCancellationStatus('disabled');
-
-    this.call.tracer.trace('noiseCancellation.disabled', true);
-    await this.notifyNoiseCancellationStopped();
+      }),
+    );
   }
+
+  private removeNoiseCancellation = async () => {
+    const noiseCancellation = this.noiseCancellation;
+    if (!noiseCancellation) return;
+
+    try {
+      await this.unregisterNoiseCancellation?.();
+    } catch (err) {
+      if (this.hasRegisteredFilter()) throw err;
+      // The old filter was removed, but restarting capture failed.
+      // Report it stopped before passing the failure back to the caller.
+      await this.finishNoiseCancellationRemoval(noiseCancellation);
+      throw err;
+    }
+
+    await this.finishNoiseCancellationRemoval(noiseCancellation);
+  };
+
+  private finishNoiseCancellationRemoval = async (
+    noiseCancellation: INoiseCancellation,
+  ) => {
+    const notification =
+      this.startedNoiseCancellation ?? this.describeNoiseCancellation();
+    this.noiseCancellation = undefined;
+    this.unregisterNoiseCancellation = undefined;
+    this.noiseCancellationRegistration = undefined;
+    this.noiseCancellationUnsubscribers.forEach((unsubscribe) => unsubscribe());
+    this.noiseCancellationUnsubscribers = [];
+
+    try {
+      await noiseCancellation.disable();
+    } finally {
+      this.state.setNoiseCancellationStatus('disabled');
+      this.call.tracer.trace('noiseCancellation.disabled', true);
+      await this.call.notifyNoiseCancellationStopped(notification);
+    }
+  };
 
   private describeNoiseCancellation = () => ({
     engine:
