@@ -267,12 +267,6 @@ export type StreamClientOptions = Partial<AxiosRequestConfig> & {
   persistUserOnConnectionFailure?: boolean;
 
   /**
-   * The WebSocket implementation to use. This is mainly useful for testing.
-   * In Node.js environment, you can use the `ws` package.
-   */
-  WebSocketImpl?: typeof WebSocket;
-
-  /**
    * Create Web Worker to initiate timer events like health checks. Can possibly prevent
    * timer throttling issues in inactive browser tabs.
    */

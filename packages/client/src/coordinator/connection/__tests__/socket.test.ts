@@ -149,9 +149,9 @@ describe('StreamClient over the coordinator socket', () => {
     requests = [];
     let variant = 0;
     provider = vi.fn(async () => tokenFor('jane', variant++));
+    vi.stubGlobal('WebSocket', FakeWebSocket);
     client = new StreamClient('key', {
       baseURL: 'https://video.example.com',
-      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
     });
     vi.spyOn(client.logger, 'warn').mockImplementation(() => {});
     vi.spyOn(client.logger, 'info').mockImplementation(() => {});
@@ -168,6 +168,7 @@ describe('StreamClient over the coordinator socket', () => {
     await client.disconnectUser(0);
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('connects with the auth frame and resolves with connection.ok', async () => {
@@ -418,7 +419,6 @@ describe('StreamClient over the coordinator socket', () => {
   it('connects again when connectUser is retried after a failure that kept the user', async () => {
     client = new StreamClient('key', {
       baseURL: 'https://video.example.com',
-      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
       persistUserOnConnectionFailure: true,
     });
     vi.spyOn(client.logger, 'warn').mockImplementation(() => {});
@@ -531,25 +531,20 @@ describe('StreamClient over the coordinator socket', () => {
     await client.disconnectUser(0);
     client = new StreamClient('key', {
       baseURL: 'https://video.example.com',
-      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
     });
     vi.spyOn(client.logger, 'warn').mockImplementation(() => {});
     vi.spyOn(client.logger, 'info').mockImplementation(() => {});
 
-    try {
-      await connect();
-      // several drops in a row: the next dial is seconds away
-      FakeWebSocket.latest().drop();
-      for (let i = 0; i < 4; i++) (await redial()).drop();
-      const count = FakeWebSocket.instances.length;
-      expect(onForeground.size).toBe(1);
+    await connect();
+    // several drops in a row: the next dial is seconds away
+    FakeWebSocket.latest().drop();
+    for (let i = 0; i < 4; i++) (await redial()).drop();
+    const count = FakeWebSocket.instances.length;
+    expect(onForeground.size).toBe(1);
 
-      onForeground.forEach((cb) => cb());
-      await vi.advanceTimersByTimeAsync(20);
-      expect(FakeWebSocket.instances.length).toBe(count + 1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    onForeground.forEach((cb) => cb());
+    await vi.advanceTimersByTimeAsync(20);
+    expect(FakeWebSocket.instances.length).toBe(count + 1);
   });
 });
 

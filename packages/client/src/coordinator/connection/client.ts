@@ -10,7 +10,6 @@ import {
   CoordinatorSocket,
   NetworkMonitor,
   TokenManager,
-  type WebSocketConstructor,
 } from '@stream-io/coordinator-socket';
 import {
   addConnectionEventListeners,
@@ -353,8 +352,6 @@ export class StreamClient {
       logger: this.logger,
       network: this.network,
       timers: getTimers(),
-      WebSocketImpl: this.options.WebSocketImpl as
-        WebSocketConstructor | undefined,
       timing: { connectTimeoutMs: this.defaultWSTimeout },
     });
     socket.on('*', this.dispatchEvent);
