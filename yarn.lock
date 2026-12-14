@@ -7105,6 +7105,7 @@ __metadata:
     expo-router: "npm:~58.0.23"
     expo-splash-screen: "npm:~58.0.10"
     expo-system-ui: "npm:~58.0.6"
+    expo-video: "npm:~58.0.14"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.0"
