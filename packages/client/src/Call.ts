@@ -1177,6 +1177,7 @@ export class Call {
    * @param data the data to create the call with.
    */
   getOrCreate = async (data?: GetOrCreateCallRequest) => {
+    const getOrCreateLeaveGeneration = this.leaveGeneration;
     await this.setup();
 
     const response = await this.api.getOrCreate(data);
@@ -1184,7 +1185,10 @@ export class Call {
     this.updateFromCallStateResponse(response);
 
     if (data?.ring) {
-      this.setRingId(response.ring_id);
+      // a ring id that answers after a leave must not outlive it
+      if (this.leaveGeneration === getOrCreateLeaveGeneration) {
+        this.setRingId(response.ring_id);
+      }
       this.ringingSubject.next(true);
     }
 
