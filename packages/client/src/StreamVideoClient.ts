@@ -2,6 +2,7 @@ import { Call } from './Call';
 import { VideoApi } from './gen/coordinator/video/VideoApi';
 import { ApiClient } from './coordinator/connection/api-client';
 import { StreamClient } from './coordinator/connection/client';
+import { isFinalConnectionError } from './coordinator/connection/socket';
 import { CallingState, ClientState } from './store';
 import type {
   CallCreatedEvent,
@@ -366,7 +367,10 @@ export class StreamVideoClient {
           } catch (err) {
             this.logger.warn(`Failed to connect a user (${attempt})`, err);
             errorQueue.push(err as Error);
-            if (attempt === maxConnectUserRetries - 1) {
+            if (
+              attempt === maxConnectUserRetries - 1 ||
+              isFinalConnectionError(err)
+            ) {
               reporter.closeCoordinatorWs();
               onConnectUserError?.(err as Error, errorQueue);
               throw err;

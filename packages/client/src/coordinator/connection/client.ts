@@ -332,7 +332,11 @@ export class StreamClient {
       // video's own ConnectedEvent brands its nanosecond timestamps
       return connected as unknown as ConnectedEvent;
     } catch (err) {
-      throw toConnectionError(err);
+      const state = socket.state.getLatestValue();
+      throw toConnectionError(
+        err,
+        state.kind === 'closed' && state.reason === 'refused',
+      );
     }
   };
 
@@ -355,10 +359,17 @@ export class StreamClient {
       timing: { connectTimeoutMs: this.defaultWSTimeout },
     });
     socket.on('*', this.dispatchEvent);
-    this.stopReportingConnectionChanges = reportConnectionChanges(
-      socket,
-      this.dispatchEvent,
-    );
+    const stopReporting = reportConnectionChanges(socket, this.dispatchEvent);
+    // a closed socket's handshake is stale: the next connectUser starts over
+    const stopForgetting = socket.state.subscribe((state) => {
+      if (state.kind === 'closed' && this.socket === socket) {
+        this.connectUserTask = null;
+      }
+    });
+    this.stopReportingConnectionChanges = () => {
+      stopReporting();
+      stopForgetting();
+    };
     return socket;
   };
 
@@ -391,17 +402,18 @@ export class StreamClient {
 
     this.anonymous = false;
 
-    const { socket } = this;
+    // detached before the wait: a user who connects meanwhile gets fresh ones
+    const { socket, stopReportingConnectionChanges, tokenManager } = this;
     this.socket = undefined;
     this.connectUserTask = null;
-    await socket?.disconnect(timeout);
-    this.stopReportingConnectionChanges?.();
     this.stopReportingConnectionChanges = undefined;
-    socket?.dispose();
-    removeConnectionEventListeners(this.updateNetworkConnectionStatus);
-
-    this.tokenManager?.reset();
     this.tokenManager = undefined;
+    stopReportingConnectionChanges?.();
+    removeConnectionEventListeners(this.updateNetworkConnectionStatus);
+    tokenManager?.reset();
+
+    await socket?.disconnect(timeout);
+    socket?.dispose();
   };
 
   /**
@@ -447,7 +459,7 @@ export class StreamClient {
   /**
    * Holds the user's token, or asks `tokenOrProvider` for it from now on.
    * Throws when it is neither a token nor a token provider. Whether a token belongs to the
-   * user is checked by the WebSocket, before it dials.
+   * user is checked by the token manager, for the WebSocket and the requests alike.
    */
   private setTokenOrProvider = (
     tokenOrProvider: TokenOrProvider,
@@ -461,18 +473,24 @@ export class StreamClient {
     const validate = (token: unknown) => validateToken(token, isAnonymous);
     validate(tokenOrProvider);
 
+    // the token manager rejects a token that is not for the connected user
+    const userId = isAnonymous ? undefined : this.userID;
     if (typeof tokenOrProvider === 'string') {
       const token = tokenOrProvider;
       this.tokenManager = new TokenManager(() => token, {
         refreshable: false,
+        userId,
       });
     } else if (isFunction(tokenOrProvider)) {
       const provider = tokenOrProvider;
-      this.tokenManager = new TokenManager(async () => {
-        const token = await provider();
-        validate(token);
-        return token;
-      });
+      this.tokenManager = new TokenManager(
+        async () => {
+          const token = await provider();
+          validate(token);
+          return token;
+        },
+        { userId },
+      );
     }
   };
 
@@ -556,11 +574,21 @@ export class StreamClient {
       publicEndpoint?: boolean;
     } = {},
   ): Promise<AxiosResponse<T>> => {
+    if (!options.publicEndpoint) await this.guestUserCreatePromise;
+    // the request belongs to the user it started with, never to one who connects meanwhile
+    const { tokenManager } = this;
+    const assertSameUser = (when: string, cause?: unknown) => {
+      if (tokenManager && tokenManager !== this.tokenManager) {
+        const message = `The user was disconnected before the request was ${when}`;
+        throw new Error(message, { cause });
+      }
+    };
     if (!options.publicEndpoint) {
-      await this.guestUserCreatePromise;
-      await this.tokenManager?.getToken();
+      await tokenManager?.getToken();
+      assertSameUser('sent');
       // requests carry the id of the live connection
       await this.connectionId();
+      assertSameUser('sent');
     }
     const requestConfig = this._enrichAxiosOptions(options);
     const sentToken = this._getToken();
@@ -608,7 +636,6 @@ export class StreamClient {
 
       const { data: responseData, status } = response;
       const isTokenExpired = responseData.code === KnownCodes.TOKEN_EXPIRED;
-      const { tokenManager } = this;
       if (isTokenExpired && tokenManager?.refreshable) {
         this.logger.warn(
           `client:${type}: url: ${url}`,
@@ -617,14 +644,10 @@ export class StreamClient {
         if (this.consecutiveFailures > 1) {
           await sleep(retryInterval(this.consecutiveFailures));
         }
-        if (tokenManager !== this.tokenManager) {
-          throw new Error(
-            'The user was disconnected before the request was retried',
-            { cause: e },
-          );
-        }
+        assertSameUser('retried', e);
         // refresh and retry the request; the WebSocket shares the new token
         await tokenManager.refresh(sentToken);
+        assertSameUser('retried', e);
         return await this.doAxiosRequest<T, D>(type, url, data, options);
       } else {
         this.logger.error(
@@ -767,7 +790,7 @@ const validateToken = (tokenOrProvider: unknown, isAnonymous: boolean) => {
   if (typeof tokenOrProvider !== 'string' && !isFunction(tokenOrProvider)) {
     throw new Error('User token should either be a string or a function');
   }
-  // the WebSocket checks that a connected user's token is theirs
+  // the token manager checks that a connected user's token is theirs
   if (!isAnonymous || typeof tokenOrProvider !== 'string') return;
 
   if (!getUserFromToken(tokenOrProvider)) {

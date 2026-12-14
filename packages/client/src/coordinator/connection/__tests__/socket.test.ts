@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InternalAxiosRequestConfig } from 'axios';
 import { CoordinatorSocketError } from '@stream-io/coordinator-socket';
 import { StreamClient } from '../client';
-import { toConnectionError } from '../socket';
+import { isFinalConnectionError, toConnectionError } from '../socket';
 import type { StreamVideoEvent } from '../types';
 import { KnownCodes } from '../utils';
 
@@ -388,6 +388,98 @@ describe('StreamClient over the coordinator socket', () => {
     await vi.runAllTimersAsync();
     await failed;
     expect(requests).toHaveLength(2);
+  });
+
+  it('does not retry a refused request for a user who connected during the refresh', async () => {
+    let releaseRefresh: (token: string) => void = () => {};
+    provider.mockImplementationOnce(async () => tokenFor('jane', 0));
+    provider.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (releaseRefresh = resolve)),
+    );
+    await connect();
+    client.axiosInstance.defaults.adapter = async (config) => {
+      requests.push(config);
+      return Promise.reject({
+        response: {
+          status: 401,
+          data: { code: KnownCodes.TOKEN_EXPIRED, message: 'expired' },
+          headers: {},
+        },
+      });
+    };
+    vi.spyOn(client.logger, 'error').mockImplementation(() => {});
+
+    const sent = request();
+    const failed = expect(sent).rejects.toThrow(
+      'The user was disconnected before the request was retried',
+    );
+    await vi.waitUntil(() => provider.mock.calls.length === 2);
+
+    await client.disconnectUser(0);
+    const john = client.connectUser({ id: 'john' }, async () =>
+      tokenFor('john'),
+    );
+    (await nextSocket()).accept('conn-john');
+    await john;
+    releaseRefresh(tokenFor('jane', 1));
+
+    await failed;
+    expect(requests).toHaveLength(1);
+  });
+
+  it('connects again with new credentials after the socket gave up on the token', async () => {
+    await connect();
+    FakeWebSocket.latest().drop();
+    for (let i = 0; i < 3; i++) {
+      (await redial()).refuse(KnownCodes.TOKEN_EXPIRED);
+    }
+    await flush();
+    expect(client.socket?.state.getLatestValue().kind).toBe('closed');
+
+    const again = client.connectUser({ id: 'jane' }, provider);
+    (await nextSocket()).accept('conn-again');
+
+    await expect(again).resolves.toMatchObject({ connection_id: 'conn-again' });
+    expect(client._getConnectionID()).toBe('conn-again');
+  });
+
+  it('leaves a user who connects during disconnectUser alone', async () => {
+    await connect();
+    const leaving = client.disconnectUser(1000);
+    const john = client.connectUser({ id: 'john' }, async () =>
+      tokenFor('john'),
+    );
+    (await nextSocket()).accept('conn-john');
+    await john;
+    await vi.advanceTimersByTimeAsync(1000);
+    await leaving;
+
+    expect(client.tokenManager?.token).toBe(tokenFor('john'));
+    events = [];
+    FakeWebSocket.latest().drop();
+    (await redial()).accept('conn-john-2');
+    expect(connectionEvents()).toEqual([
+      'changed:true',
+      'connection.recovered',
+    ]);
+  });
+
+  it('marks connectUser failed for good when the socket gives up', async () => {
+    const connected = client.connectUser({ id: 'jane' }, tokenFor('jane'));
+    const rejected = connected.catch((err: Error) => err);
+    (await nextSocket()).refuse(KnownCodes.TOKEN_EXPIRED);
+
+    expect(isFinalConnectionError(await rejected)).toBe(true);
+  });
+
+  it('does not mark a connectUser timeout as final', async () => {
+    client.defaultWSTimeout = 1000;
+    const connected = client.connectUser({ id: 'jane' }, provider);
+    const rejected = connected.catch((err: Error) => err);
+    await nextSocket();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(isFinalConnectionError(await rejected)).toBe(false);
   });
 
   it('refreshes a token the socket refused, for the requests too', async () => {

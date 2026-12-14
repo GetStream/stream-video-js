@@ -79,21 +79,40 @@ export const reportConnectionChanges = (
 };
 
 /**
+ * Why `connectUser()` failed. `final` when the socket gave up for good: the coordinator refused
+ * the credentials, or the token is not for the user, so another attempt with them fails the same way.
+ */
+export class CoordinatorConnectionError extends Error {
+  readonly final: boolean;
+
+  constructor(message: string, options: { cause: unknown; final: boolean }) {
+    super(message, { cause: options.cause });
+    this.final = options.final;
+  }
+}
+
+/** Whether `connectUser()` failed for good, so that retrying it would only fail again. */
+export const isFinalConnectionError = (error: unknown): boolean =>
+  error instanceof CoordinatorConnectionError && error.final;
+
+/**
  * The error `connectUser()` rejects with when the socket cannot connect: a JSON summary in the
  * message, as the SDK always reported it, and the socket's error as the `cause`.
+ *
+ * @param final - whether the socket closed for good.
  */
-export const toConnectionError = (error: unknown): Error => {
+export const toConnectionError = (error: unknown, final = false): Error => {
   if (!(error instanceof CoordinatorSocketError)) return error as Error;
   if (error.kind === 'token-provider') {
-    return new Error(
+    return new CoordinatorConnectionError(
       `Call to tokenProvider failed with message: ${error.cause ?? error.message}`,
-      { cause: error },
+      { cause: error, final },
     );
   }
   if (error.kind === 'token-mismatch') {
-    return new Error(
+    return new CoordinatorConnectionError(
       'userToken does not have a user_id or is not matching with user.id',
-      { cause: error },
+      { cause: error, final },
     );
   }
   const reason =
@@ -102,13 +121,13 @@ export const toConnectionError = (error: unknown): Error => {
       ? error.cause
       : error;
   const refused = reason.kind === 'refused';
-  return new Error(
+  return new CoordinatorConnectionError(
     JSON.stringify({
       code: refused ? reason.code : (reason.closeCode ?? ''),
       StatusCode: refused ? reason.statusCode : '',
       message: reason.message,
       isWSFailure: !refused,
     }),
-    { cause: error },
+    { cause: error, final },
   );
 };
