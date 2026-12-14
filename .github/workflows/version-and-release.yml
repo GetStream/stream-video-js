@@ -80,7 +80,6 @@ jobs:
           git config user.email "<>"
           yarn release
 
-  # Pilot of CHA-7859: a CycloneDX SBOM on the GitHub release of each package. It must not hold up a release yet.
   # A job of its own, so that the SBOM tool runs without the npm publishing permission.
   sbom:
     name: Attach the SBOMs
@@ -120,25 +119,36 @@ jobs:
         if: steps.release.outputs.tags != ''
         run: yarn install --immutable
 
-      - name: Generate the SBOMs
+      - name: Find the released packages
+        id: packages
         if: steps.release.outputs.tags != ''
         env:
           TAGS: ${{ steps.release.outputs.tags }}
         run: |
-          mkdir "$RUNNER_TEMP/sbom"
-          for dir in packages/*/; do
-            tag=$(node -p "const p = require('./${dir}package.json'); p.name + '-' + p.version")
-            case " $TAGS " in *" $tag "*) ;; *) continue ;; esac
-            sbom="$RUNNER_TEMP/sbom/${tag#@stream-io/}.cdx.json"
-            (cd "$dir" && yarn dlx -q @cyclonedx/yarn-plugin-cyclonedx@3.4.0 --production --spec-version 1.6 --mc-type library --output-file "$sbom")
-            echo "$tag $sbom" >> "$RUNNER_TEMP/sbom/releases.txt"
-          done
+          {
+            echo 'dirs<<EOF'
+            for dir in packages/*/; do
+              tag=$(node -p "const p = require('./${dir}package.json'); p.name + '-' + p.version")
+              case " $TAGS " in *" $tag "*) echo "$dir" ;; esac
+            done
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Generate the SBOMs
+        id: sbom
+        if: steps.packages.outputs.dirs != ''
+        uses: GetStream/stream-actions-js/sbom@eb117bdbdfd0561e62408684c2fd37b2aacfe866 # main
+        with:
+          packages: ${{ steps.packages.outputs.dirs }}
 
       - name: Upload the SBOMs
-        if: steps.release.outputs.tags != ''
+        if: steps.packages.outputs.dirs != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SBOM: ${{ steps.sbom.outputs.directory }}
         run: |
-          while read -r tag sbom; do
-            gh release upload "$tag" "$sbom" --repo "$GITHUB_REPOSITORY" --clobber
-          done < "$RUNNER_TEMP/sbom/releases.txt"
+          # Each file is named <name without its scope>-<version>.cdx.json, and each release is tagged <name>-<version>.
+          while read -r name file; do
+            version=$(basename "$file" .cdx.json)
+            gh release upload "$name-${version#"${name#@*/}-"}" "$file" --repo "$GITHUB_REPOSITORY" --clobber
+          done < "$SBOM/files.txt"
