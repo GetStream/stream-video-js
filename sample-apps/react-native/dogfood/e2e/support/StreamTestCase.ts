@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach } from '@jest/globals';
 import { disableHeadsUpNotifications } from './AndroidDevice';
+import { dismissAnrDialog } from './AndroidSystemDialogs';
 import { ParticipantRobot } from '../robots/ParticipantRobot';
 import { UserRobot } from '../robots/UserRobot';
 
@@ -20,6 +21,7 @@ export const setUpStreamTestCase = () => {
   });
   beforeEach(async () => {
     testCase.participantRobot = new ParticipantRobot();
+    dismissAnrDialog();
     // A call's timers and WebRTC keep the app busy. The robots explicitly wait for each transition.
     await device.launchApp({
       newInstance: true,

@@ -60,7 +60,11 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
           disable-animations: true
           working-directory: sample-apps/react-native/dogfood
-          script: yarn e2e:test -c android.att.release --record-logs failing --take-screenshots failing
+          # A freshly booted CI emulator is slow enough for System UI or the launcher to hit an ANR.
+          # Its dialog takes window focus, and every test then fails waiting for the app's window.
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            yarn e2e:test -c android.att.release --record-logs failing --take-screenshots failing
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
