@@ -183,6 +183,13 @@ export interface AbsentMetric {
   reason: string;
 }
 
+export interface AcceptCallRequest {
+  /**
+   * The ring being accepted, as received in the call.ring event or push notification
+   */
+  ring_id?: string;
+}
+
 export interface AcceptCallResponse {
   /**
    * Duration of the request in milliseconds
@@ -2171,6 +2178,10 @@ export interface GetOrCreateCallResponse {
    */
   call: CallResponse;
   /**
+   * The ring this request sent, present only when the request had ring=true and a ring was sent
+   */
+  ring_id?: string;
+  /**
    * MemberResponse is the payload for a member of a call.
    */
   membership?: MemberResponse;
@@ -2473,6 +2484,10 @@ export interface JoinCallRequest {
    */
   ring?: boolean;
   /**
+   * The ring this join answers, as received in the call.ring event, push notification or ring response
+   */
+  ring_id?: string;
+  /**
    * SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
    */
   unified_session_id?: string;
@@ -2502,6 +2517,10 @@ export interface JoinCallResponse {
   call: CallResponse;
   credentials: Credentials;
   stats_options: StatsOptions;
+  /**
+   * The ring this request sent, present only when the request had ring=true and a ring was sent
+   */
+  ring_id?: string;
   /**
    * MemberResponse is the payload for a member of a call.
    */
@@ -3589,6 +3608,10 @@ export interface RejectCallRequest {
    * Reason for rejecting the call
    */
   reason?: string;
+  /**
+   * The ring being rejected, as received in the call.ring event or push notification
+   */
+  ring_id?: string;
 }
 
 export interface RejectCallResponse {

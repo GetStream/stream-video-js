@@ -1,0 +1,285 @@
+/**
+ * @vitest-environment happy-dom
+ */
+
+import '../rtc/__tests__/mocks/webrtc.mocks';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fromPartial } from '@total-typescript/shoehorn';
+import { Call } from '../Call';
+import { StreamClient } from '../coordinator/connection/client';
+import { ApiClient } from '../coordinator/connection/api-client';
+import { VideoApi } from '../gen/coordinator/video/VideoApi';
+import { ClientEventReporter } from '../reporting';
+import { generateUUIDv4 } from '../coordinator/connection/utils';
+import { CallingState, ClientState } from '../store';
+import { StreamVideoClient } from '../StreamVideoClient';
+import type {
+  CallRingEvent,
+  GetOrCreateCallResponse,
+  JoinCallRequest,
+  JoinCallResponse,
+  RingCallResponse,
+} from '../gen/coordinator';
+import { CallRingPayload } from './data';
+
+const ME = 'jane';
+
+const createCall = (ringing = false) => {
+  const clientState = new ClientState();
+  clientState.setConnectedUser(fromPartial({ id: ME }));
+  const streamClient = new StreamClient('abc');
+  return new Call({
+    type: 'default',
+    id: generateUUIDv4(),
+    streamClient,
+    videoApi: new VideoApi(new ApiClient(streamClient)),
+    clientEventReporter: new ClientEventReporter({
+      streamClient,
+      enabled: false,
+    }),
+    clientState,
+    ringing,
+  });
+};
+
+const ringEvent = (call: Call, ring_id?: string): CallRingEvent => ({
+  ...CallRingPayload,
+  call_cid: call.cid,
+  call: {
+    ...CallRingPayload.call,
+    type: call.type,
+    id: call.id,
+    cid: call.cid,
+  },
+  ring_id,
+});
+
+const callResponse = (call: Call, ring_id?: string) =>
+  fromPartial<GetOrCreateCallResponse & JoinCallResponse>({
+    call: { ...CallRingPayload.call, type: call.type, id: call.id },
+    members: [],
+    own_capabilities: [],
+    ...(ring_id && { ring_id }),
+  });
+
+describe('Call ring id', () => {
+  let call: Call;
+
+  beforeEach(() => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      headers: { get: () => 'AMS1-P2' },
+    } as unknown as Response);
+    // the speaker watches for device changes; happy-dom has no mediaDevices
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      mediaDevices: {
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+      },
+    });
+    call = createCall(true);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Mocks the accept, reject and join requests and returns their spies. */
+  const mockRequests = (target: Call) => ({
+    accept: vi
+      .spyOn(target.api, 'accept')
+      .mockResolvedValue(fromPartial({ duration: '1ms' })),
+    reject: vi
+      .spyOn(target.api, 'reject')
+      .mockResolvedValue(fromPartial({ duration: '1ms' })),
+    join: vi.spyOn(target.api, 'join').mockResolvedValue(callResponse(target)),
+  });
+
+  describe('sources', () => {
+    it('is unknown on a new call', () => {
+      expect(call.ringId).toBeUndefined();
+    });
+
+    it('takes it from the call.ring event before anything is awaited', async () => {
+      const update = call.updateFromRingingEvent(ringEvent(call, 'ring-1'));
+      expect(call.ringId).toBe('ring-1');
+      await update;
+    });
+
+    it('takes it from the ring() response', async () => {
+      vi.spyOn(call.api, 'ring').mockResolvedValue(
+        fromPartial<RingCallResponse>({ members_ids: [], ring_id: 'ring-2' }),
+      );
+      await call.ring();
+      expect(call.ringId).toBe('ring-2');
+    });
+
+    it('takes it from getOrCreate() when the request rang', async () => {
+      vi.spyOn(call.api, 'getOrCreate').mockResolvedValue(
+        callResponse(call, 'ring-3'),
+      );
+      await call.getOrCreate({ ring: true });
+      expect(call.ringId).toBe('ring-3');
+    });
+
+    it('ignores a ring id in getOrCreate() when the request did not ring', async () => {
+      vi.spyOn(call.api, 'getOrCreate').mockResolvedValue(
+        callResponse(call, 'ring-3'),
+      );
+      await call.getOrCreate();
+      expect(call.ringId).toBeUndefined();
+    });
+
+    it('takes it from the join response when the join rang', async () => {
+      const caller = createCall();
+      const { join } = mockRequests(caller);
+      join.mockResolvedValue(callResponse(caller, 'ring-4'));
+      await caller.doJoinRequest({ ring: true });
+      expect(caller.ringId).toBe('ring-4');
+    });
+
+    it('takes it from setRingId()', () => {
+      call.setRingId('ring-5');
+      expect(call.ringId).toBe('ring-5');
+    });
+
+    it('lets a newer ring replace an older one', async () => {
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-old'));
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-new'));
+      expect(call.ringId).toBe('ring-new');
+
+      call.setRingId('ring-from-push');
+      expect(call.ringId).toBe('ring-from-push');
+    });
+
+    it('keeps a known ring id when a source carries none', async () => {
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-1'));
+      await call.updateFromRingingEvent(ringEvent(call));
+      call.setRingId(undefined);
+      call.setRingId('');
+      expect(call.ringId).toBe('ring-1');
+    });
+
+    it('does not keep a ring id that arrives after a leave', async () => {
+      let answer!: (r: RingCallResponse) => void;
+      vi.spyOn(call.api, 'ring').mockReturnValue(
+        new Promise((resolve) => (answer = resolve)) as never,
+      );
+      const ringing = call.ring();
+      await call.leave();
+      answer(fromPartial({ members_ids: [], ring_id: 'ring-late' }));
+      await ringing;
+      expect(call.ringId).toBeUndefined();
+    });
+  });
+
+  describe('requests', () => {
+    it('sends it on accept', async () => {
+      const { accept } = mockRequests(call);
+      call.setRingId('ring-1');
+      await call.accept();
+      expect(accept).toHaveBeenCalledWith({ ring_id: 'ring-1' });
+    });
+
+    it('sends it on reject, next to the reason', async () => {
+      const { reject } = mockRequests(call);
+      call.setRingId('ring-1');
+      await call.reject({ reason: 'busy' });
+      expect(reject).toHaveBeenCalledWith({
+        reason: 'busy',
+        ring_id: 'ring-1',
+      });
+    });
+
+    it('sends it on the join request', async () => {
+      const { join } = mockRequests(call);
+      call.setRingId('ring-1');
+      await call.doJoinRequest();
+      const request: JoinCallRequest = join.mock.calls[0][0];
+      expect(request.ring_id).toBe('ring-1');
+    });
+
+    it('sends the newest ring id', async () => {
+      const { accept } = mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-old'));
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-new'));
+      await call.accept();
+      expect(accept).toHaveBeenCalledWith({ ring_id: 'ring-new' });
+    });
+
+    it('sends it on the join and on the accept that the join makes', async () => {
+      const { accept, join } = mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-1'));
+      await call.doJoinRequest();
+      expect(join.mock.calls[0][0].ring_id).toBe('ring-1');
+      expect(accept).toHaveBeenCalledWith({ ring_id: 'ring-1' });
+    });
+
+    it('sends nothing when no ring id is known', async () => {
+      const { accept, reject, join } = mockRequests(call);
+      await call.accept();
+      await call.reject();
+      await call.doJoinRequest();
+      expect(accept).toHaveBeenCalledWith();
+      expect(reject).toHaveBeenCalledWith({ reason: 'decline' });
+      expect(join.mock.calls[0][0]).not.toHaveProperty('ring_id');
+    });
+  });
+
+  describe('leave', () => {
+    it('clears it', async () => {
+      mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-1'));
+      await call.leave();
+      expect(call.state.callingState).toBe(CallingState.LEFT);
+      expect(call.ringId).toBeUndefined();
+    });
+
+    it('still sends it on the reject that leave() makes', async () => {
+      const { reject } = mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-1'));
+      expect(call.state.callingState).toBe(CallingState.RINGING);
+      await call.leave({ reject: true, reason: 'decline' });
+      await vi.waitFor(() =>
+        expect(reject).toHaveBeenCalledWith({
+          reason: 'decline',
+          ring_id: 'ring-1',
+        }),
+      );
+      expect(call.ringId).toBeUndefined();
+    });
+  });
+
+  describe('busy reject of an incoming ring', () => {
+    it('sends the ring id of the ring it rejects', async () => {
+      const client = new StreamVideoClient({
+        apiKey: 'abc',
+        options: { rejectCallWhenBusy: true },
+      });
+      client.state.setConnectedUser(fromPartial({ id: ME }));
+      // a ringing call in progress makes the user busy
+      const ongoing = fromPartial<Call>({
+        cid: 'default:ongoing',
+        ringing: true,
+        state: { callingState: CallingState.JOINED },
+      });
+      client.state.setCalls([ongoing]);
+      const rejectCall = vi
+        .spyOn(VideoApi.prototype, 'rejectCall')
+        .mockResolvedValue(fromPartial({ duration: '1ms' }));
+
+      await client['initCallFromEvent']({
+        ...CallRingPayload,
+        ring_id: 'ring-busy',
+      });
+
+      expect(rejectCall).toHaveBeenCalledWith(expect.anything(), {
+        reason: 'busy',
+        ring_id: 'ring-busy',
+      });
+    });
+  });
+});
