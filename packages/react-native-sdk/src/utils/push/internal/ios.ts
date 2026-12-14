@@ -2,7 +2,7 @@ import { videoLoggerSystem } from '@stream-io/video-client';
 import { Platform } from 'react-native';
 import { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { getCallingxLib } from '../libs/callingx';
-import { pushUnsubscriptionCallbacks } from './constants';
+import { pushRingIds, pushUnsubscriptionCallbacks } from './constants';
 import { canListenToWS, shouldCallBeClosed } from './utils';
 
 export const onVoipNotificationReceived = async (
@@ -47,6 +47,9 @@ export const onVoipNotificationReceived = async (
     return;
   }
 
+  const ring_id: string | undefined = notification?.stream?.ring_id;
+  if (ring_id) pushRingIds.set(call_cid, ring_id);
+
   const callingx = getCallingxLib();
   if (pushUnsubscriptionCallbacks.has(call_cid)) {
     logger.debug(
@@ -64,6 +67,7 @@ export const onVoipNotificationReceived = async (
   }
 
   const callFromPush = await client.onRingingCall(call_cid);
+  callFromPush.setRingId(ring_id);
 
   function closeCallIfNecessary() {
     const { mustEndCall, endCallReason } = shouldCallBeClosed(

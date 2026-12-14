@@ -5,7 +5,7 @@ import {
   videoLoggerSystem,
 } from '@stream-io/video-client';
 import type { StreamVideoConfig } from '../../StreamVideoRN/types';
-import { pushUnsubscriptionCallbacks } from './constants';
+import { pushRingIds, pushUnsubscriptionCallbacks } from './constants';
 import { AppState, Platform } from 'react-native';
 import type {
   EndCallReason,
@@ -78,6 +78,10 @@ export const processCallFromPushInBackground = async (
    */
   onIOSActionCanBeFulfilled: (didFail: boolean) => void,
 ) => {
+  // the ring this action answers, if its push carried one: the action itself carries only the cid
+  const ring_id = pushRingIds.get(call_cid);
+  pushRingIds.delete(call_cid);
+
   let videoClient: StreamVideoClient | undefined;
 
   try {
@@ -128,6 +132,7 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
       return;
     }
+    callFromPush.setRingId(ring_id);
     // Don't await anything before join(): the state could change and the failure path would end a live call.
     try {
       onIOSActionCanBeFulfilled(false);
@@ -173,6 +178,7 @@ export const processCallFromPushInBackground = async (
       (member) => member.user_id === callFromPush.currentUserId,
     );
     const reject = canReject && isCurrentUserMember;
+    if (reject) callFromPush.setRingId(ring_id);
     logger.debug(
       `declining call from push notification with callCid: ${callFromPush.cid} reject: ${reject}`,
     );

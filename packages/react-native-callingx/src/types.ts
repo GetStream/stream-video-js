@@ -423,6 +423,8 @@ export type RingCallPushPayload = {
   created_by_display_name?: string;
   call_display_name?: string;
   receiver_id?: string;
+  /** The id of this ring of the call, sent back when the call is accepted, declined or joined. */
+  ring_id?: string;
   video?: string;
   version?: string;
 };
