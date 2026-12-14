@@ -89,7 +89,7 @@ const createPlayer = () => {
     onAutoplayBlocked: () => {},
   });
   player.start();
-  return { player, native: natives[0], states, errors };
+  return { player, native: natives[0]!, states, errors };
 };
 
 /** The native player plays with media ready. */
@@ -176,7 +176,7 @@ describe('ExpoVideoPlayer', () => {
     player.start();
 
     expect(natives).toHaveLength(1);
-    expect(natives[0].play).not.toHaveBeenCalled();
+    expect(natives[0]!.play).not.toHaveBeenCalled();
   });
 
   it('reports ended', () => {
