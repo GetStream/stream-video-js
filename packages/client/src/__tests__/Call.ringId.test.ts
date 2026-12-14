@@ -163,6 +163,19 @@ describe('Call ring id', () => {
       expect(call.ringId).toBe('ring-1');
     });
 
+    it('does not keep a getOrCreate() ring id that arrives after a leave', async () => {
+      let answer!: (r: GetOrCreateCallResponse) => void;
+      vi.spyOn(call.api, 'getOrCreate').mockReturnValue(
+        new Promise((resolve) => (answer = resolve)) as never,
+      );
+      const creating = call.getOrCreate({ ring: true });
+      await vi.waitFor(() => expect(call.api.getOrCreate).toHaveBeenCalled());
+      await call.leave();
+      answer(callResponse(call, 'ring-late'));
+      await creating;
+      expect(call.ringId).toBeUndefined();
+    });
+
     it('does not keep a ring id that arrives after a leave', async () => {
       let answer!: (r: RingCallResponse) => void;
       vi.spyOn(call.api, 'ring').mockReturnValue(
@@ -254,6 +267,46 @@ describe('Call ring id', () => {
   });
 
   describe('busy reject of an incoming ring', () => {
+    it('sends the ring id when the rung call is already in the store', async () => {
+      const client = new StreamVideoClient({
+        apiKey: 'abc',
+        options: { rejectCallWhenBusy: true },
+      });
+      client.state.setConnectedUser(fromPartial({ id: ME }));
+      const ongoing = fromPartial<Call>({
+        cid: 'default:ongoing',
+        ringing: true,
+        state: { callingState: CallingState.JOINED },
+      });
+      const [type, id] = CallRingPayload.call_cid.split(':');
+      const stored = new Call({
+        type,
+        id,
+        streamClient: client.streamClient,
+        videoApi: client['api'],
+        clientEventReporter: new ClientEventReporter({
+          streamClient: client.streamClient,
+          enabled: false,
+        }),
+        clientState: client.state,
+      });
+      stored.setRingId('ring-earlier');
+      client.state.setCalls([ongoing, stored]);
+      const rejectCall = vi
+        .spyOn(VideoApi.prototype, 'rejectCall')
+        .mockResolvedValue(fromPartial({ duration: '1ms' }));
+
+      await client['initCallFromEvent']({
+        ...CallRingPayload,
+        ring_id: 'ring-busy',
+      });
+
+      expect(rejectCall).toHaveBeenCalledWith(expect.anything(), {
+        reason: 'busy',
+        ring_id: 'ring-busy',
+      });
+    });
+
     it('sends the ring id of the ring it rejects', async () => {
       const client = new StreamVideoClient({
         apiKey: 'abc',

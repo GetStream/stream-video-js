@@ -205,6 +205,8 @@ export class StreamVideoClient {
               );
               // remove the instance from the state store
               await call.leave();
+              // leave() cleared the ring id: the reject must name this ring
+              call.setRingId((e as CallRingEvent).ring_id);
               // explicitly reject the call with busy reason as calling state was not ringing before and leave would not call it therefore
               await call.reject({ reason: 'busy' });
             } else {
