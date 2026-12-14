@@ -482,6 +482,96 @@ describe('StreamClient over the coordinator socket', () => {
     expect(isFinalConnectionError(await rejected)).toBe(false);
   });
 
+  it('does not send a request for a user who signed in right after it started', async () => {
+    await connect();
+
+    const sent = client.doAxiosRequest('post', '/api/v2/video/calls', {
+      by: 'jane',
+    });
+    const failed = expect(sent).rejects.toThrow(
+      'The user was disconnected before the request was sent',
+    );
+    const leaving = client.disconnectUser(0);
+    const john = client.connectUser({ id: 'john' }, async () =>
+      tokenFor('john'),
+    );
+    await leaving;
+    (await nextSocket()).accept('conn-john');
+    await john;
+
+    await failed;
+    expect(requests).toHaveLength(0);
+  });
+
+  it('does not send a request for the next anonymous user', async () => {
+    await client.connectAnonymousUser({ id: '!anon' }, tokenFor('!anon'));
+
+    const sent = request();
+    const failed = expect(sent).rejects.toThrow(
+      'The user was disconnected before the request was sent',
+    );
+    await client.disconnectUser(0);
+    await client.connectAnonymousUser({ id: '!anon' }, tokenFor('!anon', 1));
+
+    await failed;
+    expect(requests).toHaveLength(0);
+  });
+
+  it('leaves the next user alone when an abandoned sign-in fails', async () => {
+    const jane = client.connectUser({ id: 'jane' }, provider);
+    const janeFailed = jane.catch((err: Error) => err);
+    await nextSocket();
+    await client.disconnectUser(0);
+
+    const john = client.connectUser({ id: 'john' }, async () =>
+      tokenFor('john'),
+    );
+    (await nextSocket()).accept('conn-john');
+    await john;
+    await janeFailed;
+    await flush();
+
+    expect(client.userID).toBe('john');
+    expect(client._getConnectionID()).toBe('conn-john');
+  });
+
+  it('rejects requests once the coordinator refused the connection for good', async () => {
+    await connect();
+    FakeWebSocket.latest().drop();
+    for (let i = 0; i < 3; i++) {
+      (await redial()).refuse(KnownCodes.TOKEN_EXPIRED);
+    }
+    await flush();
+
+    await expect(request()).rejects.toThrow(/"code":40/);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('answers a repeated connectUser with the connection reopened by hand', async () => {
+    await connect();
+    await client.closeConnection();
+    const reopened = client.openConnection();
+    (await nextSocket()).accept('conn-2');
+    await reopened;
+    const sockets = FakeWebSocket.instances.length;
+
+    await expect(
+      client.connectUser({ id: 'jane' }, provider),
+    ).resolves.toMatchObject({ connection_id: 'conn-2' });
+    expect(FakeWebSocket.instances).toHaveLength(sockets);
+    expect(client._getConnectionID()).toBe('conn-2');
+  });
+
+  it('answers a repeated connectUser with the connection it recovered', async () => {
+    await connect();
+    FakeWebSocket.latest().drop();
+    (await redial()).accept('conn-2');
+
+    await expect(
+      client.connectUser({ id: 'jane' }, provider),
+    ).resolves.toMatchObject({ connection_id: 'conn-2' });
+  });
+
   it('refreshes a token the socket refused, for the requests too', async () => {
     await connect();
     FakeWebSocket.latest().drop();

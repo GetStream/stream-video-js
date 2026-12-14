@@ -90,7 +90,10 @@ export class StreamClient {
 
   node: boolean;
   options: StreamClientOptions;
+  /** The sign-in in flight. Unset once it settled: the socket holds the connection from then on. */
   connectUserTask: ConnectAPIResponse | null;
+  /** Bumped by every sign-in and sign-out, so that work started for one user never acts for the next. */
+  private session = 0;
   /** The user's token, shared by the requests and the WebSocket. Unset while no user is connected. */
   tokenManager?: TokenManager;
   user?: UserWithId;
@@ -234,15 +237,15 @@ export class StreamClient {
      * Calling connectUser multiple times is potentially the result of a  bad integration, however,
      * If the user id remains the same we don't throw error
      */
-    if (this.userID === user.id && this.connectUserTask) {
-      this.logger.warn(
-        'Consecutive calls to connectUser is detected, ideally you should only call this function once in your app.',
-      );
-      return this.connectUserTask;
-    }
-
-    if (this.userID === user.id && !this.anonymous && !this.connectUserTask) {
-      // an earlier attempt failed and kept the user: start over
+    if (this.userID === user.id && !this.anonymous) {
+      if (this.connectUserTask || this._hasConnectionID()) {
+        this.logger.warn(
+          'Consecutive calls to connectUser is detected, ideally you should only call this function once in your app.',
+        );
+        // the sign-in in flight, or the connection as it is now
+        return this.connectUserTask ?? this.openConnection();
+      }
+      // an earlier attempt failed, or its connection closed: start over
       await this.disconnectUser();
     }
 
@@ -258,6 +261,7 @@ export class StreamClient {
       );
     }
 
+    const session = ++this.session;
     // we generate the client id client side
     this.userID = user.id;
     this.anonymous = false;
@@ -269,20 +273,25 @@ export class StreamClient {
     }
     this._setUser(user);
 
-    this.connectUserTask = this.openConnection();
+    const task = this.openConnection();
+    this.connectUserTask = task;
 
     try {
       addConnectionEventListeners(this.updateNetworkConnectionStatus);
-      return await this.connectUserTask;
+      return await task;
     } catch (err) {
+      // a user who signed in since owns the client now
+      if (session !== this.session) throw err;
+      this.connectUserTask = null;
       if (this.persistUserOnConnectionFailure) {
         // cleanup client to allow the user to retry connectUser again
-        this.connectUserTask = null;
         await this.closeConnection();
       } else {
         await this.disconnectUser();
       }
       throw err;
+    } finally {
+      if (this.connectUserTask === task) this.connectUserTask = null;
     }
   };
 
@@ -359,29 +368,29 @@ export class StreamClient {
       timing: { connectTimeoutMs: this.defaultWSTimeout },
     });
     socket.on('*', this.dispatchEvent);
-    const stopReporting = reportConnectionChanges(socket, this.dispatchEvent);
-    // a closed socket's handshake is stale: the next connectUser starts over
-    const stopForgetting = socket.state.subscribe((state) => {
-      if (state.kind === 'closed' && this.socket === socket) {
-        this.connectUserTask = null;
-      }
-    });
-    this.stopReportingConnectionChanges = () => {
-      stopReporting();
-      stopForgetting();
-    };
+    this.stopReportingConnectionChanges = reportConnectionChanges(
+      socket,
+      this.dispatchEvent,
+    );
     return socket;
   };
 
   /**
    * Waits for the id of the live connection, which requests send along.
    * Resolves with nothing when no connection is wanted: before `connectUser`, for anonymous
-   * users and after `closeConnection`.
+   * users and after `closeConnection`. Rejects when the coordinator refused the connection for
+   * good: a request sent without it would look watched while nothing arrives.
    */
   private connectionId = async (): Promise<string | undefined> => {
     const { socket } = this;
-    const kind = socket?.state.getLatestValue().kind;
-    if (!socket || kind === 'idle' || kind === 'closed') return undefined;
+    const state = socket?.state.getLatestValue();
+    if (!socket || !state || state.kind === 'idle') return undefined;
+    if (state.kind === 'closed') {
+      if (state.reason === 'user') return undefined;
+      throw state.cause
+        ? toConnectionError(state.cause, true)
+        : new Error('The coordinator refused the connection');
+    }
 
     return socket.connectionId(this.defaultWSTimeout);
   };
@@ -394,6 +403,7 @@ export class StreamClient {
    */
   disconnectUser = async (timeout?: number) => {
     this.logger.info('client:disconnect() - Disconnecting the client');
+    this.session += 1;
 
     // remove the user specific fields
     delete this.user;
@@ -448,6 +458,7 @@ export class StreamClient {
   ) => {
     addConnectionEventListeners(this.updateNetworkConnectionStatus);
 
+    this.session += 1;
     this.anonymous = true;
     this.setTokenOrProvider(tokenOrProvider, true);
     await this.tokenManager?.getToken();
@@ -574,21 +585,33 @@ export class StreamClient {
       publicEndpoint?: boolean;
     } = {},
   ): Promise<AxiosResponse<T>> => {
-    if (!options.publicEndpoint) await this.guestUserCreatePromise;
-    // the request belongs to the user it started with, never to one who connects meanwhile
-    const { tokenManager } = this;
+    if (!options.publicEndpoint && this.guestUserCreatePromise) {
+      // a request made while a guest is created is the guest's
+      await this.guestUserCreatePromise;
+    }
+    // the request belongs to the user it started with, never to one who signs in meanwhile
+    const { session, tokenManager } = this;
+    const signedIn = this.userID !== undefined || this.anonymous;
     const assertSameUser = (when: string, cause?: unknown) => {
-      if (tokenManager && tokenManager !== this.tokenManager) {
+      if (signedIn && session !== this.session) {
         const message = `The user was disconnected before the request was ${when}`;
         throw new Error(message, { cause });
       }
     };
+    /** Waits for `promise`, then fails if the user changed meanwhile, also when it rejected for that. */
+    const waitAsSameUser = async (promise: Promise<unknown>, when: string) => {
+      try {
+        await promise;
+      } catch (err) {
+        assertSameUser(when, err);
+        throw err;
+      }
+      assertSameUser(when);
+    };
     if (!options.publicEndpoint) {
-      await tokenManager?.getToken();
-      assertSameUser('sent');
+      if (tokenManager) await waitAsSameUser(tokenManager.getToken(), 'sent');
       // requests carry the id of the live connection
-      await this.connectionId();
-      assertSameUser('sent');
+      await waitAsSameUser(this.connectionId(), 'sent');
     }
     const requestConfig = this._enrichAxiosOptions(options);
     const sentToken = this._getToken();
@@ -646,8 +669,7 @@ export class StreamClient {
         }
         assertSameUser('retried', e);
         // refresh and retry the request; the WebSocket shares the new token
-        await tokenManager.refresh(sentToken);
-        assertSameUser('retried', e);
+        await waitAsSameUser(tokenManager.refresh(sentToken), 'retried');
         return await this.doAxiosRequest<T, D>(type, url, data, options);
       } else {
         this.logger.error(
