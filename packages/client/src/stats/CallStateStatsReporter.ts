@@ -8,9 +8,9 @@ import type {
   RTCMediaSourceStats,
   StatsReport,
 } from './types';
-import { CallState } from '../store';
+import type { CallState } from '../store';
 import type { CameraManagerState } from '../devices';
-import { Publisher, Subscriber } from '../rtc';
+import type { Publisher, Subscriber } from '../rtc';
 import { flatten } from './utils';
 import { TrackType } from '../gen/video/sfu/models/models';
 import { isFirefox } from '../helpers/browsers';

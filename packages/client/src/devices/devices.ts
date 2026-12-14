@@ -12,7 +12,8 @@ import {
 import { BrowserPermission } from './BrowserPermission';
 import { lazy } from '../helpers/lazy';
 import { isFirefox, isWebKit } from '../helpers/browsers';
-import { dumpStream, Tracer } from '../stats';
+import type { Tracer } from '../stats';
+import { dumpStream } from '../stats';
 import { getCurrentValue } from '../store/rxUtils';
 import { videoLoggerSystem } from '../logger';
 
@@ -279,7 +280,6 @@ export const getAudioStream = async (
   } catch (error) {
     const logger = videoLoggerSystem.getLogger('devices');
     if (isNotFoundOrOverconstrainedError(error) && trackConstraints?.deviceId) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { deviceId, ...relaxedConstraints } = trackConstraints;
       logger.warn(
         'Failed to get audio stream, will try again with relaxed constraints',
@@ -323,7 +323,6 @@ export const getVideoStream = async (
   } catch (error) {
     const logger = videoLoggerSystem.getLogger('devices');
     if (isNotFoundOrOverconstrainedError(error) && trackConstraints?.deviceId) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { deviceId, ...relaxedConstraints } = trackConstraints;
       logger.warn(
         'Failed to get video stream, will try again with relaxed constraints',

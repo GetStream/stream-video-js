@@ -1,10 +1,7 @@
-import {
-  AudioTrackType,
-  DebounceType,
-  VideoTrackType,
-  VisibilityState,
-} from '../types';
-import { TrackType, VideoDimension } from '../gen/video/sfu/models/models';
+import type { AudioTrackType, VideoTrackType } from '../types';
+import { DebounceType, VisibilityState } from '../types';
+import type { VideoDimension } from '../gen/video/sfu/models/models';
+import { TrackType } from '../gen/video/sfu/models/models';
 import {
   combineLatest,
   distinctUntilChanged,
@@ -28,10 +25,10 @@ import {
 import type { TrackSubscriptionManager } from './TrackSubscriptionManager';
 import { isFirefox, isIOS, isSafari, isWebKit } from './browsers';
 import { hasScreenShare, hasVideo } from './participantUtils';
-import { CallState } from '../store';
-import { SpeakerManager } from '../devices';
+import type { CallState } from '../store';
+import type { SpeakerManager } from '../devices';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import { timeboxed } from '../coordinator/connection/utils';
 import { getCallExtraOpts } from './extraOpts';
 import { USER_GESTURE_EVENTS } from './userGestures';

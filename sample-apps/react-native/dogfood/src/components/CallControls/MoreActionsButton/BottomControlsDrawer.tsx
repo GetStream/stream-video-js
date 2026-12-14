@@ -1,11 +1,9 @@
-import {
-  SendVideoReactionRequest,
-  useCall,
-  useTheme,
-} from '@stream-io/video-react-native-sdk';
+import type { SendVideoReactionRequest } from '@stream-io/video-react-native-sdk';
+import { useCall, useTheme } from '@stream-io/video-react-native-sdk';
 import { defaultEmojiReactions } from '@stream-io/video-react-native-sdk/src/constants';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
   Dimensions,

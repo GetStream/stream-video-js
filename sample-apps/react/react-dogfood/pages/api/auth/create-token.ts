@@ -1,4 +1,4 @@
-import { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiRequest, NextApiResponse } from 'next';
 import { createToken, maxTokenValidityInSeconds } from '../../../helpers/jwt';
 import { getEnvironmentConfig } from '../../../lib/environmentConfig';
 import { getRandomName, sanitizeUserId } from '../../../lib/names';

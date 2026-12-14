@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DispatchableMessage, Dispatcher } from '../Dispatcher';
+import type { DispatchableMessage } from '../Dispatcher';
+import { Dispatcher } from '../Dispatcher';
 
 describe('Dispatcher', () => {
   it('routes events to tag listeners and wildcard listeners', () => {

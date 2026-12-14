@@ -1,7 +1,7 @@
 import {
+  type Call,
   CallingState,
   videoLoggerSystem,
-  type Call,
 } from '@stream-io/video-client';
 import type { RingingCallLifecycleHooks } from '../StreamVideoRN/types';
 

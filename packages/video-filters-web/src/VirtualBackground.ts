@@ -1,11 +1,11 @@
-import {
-  BACKGROUND_BLUR_MAP,
+import type {
   BackgroundEffectOptions,
   BackgroundOptions,
   BackgroundProcessor,
   SegmenterOptions,
   VideoTrackProcessorHooks,
 } from './types';
+import { BACKGROUND_BLUR_MAP } from './types';
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { WebGLRenderer } from './WebGLRenderer';
 import { packageName, version } from './version';

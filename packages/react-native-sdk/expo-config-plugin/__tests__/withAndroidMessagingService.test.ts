@@ -1,18 +1,18 @@
-import { AndroidConfig } from '@expo/config-plugins';
+import type { AndroidConfig } from '@expo/config-plugins';
 import * as fs from 'fs';
 import * as path from 'path';
 import { tmpdir } from 'os';
 import withAndroidMessagingService, {
-  updateManifest,
   buildServiceSource,
-  validateBaseClass,
-  resolveBaseClass,
+  EXPO_NOTIFICATIONS_SERVICE,
+  getGeneratedServiceFqcn,
   isExpoNotificationsInstalled,
   isRNFirebaseMessagingInstalled,
-  getGeneratedServiceFqcn,
-  EXPO_NOTIFICATIONS_SERVICE,
+  resolveBaseClass,
   RNFIREBASE_MESSAGING_SERVICE,
   STREAM_DEFAULT_SERVICE,
+  updateManifest,
+  validateBaseClass,
 } from '../src/withAndroidMessagingService';
 
 type Manifest = AndroidConfig.Manifest.AndroidManifest;

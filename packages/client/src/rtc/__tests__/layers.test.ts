@@ -1,17 +1,17 @@
 import './mocks/webrtc.mocks';
 import { describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
+import type { PublishOption } from '../../gen/video/sfu/models/models';
 import {
   AudioBitrateProfile,
-  PublishOption,
   TrackType,
   VideoQuality,
 } from '../../gen/video/sfu/models/models';
+import type { OptimalVideoLayer } from '../layers';
 import {
   computeAudioLayers,
   computeVideoLayers,
   getComputedMaxBitrate,
-  OptimalVideoLayer,
   ridToVideoQuality,
   toSvcEncodings,
   toVideoLayers,
@@ -54,8 +54,8 @@ describe('videoLayers', () => {
       {
         active: true,
         rid: 'f',
-        width: width,
-        height: height,
+        width,
+        height,
         maxBitrate: targetBitrate,
         scaleResolutionDownBy: 1,
         maxFramerate: 30,

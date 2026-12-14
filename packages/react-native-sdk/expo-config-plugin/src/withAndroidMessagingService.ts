@@ -1,12 +1,12 @@
+import type { AndroidConfig } from '@expo/config-plugins';
 import {
-  AndroidConfig,
   type ConfigPlugin,
   withAndroidManifest,
   withDangerousMod,
 } from '@expo/config-plugins';
 import * as fs from 'fs';
 import * as path from 'path';
-import { type ConfigProps } from './common/types';
+import type { ConfigProps } from './common/types';
 
 const GENERATED_SERVICE_CLASS_NAME = 'StreamVideoMessagingService';
 const STREAM_DEFAULT_SERVICE =

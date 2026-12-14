@@ -1,4 +1,3 @@
-import React from 'react';
 import { AppState, Platform } from 'react-native';
 import { act, render, renderHook } from '@testing-library/react-native';
 import NativeStreamVideoReactNative from '../../src/native/NativeStreamVideoReactNative';

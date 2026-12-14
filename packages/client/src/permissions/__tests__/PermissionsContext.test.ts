@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TrackType } from '../../gen/video/sfu/models/models';
-import { CallSettingsResponse, OwnCapability } from '../../gen/coordinator';
+import type { CallSettingsResponse } from '../../gen/coordinator';
+import { OwnCapability } from '../../gen/coordinator';
 import { PermissionsContext } from '../PermissionsContext';
 
 describe('PermissionsContext', () => {

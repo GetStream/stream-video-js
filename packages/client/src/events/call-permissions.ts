@@ -1,4 +1,4 @@
-import { CallState } from '../store';
+import type { CallState } from '../store';
 import type { CallGrantsUpdated } from '../gen/video/sfu/event/events';
 
 /**

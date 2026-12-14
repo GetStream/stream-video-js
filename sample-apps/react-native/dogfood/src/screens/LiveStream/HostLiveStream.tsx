@@ -1,25 +1,18 @@
+import type { Call } from '@stream-io/video-react-native-sdk';
 import {
-  Call,
   HostLivestream,
   StreamCall,
   useConnectedUser,
   useStreamVideoClient,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { LiveStreamParamList } from '../../../types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { LiveStreamParamList } from '../../../types';
 import { Text, View } from 'react-native';
 import { HostLivestreamMediaControls } from '../../components/LiveStream/HostLivestreamMediaControls';
-import BottomSheetChatWrapper, {
-  BottomSheetWrapperMethods,
-} from './BottomSheetChatWrapper';
+import type { BottomSheetWrapperMethods } from './BottomSheetChatWrapper';
+import BottomSheetChatWrapper from './BottomSheetChatWrapper';
 
 type HostLiveStreamScreenProps = NativeStackScreenProps<
   LiveStreamParamList,

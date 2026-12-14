@@ -9,7 +9,7 @@ import {
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useSettings } from '../../context/SettingsContext';
-import { SegmentationModel } from '../../context/SettingsContext';
+import type { SegmentationModel } from '../../context/SettingsContext';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import type { LooseTranslateFunction } from '@stream-io/video-react-sdk';
 

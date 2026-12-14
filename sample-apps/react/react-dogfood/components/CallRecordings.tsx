@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  CallRecording,
-  CallRecordingList,
-  useCall,
-} from '@stream-io/video-react-sdk';
+import type { CallRecording } from '@stream-io/video-react-sdk';
+import { CallRecordingList, useCall } from '@stream-io/video-react-sdk';
 
 const TIMEOUT_INTERVAL = 1200000;
 

@@ -1,4 +1,4 @@
-import { StreamClient } from './client';
+import type { StreamClient } from './client';
 import {
   addConnectionEventListeners,
   isCloseEvent,
@@ -9,7 +9,10 @@ import {
 } from './utils';
 import type { StreamVideoEvent, UR, WSConnectionError } from './types';
 import type { LogLevel } from '@stream-io/logger';
-import { ConnectedEvent, ConnectionErrorEvent } from '../../gen/coordinator';
+import type {
+  ConnectedEvent,
+  ConnectionErrorEvent,
+} from '../../gen/coordinator';
 import type { WSAuthMessage } from '../../gen/shims';
 import { makeSafePromise, type SafePromise } from '../../helpers/promise';
 import { getTimers } from '../../timers';

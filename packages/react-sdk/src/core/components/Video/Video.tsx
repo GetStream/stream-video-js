@@ -1,30 +1,26 @@
-import {
+import type {
   ComponentPropsWithoutRef,
   ComponentType,
   CSSProperties,
-  useEffect,
-  useLayoutEffect,
-  useState,
 } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import type {
+  StreamVideoParticipant,
+  VideoTrackType,
+} from '@stream-io/video-client';
 import {
   hasPausedTrack,
   hasScreenShare,
   hasVideo,
-  StreamVideoParticipant,
-  VideoTrackType,
   VisibilityState,
 } from '@stream-io/video-client';
 import clsx from 'clsx';
-import {
-  DefaultVideoPlaceholder,
-  VideoPlaceholderProps,
-} from './DefaultVideoPlaceholder';
+import type { VideoPlaceholderProps } from './DefaultVideoPlaceholder';
+import { DefaultVideoPlaceholder } from './DefaultVideoPlaceholder';
 import { useCall } from '@stream-io/video-react-bindings';
 import { usePictureInPictureState } from '../../hooks/usePictureInPictureState';
-import {
-  DefaultPictureInPicturePlaceholder,
-  PictureInPicturePlaceholderProps,
-} from './DefaultPictureInPicturePlaceholder';
+import type { PictureInPicturePlaceholderProps } from './DefaultPictureInPicturePlaceholder';
+import { DefaultPictureInPicturePlaceholder } from './DefaultPictureInPicturePlaceholder';
 
 const ABSOLUTE_POSITION_STYLE: CSSProperties = { position: 'absolute' };
 

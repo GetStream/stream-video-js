@@ -1,4 +1,5 @@
-import { RoomLiveState, roomStates } from '../../utils/roomLiveState';
+import type { RoomLiveState } from '../../utils/roomLiveState';
+import { roomStates } from '../../utils/roomLiveState';
 import { useNavigate } from 'react-router';
 
 type RoomListingTabsProps = {

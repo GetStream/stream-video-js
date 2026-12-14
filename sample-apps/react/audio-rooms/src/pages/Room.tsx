@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import {
-  Call,
-  StreamCall,
-  useStreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import type { Call } from '@stream-io/video-react-sdk';
+import { StreamCall, useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { RoomUI } from '../components/Room';
 import { useJoinedCall, useUserContext } from '../contexts';
 import { LoadingPanel } from '../components/Loading';

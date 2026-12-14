@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { of } from 'rxjs';
-import { ClientEventReporter, CallReportContext } from '../ClientEventReporter';
+import type { CallReportContext } from '../ClientEventReporter';
+import { ClientEventReporter } from '../ClientEventReporter';
 import type { StreamClient } from '../../coordinator/connection/client';
 import { ErrorFromResponse } from '../../coordinator/connection/types';
 import { SfuTimeoutError } from '../../errors';

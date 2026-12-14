@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Platform, StyleProp, StyleSheet, ViewStyle, View } from 'react-native';
+import type React from 'react';
+import { useEffect, useState } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import NativeStreamVideoReactNative from '../../../native/NativeStreamVideoReactNative';
 import {
   useCall,
@@ -14,9 +16,9 @@ import {
   type CallParticipantsSpotlightProps,
 } from '../CallLayout';
 import {
-  CallAppBar as DefaultCallAppBar,
   type CallAppBarProps,
   type CallControlProps,
+  CallAppBar as DefaultCallAppBar,
   CallControls as DefaultCallControls,
 } from '../CallControls';
 import {
@@ -32,9 +34,9 @@ import {
   type ParticipantViewComponentProps,
 } from '../../Participant';
 import { useTheme } from '../../../contexts';
-import {
-  type CallParticipantsListComponentProps,
-  type CallParticipantsListProps,
+import type {
+  CallParticipantsListComponentProps,
+  CallParticipantsListProps,
 } from '../CallParticipantsList';
 import { useAutoEnterPiPEffect, useIsInPiPMode } from '../../../hooks';
 import {

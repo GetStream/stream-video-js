@@ -1,4 +1,5 @@
-import { ScopedLogger, videoLoggerSystem } from '../logger';
+import type { ScopedLogger } from '../logger';
+import { videoLoggerSystem } from '../logger';
 
 export type EventMap = Record<string, unknown>;
 

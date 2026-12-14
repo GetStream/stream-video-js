@@ -1,9 +1,5 @@
-import {
-  Call,
-  SubscriptionChanges,
-  useCall,
-  useParticipants,
-} from '@stream-io/video-react-sdk';
+import type { Call, SubscriptionChanges } from '@stream-io/video-react-sdk';
+import { useCall, useParticipants } from '@stream-io/video-react-sdk';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ValuePoller } from './ValuePoller';
 

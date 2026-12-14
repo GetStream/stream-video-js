@@ -71,17 +71,11 @@
     "postinstall": "husky"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
     "@jscutlery/semver": "^7.1.0",
     "@nx/devkit": "^23.2.0",
+    "@stream-io/js-config": "^1.0.0",
     "@types/semver": "^7.8.0",
     "eslint": "^9.39.5",
-    "eslint-plugin-import": "^2.32.0",
-    "eslint-plugin-react": "^7.37.5",
-    "eslint-plugin-react-compiler": "^19.1.0-rc.2",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-unused-imports": "^4.4.1",
-    "globals": "^16.5.0",
     "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
     "nx": "^23.2.1",
@@ -90,9 +84,9 @@
     "react-dom": "19.3.0",
     "semver": "^7.8.5",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.65.0",
     "vite": "^8.3.4"
   },
+  "prettier": "@stream-io/js-config/prettier",
   "lint-staged": {
     "*.{js,ts,tsx}": "yarn eslint --cache --fix",
     "*.{js,ts,jsx,tsx,md,mdx,scss,css,html,mjs,mts,json}": "yarn prettier --write"

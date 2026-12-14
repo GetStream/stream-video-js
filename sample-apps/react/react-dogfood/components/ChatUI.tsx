@@ -1,6 +1,6 @@
 import type {
-  Channel as StreamChannel,
   MessagePaginatorState,
+  Channel as StreamChannel,
 } from 'stream-chat';
 import {
   Channel,

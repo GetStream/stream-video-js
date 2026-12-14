@@ -1,7 +1,7 @@
 import { getFixture } from '../fixtures/index';
 import withAppDelegate from '../src/withAppDelegate';
-import { ExpoConfig } from '@expo/config-types';
-import { ConfigProps } from '../src/common/types';
+import type { ExpoConfig } from '@expo/config-types';
+import type { ConfigProps } from '../src/common/types';
 
 // Define a custom type that extends ExpoConfig
 interface CustomExpoConfig extends ExpoConfig {

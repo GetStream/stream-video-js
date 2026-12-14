@@ -1,16 +1,18 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  View,
-  TouchableOpacity,
-  Text,
-  StyleSheet,
   Dimensions,
   Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import { Grid } from '../../../assets/Grid';
 import { SpotLight } from '../../../assets/Spotlight';
-import { Layout, useLayout } from '../../../contexts/LayoutContext';
+import type { Layout } from '../../../contexts/LayoutContext';
+import { useLayout } from '../../../contexts/LayoutContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface AnchorPosition {

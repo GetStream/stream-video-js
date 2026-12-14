@@ -1,10 +1,9 @@
-import React from 'react';
 import { OwnCapability } from '@stream-io/video-client';
 import {
   Restricted,
   useMicrophoneState,
 } from '@stream-io/video-react-bindings';
-import { Mic, MicOff, ControlButtonIcon } from '../../../../icons';
+import { ControlButtonIcon, Mic, MicOff } from '../../../../icons';
 import { CallControlsButton } from './CallControlsButton';
 import { ButtonTestIds } from '../../../../constants/TestIds';
 

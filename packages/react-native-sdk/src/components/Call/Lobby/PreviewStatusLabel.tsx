@@ -1,7 +1,6 @@
-import React from 'react';
 import {
-  useConnectedUser,
   useCameraState,
+  useConnectedUser,
   useMicrophoneState,
 } from '@stream-io/video-react-bindings';
 import { StatusLabel } from '../../utility/StatusLabel';

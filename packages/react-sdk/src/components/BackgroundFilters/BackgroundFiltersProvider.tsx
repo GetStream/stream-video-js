@@ -1,14 +1,8 @@
-import {
-  createContext,
-  lazy,
-  PropsWithChildren,
-  ReactNode,
-  Suspense,
-  useContext,
-} from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext } from 'react';
 import type {
-  BackgroundFiltersProps,
   BackgroundFiltersContextValue,
+  BackgroundFiltersProps,
 } from './types';
 
 const BackgroundFiltersProviderImpl = lazy(() =>

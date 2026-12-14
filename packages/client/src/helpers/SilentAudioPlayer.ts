@@ -1,7 +1,7 @@
 import { isIOS } from './browsers';
 import { sharedAudioContext } from './SharedAudioContext';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 
 /**
  * Keeps a silent, MediaStream-backed `<audio>` element playing on iOS.

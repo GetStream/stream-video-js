@@ -1,4 +1,4 @@
-import { CallCreatedEvent, CallRingEvent } from '../gen/coordinator';
+import type { CallCreatedEvent, CallRingEvent } from '../gen/coordinator';
 import { dateToNs } from '../helpers/time';
 
 export const CallCreatedPayload: CallCreatedEvent = {

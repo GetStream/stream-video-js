@@ -1,31 +1,30 @@
+import type { Observable } from 'rxjs';
 import {
   BehaviorSubject,
   combineLatest,
   firstValueFrom,
   map,
-  Observable,
   pairwise,
 } from 'rxjs';
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import type { DeviceDisconnectedEvent } from '../coordinator/connection/types';
-import { TrackPublishOptions } from '../rtc';
+import type { TrackPublishOptions } from '../rtc';
 import { CallingState } from '../store';
 import {
   createSubscription,
   getCurrentValue,
   setCurrentValue,
 } from '../store/rxUtils';
-import {
-  DeviceManagerState,
-  type InputDeviceStatus,
-} from './DeviceManagerState';
+import type { DeviceManagerState } from './DeviceManagerState';
+import type { InputDeviceStatus } from './DeviceManagerState';
 import { isMobile } from '../helpers/compatibility';
 import { isIOS, isWebKit } from '../helpers/browsers';
 import { sharedAudioContext } from '../helpers/SharedAudioContext';
 import { USER_GESTURE_EVENTS } from '../helpers/userGestures';
 import { getCallExtraOpts } from '../helpers/extraOpts';
 import { isReactNative } from '../helpers/platforms';
-import { ScopedLogger, videoLoggerSystem } from '../logger';
+import type { ScopedLogger } from '../logger';
+import { videoLoggerSystem } from '../logger';
 import { TrackType } from '../gen/video/sfu/models/models';
 import { deviceIds$ } from './devices';
 import {
@@ -34,22 +33,24 @@ import {
   withCancellation,
   withoutConcurrency,
 } from '../helpers/concurrency';
-import {
+import type {
   MediaStreamFilter,
   MediaStreamFilterEntry,
   MediaStreamFilterRegistrationResult,
 } from './filters';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
+import type {
+  DevicePersistenceOptions,
+  DevicePreferenceKey,
+} from './devicePersistence';
 import {
   createSyntheticDevice,
   defaultDeviceId,
-  DevicePersistenceOptions,
-  DevicePreferenceKey,
   readPreferences,
   toPreferenceList,
   writePreferences,
 } from './devicePersistence';
-import {
+import type {
   ActiveVirtualSession,
   VirtualDevice,
   VirtualDeviceEntry,
@@ -280,7 +281,7 @@ export abstract class DeviceManager<
       const originalGetSettings = track.getSettings.bind(track);
       track.getSettings = () => {
         const settings = originalGetSettings();
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
         const { deviceId, ...rest } = settings;
         return rest;
       };
@@ -873,7 +874,7 @@ export abstract class DeviceManager<
           }
 
           // report all tracks on mobile, and only Video on desktop browsers
-          if (isMobile() || this.trackType == TrackType.VIDEO) {
+          if (isMobile() || this.trackType === TrackType.VIDEO) {
             this.call.tracer.trace('navigator.mediaDevices.muteStateUpdated', {
               trackType: TrackType[this.trackType],
               muted,

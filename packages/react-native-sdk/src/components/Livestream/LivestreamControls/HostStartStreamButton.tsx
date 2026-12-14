@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 import {
   useCall,
-  useIsCallLive,
   useIsCallHLSBroadcastingInProgress,
+  useIsCallLive,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import { useTheme } from '../../../contexts';

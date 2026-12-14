@@ -1,11 +1,15 @@
-import { AxiosRequestConfig, AxiosResponse } from 'axios';
-import { ConnectedEvent, TimestampNS, VideoEvent } from '../../gen/coordinator';
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import type {
+  ConnectedEvent,
+  TimestampNS,
+  VideoEvent,
+} from '../../gen/coordinator';
 import type { UserRequest } from '../../gen/shims';
 import type { RequestMetadata } from './api-client';
-import { AllSfuEvents } from '../../rtc';
+import type { AllSfuEvents } from '../../rtc';
 import type { ConfigureLoggersOptions, LogLevel } from '@stream-io/logger';
 import type { DevicePersistenceOptions } from '../../devices/devicePersistence';
-import { InputDeviceStatus } from '../../devices';
+import type { InputDeviceStatus } from '../../devices';
 
 export type UR = Record<string, unknown>;
 

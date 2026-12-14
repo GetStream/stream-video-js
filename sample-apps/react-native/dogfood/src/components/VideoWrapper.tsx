@@ -1,6 +1,7 @@
-import React, { PropsWithChildren, useEffect, useMemo, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { JoinCallResponse } from '@stream-io/video-react-native-sdk';
 import {
-  JoinCallResponse,
   logToConsole,
   StreamVideo,
   StreamVideoClient,
@@ -10,7 +11,8 @@ import {
   useAppGlobalStoreValue,
 } from '../contexts/AppContext';
 import { createToken } from '../modules/helpers/createToken';
-import axios, { AxiosResponseTransformer } from 'axios';
+import type { AxiosResponseTransformer } from 'axios';
+import axios from 'axios';
 import { Alert } from 'react-native';
 import { useRegisterNonRingingPushToken } from '../hooks/useRegisterNonRingingPushToken';
 import { useEncryptedDeepLinkEffect } from '../hooks/useDeepLinkEffect';

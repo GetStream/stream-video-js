@@ -1,5 +1,5 @@
-import { StreamVideoParticipant } from '@stream-io/video-react-sdk';
-import { ConfigurationValue } from '../src/ConfigurationContext';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import type { ConfigurationValue } from '../src/ConfigurationContext';
 
 const users = ['john', 'jane', 'mark', 'martin', 'anne'];
 

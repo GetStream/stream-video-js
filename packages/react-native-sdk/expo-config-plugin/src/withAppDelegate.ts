@@ -4,13 +4,13 @@ import {
   withAppDelegate as withAppDelegateUtil,
 } from '@expo/config-plugins';
 import {
+  addObjcImports,
   addSwiftImports,
   findSwiftFunctionCodeBlock,
   insertContentsInsideSwiftFunctionBlock,
-  addObjcImports,
 } from '@expo/config-plugins/build/ios/codeMod';
 
-import { type ConfigProps } from './common/types';
+import type { ConfigProps } from './common/types';
 import { addToSwiftBridgingHeaderFile } from './common/addToSwiftBridgingHeaderFile';
 
 const withAppDelegate: ConfigPlugin<ConfigProps> = (configuration, props) => {

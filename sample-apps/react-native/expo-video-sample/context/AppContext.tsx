@@ -1,10 +1,7 @@
-import React, {
-  PropsWithChildren,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react';
-import { StreamVideoRN, User } from '@stream-io/video-react-native-sdk';
+import type { PropsWithChildren } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import type { User } from '@stream-io/video-react-native-sdk';
+import { StreamVideoRN } from '@stream-io/video-react-native-sdk';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StaticNavigationService } from '../utils/staticNavigationUtils';
 

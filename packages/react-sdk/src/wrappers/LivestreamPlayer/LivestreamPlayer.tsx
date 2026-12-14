@@ -1,21 +1,18 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
-import { Call, CallingState } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useState } from 'react';
+import type { Call } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 import {
   useCall,
+  useCallSettings,
+  useCallStartsAt,
   useEffectEvent,
-  useStreamVideoClient,
   useIsCallLive,
   useOwnCapabilities,
-  useCallStartsAt,
-  useCallSettings,
+  useStreamVideoClient,
 } from '@stream-io/video-react-bindings';
-import {
-  BackstageLayout,
-  BackstageLayoutProps,
-  LivestreamLayout,
-  LivestreamLayoutProps,
-  StreamCall,
-} from '../../core';
+import type { BackstageLayoutProps, LivestreamLayoutProps } from '../../core';
+import { BackstageLayout, LivestreamLayout, StreamCall } from '../../core';
 
 export type LivestreamPlayerProps = {
   /**

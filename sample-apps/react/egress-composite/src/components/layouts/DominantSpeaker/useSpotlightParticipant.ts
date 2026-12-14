@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
-import {
-  StreamVideoParticipant,
-  useFilteredParticipants,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import { useFilteredParticipants } from '@stream-io/video-react-sdk';
 import { useConfigurationContext } from '../../../ConfigurationContext';
 
 export const useSpotlightParticipant = ():

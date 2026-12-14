@@ -3,9 +3,10 @@ import {
   StreamCall,
   useStreamVideoClient,
 } from '@stream-io/video-react-native-sdk';
-import React, { PropsWithChildren, useEffect } from 'react';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { LiveStreamParamList } from '../../../types';
+import type { PropsWithChildren } from 'react';
+import { useEffect } from 'react';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { LiveStreamParamList } from '../../../types';
 import { useSetCall } from '../../hooks/useSetCall';
 import { LivestreamPlayer } from '@stream-io/video-react-native-sdk/src/components';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

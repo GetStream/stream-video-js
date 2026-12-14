@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { reconcileRingState } from '../reconcileRingState';
 import { CallingState, ClientState } from '../../store';
-import {
+import type {
   CallResponse,
   CallSessionResponse,
   MemberResponse,

@@ -58,7 +58,6 @@
     "@rollup/plugin-typescript": "^12.3.0",
     "@stream-io/audio-filters-web": "workspace:^",
     "@stream-io/node-sdk": "^0.8.13",
-    "@stream-io/typescript-config": "workspace:^",
     "@total-typescript/shoehorn": "^0.1.2",
     "@types/node": "^26.6.5",
     "@types/sdp-transform": "^2.15.0",

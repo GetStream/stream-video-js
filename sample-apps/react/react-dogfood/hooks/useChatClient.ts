@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
-import { ClientUser, StreamChat, TokenOrProvider } from 'stream-chat';
+import type { ClientUser, TokenOrProvider } from 'stream-chat';
+import { StreamChat } from 'stream-chat';
 import { useAppEnvironment } from '../context/AppEnvironmentContext';
 
 export const useCreateStreamChatClient = ({

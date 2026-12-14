@@ -1,4 +1,4 @@
-import { Call } from '@stream-io/video-react-sdk';
+import type { Call } from '@stream-io/video-react-sdk';
 
 export type RoomLiveState = 'live' | 'upcoming' | 'ended';
 

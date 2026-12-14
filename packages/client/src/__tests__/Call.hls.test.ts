@@ -17,7 +17,7 @@ import { HlsPlaybackError } from '../hls';
 import { UnsupportedPlaybackError } from '../errors/UnsupportedPlaybackError';
 import { CallingState } from '../store/CallingState';
 import { WebsocketReconnectStrategy } from '../gen/video/sfu/models/models';
-import { OwnCapability, type JoinCallRequest } from '../gen/coordinator';
+import { type JoinCallRequest, OwnCapability } from '../gen/coordinator';
 import {
   autoplayBlocked,
   createFakeHls,

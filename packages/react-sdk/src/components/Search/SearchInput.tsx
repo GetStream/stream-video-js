@@ -1,4 +1,5 @@
-import { ComponentProps, useEffect, useState } from 'react';
+import type { ComponentProps } from 'react';
+import { useEffect, useState } from 'react';
 import { useEffectEvent } from '@stream-io/video-react-bindings';
 import clsx from 'clsx';
 

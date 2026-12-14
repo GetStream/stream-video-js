@@ -1,4 +1,5 @@
-import { Logger, LogLevel, logToConsole } from '@stream-io/video-react-sdk';
+import type { Logger, LogLevel } from '@stream-io/video-react-sdk';
+import { logToConsole } from '@stream-io/video-react-sdk';
 import * as Sentry from '@sentry/nextjs';
 
 const logLevelMapping = new Map<LogLevel, Sentry.SeverityLevel>();

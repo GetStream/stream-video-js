@@ -7,14 +7,13 @@ import { ClientEventReporter } from '../../reporting';
 import { CallingState, ClientState } from '../../store';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LocalStorageMock, MockTrack } from './mocks';
 import {
   createLocalStorageMock,
   emitDeviceIds,
-  LocalStorageMock,
   mockBrowserPermission,
   mockCall,
   mockDeviceIds$,
-  MockTrack,
   mockVideoDevices,
   mockVideoStream,
 } from './mocks';

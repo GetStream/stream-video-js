@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import {
-  useCameraState,
   useCallSettings,
+  useCameraState,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import { Button, Icon } from '../../../components';

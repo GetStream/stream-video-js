@@ -8,7 +8,7 @@ import {
   isWebKit,
 } from '../browsers';
 import { getClientDetails } from '../client-details';
-import { ClientDetails } from '../../gen/video/sfu/models/models';
+import type { ClientDetails } from '../../gen/video/sfu/models/models';
 
 vi.mock('../client-details', () => ({
   getClientDetails: vi.fn(),

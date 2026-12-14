@@ -1,5 +1,5 @@
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import { retryInterval, timeboxed } from '../coordinator/connection/utils';
 import { isWebKit } from './browsers';
 

@@ -1,21 +1,19 @@
 import { OwnCapability } from '@stream-io/video-client';
+import type { UseInputMediaDeviceOptions } from '@stream-io/video-react-bindings';
 import {
   Restricted,
-  UseInputMediaDeviceOptions,
-  useHasOngoingScreenShare,
-  useScreenShareState,
   useCallSettings,
+  useHasOngoingScreenShare,
   useRequestPermission,
+  useScreenShareState,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import { CompositeButton } from '../Button/';
 import { PermissionNotification } from '../Notification';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
-import {
-  PropsWithErrorHandler,
-  createCallControlHandler,
-} from '../../utilities/callControlHandler';
+import type { PropsWithErrorHandler } from '../../utilities/callControlHandler';
+import { createCallControlHandler } from '../../utilities/callControlHandler';
 
 export type ScreenShareButtonProps = PropsWithErrorHandler<
   {

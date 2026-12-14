@@ -1,6 +1,5 @@
 import { useMicrophoneState } from '@stream-io/video-react-bindings';
-import React from 'react';
-import { Mic, MicOff, ControlButtonIcon } from '../../../icons';
+import { ControlButtonIcon, Mic, MicOff } from '../../../icons';
 import { CallControlsButton } from '../../Call/CallControls/Buttons/CallControlsButton';
 
 /**

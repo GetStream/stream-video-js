@@ -1,6 +1,7 @@
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import type { ViewStyle } from 'react-native';
 import {
   Image,
   KeyboardAvoidingView,
@@ -9,13 +10,12 @@ import {
   Text,
   TouchableOpacity,
   View,
-  ViewStyle,
 } from 'react-native';
 import { useAppGlobalStoreValue } from '../../contexts/AppContext';
 import { TextInput } from '../../components/TextInput';
 import { randomId } from '../../modules/helpers/randomId';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { LiveStreamParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { LiveStreamParamList } from '../../../types';
 import { useOrientation } from '../../hooks/useOrientation';
 import QRCode from '../../assets/QRCode';
 import { Button } from '@stream-io/video-react-native-sdk/src/components';

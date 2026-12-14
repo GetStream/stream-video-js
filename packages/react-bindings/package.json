@@ -34,7 +34,6 @@
   },
   "devDependencies": {
     "@rollup/plugin-typescript": "^12.3.0",
-    "@stream-io/typescript-config": "workspace:^",
     "@types/react": "~19.3.0",
     "react": "19.3.0",
     "rimraf": "^6.1.3",

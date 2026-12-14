@@ -7,7 +7,7 @@ import {
   participants,
   participantsWithScreenShare,
 } from './mocks';
-import { type Layout, type ScreenshareLayout } from '../src/components/layouts';
+import type { Layout, ScreenshareLayout } from '../src/components/layouts';
 
 // TODO: find out why importing these from "../src/components/layouts" causes test to not run
 const DEFAULT_LAYOUT: Layout = 'spotlight';

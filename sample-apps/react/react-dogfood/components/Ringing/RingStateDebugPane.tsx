@@ -1,6 +1,8 @@
-import {
+import type {
   Call,
   GetCallRingStateResponse,
+} from '@stream-io/video-react-sdk';
+import {
   StreamCall,
   useCallCallingState,
   useCallSession,

@@ -1,14 +1,14 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
-  RTCView,
   type MediaStream as RNMediaStream,
+  RTCView,
 } from '@stream-io/react-native-webrtc';
 import {
-  ToggleCameraFaceButton,
   LobbyCameraPreview,
-  useTheme,
+  ToggleCameraFaceButton,
   useCameraState,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { Mic } from '../../../assets/Mic';
 import { Video } from '../../../assets/Video';

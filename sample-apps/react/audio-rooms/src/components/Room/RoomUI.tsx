@@ -1,17 +1,17 @@
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
 import {
   CallingState,
   OwnCapability,
   Restricted,
   SfuModels,
-  StreamVideoParticipant,
   useCall,
-  useCallCustomData,
   useCallCallingState,
+  useCallCustomData,
+  useCallEndedAt,
+  useHasPermissions,
+  useIsCallLive,
   useLocalParticipant,
   useParticipants,
-  useCallEndedAt,
-  useIsCallLive,
-  useHasPermissions,
 } from '@stream-io/video-react-sdk';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChatIcon, CloseIcon, ListIcon, PersonIcon } from '../icons';
@@ -24,7 +24,7 @@ import { EndedRoomOverlay, RoomLobby } from './Overlay';
 import { RoomListing } from '../RoomList';
 import { RoomAccessControls } from './RoomAccessControls';
 import { RoomListingTabs } from '../RoomList/RoomListingTabs';
-import { RoomLiveState } from '../../utils/roomLiveState';
+import type { RoomLiveState } from '../../utils/roomLiveState';
 
 type RoomUIProps = {
   loadRoom: () => Promise<void>;

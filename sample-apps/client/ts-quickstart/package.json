@@ -12,7 +12,6 @@
     "@stream-io/video-client": "workspace:^"
   },
   "devDependencies": {
-    "@stream-io/typescript-config": "workspace:^",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "typescript": "^6.0.3",
     "vite": "^8.3.4"

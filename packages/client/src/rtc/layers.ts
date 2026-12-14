@@ -1,14 +1,16 @@
 import { isSvcCodec } from './codecs';
-import {
-  AudioBitrateProfile,
+import type {
   PublishOption,
-  TrackType,
   VideoDimension,
   VideoLayer,
+} from '../gen/video/sfu/models/models';
+import {
+  AudioBitrateProfile,
+  TrackType,
   VideoQuality,
 } from '../gen/video/sfu/models/models';
 import { isAudioTrackType } from './helpers/tracks';
-import { TrackPublishOptions } from './types';
+import type { TrackPublishOptions } from './types';
 
 export type OptimalVideoLayer = RTCRtpEncodingParameters & {
   width: number;

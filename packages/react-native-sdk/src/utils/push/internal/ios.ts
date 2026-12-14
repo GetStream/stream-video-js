@@ -1,6 +1,6 @@
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { Platform } from 'react-native';
-import { StreamVideoConfig } from '../../StreamVideoRN/types';
+import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { getCallingxLib } from '../libs/callingx';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { canListenToWS, shouldCallBeClosed } from './utils';

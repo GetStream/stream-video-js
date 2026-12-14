@@ -1,4 +1,5 @@
-import { ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useState } from 'react';
 import clsx from 'clsx';
 import { Icon } from '@stream-io/video-react-sdk';
 import { useFloating, useHover, useInteractions } from '@floating-ui/react';

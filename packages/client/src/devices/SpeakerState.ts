@@ -1,7 +1,7 @@
 import { BehaviorSubject, distinctUntilChanged } from 'rxjs';
 import { RxUtils } from '../store';
 import { checkIfAudioOutputChangeSupported } from './devices';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 
 export class SpeakerState {
   protected selectedDeviceSubject = new BehaviorSubject<string>('');

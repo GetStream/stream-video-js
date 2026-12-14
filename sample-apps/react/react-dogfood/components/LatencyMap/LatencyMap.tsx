@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import mapboxgl, { type GeoJSONSource } from 'mapbox-gl';
-import { FeatureCollection } from 'geojson';
+import type { FeatureCollection } from 'geojson';
 import { useSettings } from '../../context/SettingsContext';
 import type { ThemeMode } from '../../hooks';
 
@@ -162,7 +162,7 @@ export const LatencyMap = ({ sourceData, zoomLevel = 2 }: Props) => {
       },
       interactive: false,
       center: [lng, lat],
-      zoom: zoom,
+      zoom,
     });
     map.current = instance;
 

@@ -1,17 +1,17 @@
-import { StreamSfuClient } from '../StreamSfuClient';
-import { StatsOptions } from '../gen/coordinator';
-import { Publisher, Subscriber } from '../rtc';
-import { PendingDelta, Tracer, TraceRecord } from './rtc';
+import type { StreamSfuClient } from '../StreamSfuClient';
+import type { StatsOptions } from '../gen/coordinator';
+import type { Publisher, Subscriber } from '../rtc';
+import type { PendingDelta, Tracer, TraceRecord } from './rtc';
 import { getSdkName, getSdkVersion } from './utils';
 import { getDeviceState, getWebRTCInfo } from '../helpers/client-details';
 import { hasPending, withoutConcurrency } from '../helpers/concurrency';
 import { timeboxed } from '../coordinator/connection/utils';
-import {
+import type {
   ClientDetails,
   PerformanceStats,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
-import { Telemetry } from '../gen/video/sfu/signal_rpc/signal';
+import type { Telemetry } from '../gen/video/sfu/signal_rpc/signal';
 import { videoLoggerSystem } from '../logger';
 
 export type SfuStatsReporterOptions = {

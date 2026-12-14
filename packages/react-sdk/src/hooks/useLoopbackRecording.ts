@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CallingState,
-  DEFAULT_LOOPBACK_RECORDING_DURATION_MS,
-  LOOPBACK_STREAMS_WAIT_TIMEOUT_MS,
-  MediaStreamRecorder,
   clampLoopbackRecordingDuration,
+  DEFAULT_LOOPBACK_RECORDING_DURATION_MS,
+  enableLoopbackAudio,
   getLoopbackStreams,
+  LOOPBACK_STREAMS_WAIT_TIMEOUT_MS,
+  type LoopbackStreams,
   type MediaRecordingResult,
+  MediaStreamRecorder,
   videoLoggerSystem,
   waitForLoopbackStreams,
-  enableLoopbackAudio,
-  type LoopbackStreams,
 } from '@stream-io/video-client';
 import {
   useCall,
   useCallCallingState,
-  useParticipantCount,
   useLocalParticipant,
+  useParticipantCount,
 } from '@stream-io/video-react-bindings';
 
 /** Lifecycle phase of a loopback recording. */

@@ -2,8 +2,8 @@ import {
   CompositeButton,
   Icon,
   LoadingIndicator,
-  WithTooltip,
   useNoiseCancellation,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
 

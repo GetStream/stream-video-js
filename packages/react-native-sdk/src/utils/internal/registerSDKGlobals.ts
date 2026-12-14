@@ -1,19 +1,17 @@
-import {
-  StreamRNVideoSDKGlobals,
-  videoLoggerSystem,
-} from '@stream-io/video-client';
+import type { StreamRNVideoSDKGlobals } from '@stream-io/video-client';
+import { videoLoggerSystem } from '@stream-io/video-client';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import NativeStreamInCallManager from '../../native/NativeStreamInCallManager';
 import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
 import {
-  AudioEngineMuteMode,
   audioDeviceModuleEvents,
+  AudioEngineMuteMode,
 } from '@stream-io/react-native-webrtc';
 import { getCallingxLibIfAvailable } from '../push/libs/callingx';
 import {
   endCallingxCall,
-  registerOutgoingCall,
   joinCallingxCall,
+  registerOutgoingCall,
 } from './callingx/callingx';
 import { registerCallMediaEngine } from './registerMediaEngine';
 import { beforeJoin, onJoinFailed, onLeave } from './ringingCallLifecycle';
@@ -95,7 +93,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     },
     joinCall: joinCallingxCall,
     endCall: endCallingxCall,
-    registerOutgoingCall: registerOutgoingCall,
+    registerOutgoingCall,
   },
   ringingCallLifecycle: { beforeJoin, onJoinFailed, onLeave },
   callManager: {

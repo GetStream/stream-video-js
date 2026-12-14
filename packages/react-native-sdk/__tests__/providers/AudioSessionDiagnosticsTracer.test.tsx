@@ -1,4 +1,3 @@
-import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { AppState, Platform } from 'react-native';
 import { BehaviorSubject } from 'rxjs';

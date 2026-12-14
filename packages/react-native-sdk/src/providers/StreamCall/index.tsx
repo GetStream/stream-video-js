@@ -1,6 +1,6 @@
 import { StreamCallProvider } from '@stream-io/video-react-bindings';
-import React, { type PropsWithChildren, useEffect } from 'react';
-import { Call } from '@stream-io/video-client';
+import { type PropsWithChildren, useEffect } from 'react';
+import type { Call } from '@stream-io/video-client';
 import { canAddPushWSSubscriptionsRef } from '../../utils/push/internal/utils';
 import { useAndroidKeepCallAliveEffect } from '../../hooks/useAndroidKeepCallAliveEffect';
 import { useScreenShareAudioMixing } from '../../hooks/useScreenShareAudioMixing';

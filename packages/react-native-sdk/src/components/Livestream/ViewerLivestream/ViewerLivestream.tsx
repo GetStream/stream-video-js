@@ -12,14 +12,14 @@ import {
 } from '../LivestreamLayout';
 import {
   useCall,
-  useHasOngoingScreenShare,
-  useParticipants,
   useCallCallingState,
   useCallEndedAt,
+  useCallSettings,
+  useCallStartsAt,
+  useHasOngoingScreenShare,
   useIsCallLive,
   useOwnCapabilities,
-  useCallStartsAt,
-  useCallSettings,
+  useParticipants,
 } from '@stream-io/video-react-bindings';
 import {
   FloatingParticipantView as DefaultFloatingParticipantView,

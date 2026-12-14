@@ -1,5 +1,5 @@
-import { PropsWithChildren } from 'react';
-import { Placement } from '@floating-ui/react';
+import type { PropsWithChildren } from 'react';
+import type { Placement } from '@floating-ui/react';
 
 import { useMicrophoneState } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';

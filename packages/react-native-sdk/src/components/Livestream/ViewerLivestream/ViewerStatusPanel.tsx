@@ -1,8 +1,9 @@
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useState } from 'react';
 import {
-  useIsCallLive,
   useIsCallHLSBroadcastingInProgress,
+  useIsCallLive,
 } from '@stream-io/video-react-bindings';
 import { ControlButtonIcon, Maximize } from '../../../icons';
 import { VolumeOff, VolumeOn } from '../../../icons/LivestreamControls';

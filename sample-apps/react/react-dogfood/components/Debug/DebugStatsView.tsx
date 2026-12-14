@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Call, useCallStatsReport } from '@stream-io/video-react-sdk';
+import type { Call } from '@stream-io/video-react-sdk';
+import { useCallStatsReport } from '@stream-io/video-react-sdk';
 import { StatCard, StatCardGrid } from '../StatCard';
 import { useFloatingUIPreset } from '../../hooks/useFloatingUIPreset';
 

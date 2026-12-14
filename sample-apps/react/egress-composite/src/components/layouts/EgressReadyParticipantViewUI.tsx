@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
+import type { DefaultParticipantViewUIProps } from '@stream-io/video-react-sdk';
 import {
   DefaultParticipantViewUI,
-  DefaultParticipantViewUIProps,
   SfuModels,
   useParticipantViewContext,
 } from '@stream-io/video-react-sdk';

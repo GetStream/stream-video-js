@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import {
-  useTheme,
   useMicrophoneState,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { StyleSheet, Text, View } from 'react-native';
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ClientUser, StreamChat } from 'stream-chat';
+import type { ClientUser } from 'stream-chat';
+import { StreamChat } from 'stream-chat';
 import { createToken } from '../modules/helpers/createToken';
 import { useAppGlobalStoreValue } from '../contexts/AppContext';
 

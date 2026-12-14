@@ -5,11 +5,11 @@ import {
   Icon,
   ToggleAudioPreviewButton,
   ToggleVideoPreviewButton,
-  VideoPreview,
   useCall,
-  useLoopbackRecording,
   useCameraState,
+  useLoopbackRecording,
   useMicrophoneState,
+  VideoPreview,
 } from '@stream-io/video-react-sdk';
 import { PreCallTestStats } from './PreCallTestStats';
 import { ToggleMicButton } from '../ToggleMicButton';

@@ -1,6 +1,7 @@
 import './mocks/webrtc.mocks';
 
-import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
+import type { Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { anyString } from 'vitest-mock-extended';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { NegotiationError } from '../NegotiationError';
@@ -8,21 +9,24 @@ import { Publisher } from '../Publisher';
 import { ReconnectReason } from '../types';
 import { CallState } from '../../store';
 import { StreamSfuClient } from '../../StreamSfuClient';
-import { DispatchableMessage, Dispatcher } from '../Dispatcher';
+import type { DispatchableMessage } from '../Dispatcher';
+import { Dispatcher } from '../Dispatcher';
+import type {
+  PublishOption,
+  TrackInfo,
+} from '../../gen/video/sfu/models/models';
 import {
   DegradationPreference,
   ErrorCode,
   PeerType,
-  PublishOption,
-  TrackInfo,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../../gen/video/sfu/models/models';
-import { SetPublisherResponse } from '../../gen/video/sfu/signal_rpc/signal';
+import type { SetPublisherResponse } from '../../gen/video/sfu/signal_rpc/signal';
 import { SfuEvent } from '../../gen/video/sfu/event/events';
 import { IceTrickleBuffer } from '../IceTrickleBuffer';
 import { StreamClient } from '../../coordinator/connection/client';
-import { TransceiverCache } from '../TransceiverCache';
+import type { TransceiverCache } from '../TransceiverCache';
 import { promiseWithResolvers } from '../../helpers/promise';
 import { settled, withoutConcurrency } from '../../helpers/concurrency';
 import { isFirefox } from '../../helpers/browsers';

@@ -5,8 +5,8 @@ import type { StreamResponse } from './coordinator/connection/api-client';
 import { SfuJoinError } from './errors';
 import { UnsupportedPlaybackError } from './errors/UnsupportedPlaybackError';
 import { FastReconnectRejectedError } from './errors/FastReconnectRejectedError';
+import type { BasePeerConnectionOpts, TrackPublishOptions } from './rtc';
 import {
-  BasePeerConnectionOpts,
   type CallMediaEngine,
   Dispatcher,
   getCallMediaEngineProvider,
@@ -19,7 +19,6 @@ import {
   ReconnectReason,
   Subscriber,
   toRtcConfiguration,
-  TrackPublishOptions,
   trackTypeToParticipantStreamKey,
 } from './rtc';
 import type { E2EEManager } from './rtc/e2ee/E2EEManager';
@@ -27,14 +26,17 @@ import {
   registerEventHandlers,
   registerRingingCallEventHandlers,
 } from './events/callEventHandlers';
-import { CallingState, CallState, ClientState } from './store';
+import type { ClientState } from './store';
+import { CallingState, CallState } from './store';
 import {
   createSafeAsyncSubscription,
   createSubscription,
   getCurrentValue,
 } from './store/rxUtils';
-import { ScopedLogger, videoLoggerSystem } from './logger';
-import {
+import type { ScopedLogger } from './logger';
+import { videoLoggerSystem } from './logger';
+import type {
+  BlockUserRequest,
   CallRingEvent,
   CallSettingsResponse,
   CallStateResponseFields,
@@ -48,11 +50,9 @@ import {
   GoLiveRequest,
   JoinCallRequest,
   JoinCallResponse,
-  PlaybackResponse,
-  BlockUserRequest,
   KickUserRequest,
-  UnblockUserRequest,
   PinRequest,
+  PlaybackResponse,
   QueryCallMembersRequest,
   QueryCallParticipantsRequest,
   QueryCallSessionParticipantStatsResponse,
@@ -64,13 +64,14 @@ import {
   SendVideoReactionRequest,
   StartClosedCaptionsRequest,
   StartFrameRecordingRequest,
-  StartRTMPBroadcastsRequest,
   StartRecordingRequest,
+  StartRTMPBroadcastsRequest,
   StartTranscriptionRequest,
   StatsOptions,
   StopClosedCaptionsRequest,
   StopLiveRequest,
   StopTranscriptionRequest,
+  UnblockUserRequest,
   UnpinRequest,
   UpdateCallMembersRequest,
   UpdateCallRequest,
@@ -78,7 +79,7 @@ import {
 } from './gen/coordinator';
 import { OwnCapability } from './gen/coordinator';
 import type { CustomEventData } from './gen/coordinator';
-import {
+import type {
   AudioTrackType,
   CallConstructor,
   CallLeaveOptions,
@@ -89,15 +90,19 @@ import {
   TrackMuteType,
   VideoTrackType,
 } from './types';
-import { BehaviorSubject, skip, Subject, takeWhile } from 'rxjs';
-import { ReconnectDetails } from './gen/video/sfu/event/events';
+import type { Subject } from 'rxjs';
+import { BehaviorSubject, skip, takeWhile } from 'rxjs';
+import type { ReconnectDetails } from './gen/video/sfu/event/events';
 import type {
   StartNoiseCancellationRequest,
   StopNoiseCancellationRequest,
 } from './gen/video/sfu/signal_rpc/signal';
+import type {
+  ClientDetails,
+  VideoDimension,
+} from './gen/video/sfu/models/models';
 import {
   ClientCapability,
-  ClientDetails,
   Codec,
   ErrorCode,
   ParticipantSource,
@@ -105,14 +110,13 @@ import {
   PublishOption,
   SubscribeOption,
   TrackType,
-  VideoDimension,
   WebsocketReconnectStrategy,
 } from './gen/video/sfu/models/models';
+import type { StatsReporter } from './stats';
 import {
   createStatsReporter,
   getSdkSignature,
   SfuStatsReporter,
-  StatsReporter,
   Tracer,
 } from './stats';
 import { HlsPlaybackManager } from './hls/HlsPlaybackManager';
@@ -134,9 +138,9 @@ import {
 } from './helpers/networkReachability';
 import { isBrowserOffline } from './helpers/offlineRechecks';
 import { PermissionsContext } from './permissions';
-import { RingStatePoller, RingTimeout, resolveOwnRingOutcome } from './ringing';
+import { resolveOwnRingOutcome, RingStatePoller, RingTimeout } from './ringing';
 import { CallTypes } from './CallType';
-import { StreamClient } from './coordinator/connection/client';
+import type { StreamClient } from './coordinator/connection/client';
 import {
   generateUUIDv4,
   isHttpsUrl,
@@ -144,13 +148,13 @@ import {
   sleep,
 } from './coordinator/connection/utils';
 import { SlidingWindowRateLimiter } from './helpers/SlidingWindowRateLimiter';
-import {
+import type {
   AllCallEvents,
   CallEventListener,
-  ErrorFromResponse,
   RejectReason,
   StreamCallEvent,
 } from './coordinator/connection/types';
+import { ErrorFromResponse } from './coordinator/connection/types';
 import { getClientDetails } from './helpers/client-details';
 import {
   CameraManager,

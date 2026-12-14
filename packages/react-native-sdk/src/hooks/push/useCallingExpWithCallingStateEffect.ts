@@ -1,9 +1,10 @@
-import { Call, CallingState, videoLoggerSystem } from '@stream-io/video-client';
+import type { Call } from '@stream-io/video-client';
+import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import {
   useCall,
+  useCallMembers,
   useMicrophoneState,
   useParticipants,
-  useCallMembers,
 } from '@stream-io/video-react-bindings';
 import { useEffect, useMemo } from 'react';
 import { filter, take } from 'rxjs/operators';

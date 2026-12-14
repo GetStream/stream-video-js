@@ -1,4 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { StreamVideoParticipant } from '@stream-io/video-react-native-sdk';
 import {
   Avatar,
   hasAudio,
@@ -6,11 +8,10 @@ import {
   hasVideo,
   OwnCapability,
   Restricted,
-  StreamVideoParticipant,
   useCall,
   useConnectedUser,
-  useTheme,
   useParticipants,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
 import { useLobbyE2EE } from '../contexts/LobbyE2EEContext';

@@ -1,9 +1,10 @@
-import axios, {
+import type {
   AxiosError,
   AxiosInstance,
   AxiosRequestConfig,
   AxiosResponse,
 } from 'axios';
+import axios from 'axios';
 import https from 'https';
 import { StableWSConnection } from './connection';
 import { TokenManager } from './token_manager';
@@ -17,26 +18,27 @@ import {
   retryInterval,
   sleep,
 } from './utils';
-import {
+import type {
   AllClientEvents,
   AllClientEventTypes,
   APIErrorResponse,
   ClientEventListener,
   ConnectAPIResponse,
-  ErrorFromResponse,
   StreamClientOptions,
   StreamVideoEvent,
   TokenOrProvider,
   User,
   UserWithId,
 } from './types';
+import { ErrorFromResponse } from './types';
 import { getLocationHint } from './location';
 import { stringifyQueryParams } from './query-params';
 import { buildRequestMetadata } from './api-client';
 import type { ConnectedEvent } from '../../gen/coordinator';
 import type { CreateGuestRequest, CreateGuestResponse } from '../../gen/shims';
 import { makeSafePromise, type SafePromise } from '../../helpers/promise';
-import { ScopedLogger, videoLoggerSystem } from '../../logger';
+import type { ScopedLogger } from '../../logger';
+import { videoLoggerSystem } from '../../logger';
 
 export class StreamClient {
   _user?: UserWithId;
@@ -537,8 +539,8 @@ export class StreamClient {
           message: `Stream error code ${responseData.code}: ${responseData.message}`,
           code: responseData.code ?? null,
           unrecoverable: responseData.unrecoverable ?? null,
-          response: response,
-          status: status,
+          response,
+          status,
           metadata: buildRequestMetadata(response),
         });
       }

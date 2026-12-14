@@ -1,16 +1,8 @@
-import React, { useCallback } from 'react';
-import {
-  StreamVideoParticipant,
-  useParticipants,
-} from '@stream-io/video-react-native-sdk';
-import {
-  FlatList,
-  FlatListProps,
-  Image,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useCallback } from 'react';
+import type { StreamVideoParticipant } from '@stream-io/video-react-native-sdk';
+import { useParticipants } from '@stream-io/video-react-native-sdk';
+import type { FlatListProps } from 'react-native';
+import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 
 type ParticipantFlatList = FlatListProps<StreamVideoParticipant>;
 

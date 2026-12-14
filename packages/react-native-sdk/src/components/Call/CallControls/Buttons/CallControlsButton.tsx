@@ -1,4 +1,5 @@
-import React from 'react';
+import type React from 'react';
+import type { ViewStyle } from 'react-native';
 import {
   type ColorValue,
   Pressable,
@@ -6,7 +7,6 @@ import {
   StyleSheet,
   View,
   type ViewProps,
-  ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../../../contexts/ThemeContext';
 import type { Theme } from '../../../../theme/theme';

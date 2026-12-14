@@ -1,8 +1,7 @@
-import * as React from 'react';
 import { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { RootStackParamList } from './types';
+import type { RootStackParamList } from './types';
 import {
   deeplinkCall$,
   useDeepLinkEffect,

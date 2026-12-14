@@ -1,15 +1,13 @@
+import type { StreamVideoClient } from '@stream-io/video-react-sdk';
 import {
   CallRecordingListItem,
   LoadingIndicator,
   StreamVideo,
-  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { useEffect, useState } from 'react';
-import {
-  CallRecordingSearchForm,
-  CallRecordingSearchResult,
-} from './CallRecordingSearchForm';
-import { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import type { CallRecordingSearchResult } from './CallRecordingSearchForm';
+import { CallRecordingSearchForm } from './CallRecordingSearchForm';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { useSettings } from '../../context/SettingsContext';
 import { appTranslations } from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';

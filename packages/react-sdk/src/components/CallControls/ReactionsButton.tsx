@@ -1,16 +1,13 @@
 import { forwardRef } from 'react';
 import clsx from 'clsx';
 
-import { OwnCapability, StreamReaction } from '@stream-io/video-client';
+import type { StreamReaction } from '@stream-io/video-client';
+import { OwnCapability } from '@stream-io/video-client';
 import { Restricted, useCall } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 
-import {
-  MenuToggle,
-  MenuVisualType,
-  ToggleMenuButtonProps,
-  useMenuContext,
-} from '../Menu';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle, MenuVisualType, useMenuContext } from '../Menu';
 import { CompositeButton } from '../Button';
 import { defaultEmojiReactionMap } from '../Reaction';
 import { Icon } from '../Icon';

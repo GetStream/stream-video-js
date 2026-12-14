@@ -1,18 +1,12 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {
   useCall,
+  useCallCreatedBy,
+  useCallSettings,
   useConnectedUser,
   useTheme,
-  useCallSettings,
-  useCallCreatedBy,
 } from '@stream-io/video-react-native-sdk';
 import { LockIcon } from './LockIcon';
 import { TextInput } from './TextInput';

@@ -1,11 +1,13 @@
 {
-  "extends": "@stream-io/typescript-config/library-rn.json",
+  "extends": [
+    "@stream-io/js-config/tsconfig/library-rn.json",
+    "@stream-io/js-config/tsconfig/strictest.json"
+  ],
   "compilerOptions": {
     "rootDir": "./src",
     "paths": {
       "@stream-io/video-filters-react-native": ["./src/index"]
-    },
-    "verbatimModuleSyntax": true
+    }
   },
   "include": ["src"]
 }

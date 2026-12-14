@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, useCall, useTheme } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import { StyleSheet, Text, View } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { MeetingStackParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { MeetingStackParamList } from '../../../types';
 import { TextInput } from '../../components/TextInput';
 
 type GuestModeScreenProps = NativeStackScreenProps<
@@ -31,7 +31,7 @@ export const GuestModeScreen = ({
     navigation.navigate('GuestMeetingScreen', {
       mode: 'guest',
       guestUserId: username,
-      callId: callId,
+      callId,
       encryptionKey: route.params.encryptionKey,
     });
   };
@@ -39,7 +39,7 @@ export const GuestModeScreen = ({
   const joinAnonymously = () => {
     navigation.navigate('GuestMeetingScreen', {
       mode: 'anonymous',
-      callId: callId,
+      callId,
       guestUserId: '!anon',
       encryptionKey: route.params.encryptionKey,
     });

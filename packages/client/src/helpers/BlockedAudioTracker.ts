@@ -1,6 +1,6 @@
 import { BehaviorSubject, distinctUntilChanged, map, shareReplay } from 'rxjs';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import {
   isShallowArrayEqual,
   setCurrentValue,

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
 import {
   CallTypes,
   combineComparators,
@@ -12,7 +13,6 @@ import {
   reactionType,
   screenSharing,
   speaking,
-  StreamVideoParticipant,
   useCall,
   useRemoteParticipants,
 } from '@stream-io/video-react-sdk';

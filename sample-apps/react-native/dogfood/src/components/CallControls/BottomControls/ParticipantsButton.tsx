@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   CallControlsButton,
   CallingState,
-  useCallMembers,
   useCallCallingState,
+  useCallMembers,
   useParticipantCount,
 } from '@stream-io/video-react-native-sdk';
 import { ControlButtonIcon } from '@stream-io/video-react-native-sdk/src/icons';

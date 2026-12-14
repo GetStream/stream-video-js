@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useEffect, useMemo, useState } from 'react';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { Call } from '@stream-io/video-react-native-sdk';
 import {
-  Call,
   StreamCall,
   StreamVideo,
   StreamVideoClient,
 } from '@stream-io/video-react-native-sdk';
-import { MeetingStackParamList } from '../../../types';
+import type { MeetingStackParamList } from '../../../types';
 import { MeetingUI } from '../../components/MeetingUI';
 import { createToken } from '../../modules/helpers/createToken';
 import { useAppGlobalStoreValue } from '../../contexts/AppContext';

@@ -1,4 +1,5 @@
-import { ComponentProps, MouseEvent, PropsWithChildren, useRef } from 'react';
+import type { ComponentProps, MouseEvent, PropsWithChildren } from 'react';
+import { useRef } from 'react';
 
 export const GenericMenu = ({
   children,

@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoAudioDetector } from '../no-audio-detector';
 import type { NoAudioDetectorOptions } from '../no-audio-detector';
 import { mockAudioStream } from '../../devices/__tests__/mocks';
+import type { createMockAnalyserNode } from '../../devices/__tests__/web-audio.mocks';
 import {
-  setupAudioContextMock,
   cleanupAudioContextMock,
-  createMockAnalyserNode,
+  setupAudioContextMock,
 } from '../../devices/__tests__/web-audio.mocks';
 
 describe('no-audio-detector (browser)', () => {

@@ -1,12 +1,15 @@
-import React, { PropsWithChildren, useEffect, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import {
   ViewerLivestream as DefaultViewerLivestream,
   type ViewerLivestreamProps,
 } from '../ViewerLivestream';
-import { Call, CallingState, videoLoggerSystem } from '@stream-io/video-client';
+import type { Call } from '@stream-io/video-client';
+import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import { StreamCall } from '../../../providers/StreamCall';
 import { useStreamVideoClient } from '@stream-io/video-react-bindings';
-import { Insets } from '../../../theme/types';
+import type { Insets } from '../../../theme/types';
 
 export type LivestreamPlayerProps = {
   /**

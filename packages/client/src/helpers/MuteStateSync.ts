@@ -1,5 +1,6 @@
-import { TrackType } from '../gen/video/sfu/models/models';
-import { CallingState, CallState } from '../store';
+import type { TrackType } from '../gen/video/sfu/models/models';
+import type { CallState } from '../store';
+import { CallingState } from '../store';
 import type { StreamSfuClient } from '../StreamSfuClient';
 import { withoutConcurrency } from './concurrency';
 

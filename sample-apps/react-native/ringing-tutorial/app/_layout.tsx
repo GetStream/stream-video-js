@@ -1,4 +1,3 @@
-import React from 'react';
 import { Slot } from 'expo-router';
 import { AuthenticationProvider } from '../contexts/authentication-provider';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';

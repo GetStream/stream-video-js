@@ -1,4 +1,5 @@
-import { type CallSessionEndedEvent, StreamClient } from '@stream-io/node-sdk';
+import type { StreamClient } from '@stream-io/node-sdk';
+import type { CallSessionEndedEvent } from '@stream-io/node-sdk';
 
 export async function deleteCallChatChannel(
   client: StreamClient,
