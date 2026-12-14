@@ -2,6 +2,12 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.49.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.49.0...@stream-io/video-react-native-sdk-1.49.1) (2026-12-14)
+
+### Bug Fixes
+
+- **react-native:** build on React Native 0.89 ([#2721](https://github.com/GetStream/stream-video-js/issues/2721)) ([3175c80](https://github.com/GetStream/stream-video-js/commit/3175c803e2594f122bd9f2cf1055d67ea1cdb235)), closes [#2715](https://github.com/GetStream/stream-video-js/issues/2715) [#2720](https://github.com/GetStream/stream-video-js/issues/2720) [#2715](https://github.com/GetStream/stream-video-js/issues/2715)
+
 ## [1.49.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.48.1...@stream-io/video-react-native-sdk-1.49.0) (2026-12-11)
 
 ### Dependency Updates
