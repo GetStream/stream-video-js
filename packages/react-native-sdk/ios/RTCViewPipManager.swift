@@ -8,26 +8,18 @@
 import Foundation
 
 @objc(RTCViewPipManager)
-class RTCViewPipManager: RCTViewManager {
+class RTCViewPipManager: RTCViewPipManagerBase {
 
     private var cachedSizes: [NSNumber: CGSize] = [:]
 
-    // Swift equivalent of Obj-C `@synthesize moduleRegistry/viewRegistry_DEPRECATED`.
-    private weak var injectedModuleRegistry: RCTModuleRegistry?
-    @objc override var moduleRegistry: RCTModuleRegistry! {
-        get { injectedModuleRegistry }
-        set { injectedModuleRegistry = newValue }
-    }
-    private weak var injectedViewRegistry: RCTViewRegistry?
-    @objc override var viewRegistry_DEPRECATED: RCTViewRegistry! {
-        get { injectedViewRegistry }
-        set { injectedViewRegistry = newValue }
-    }
+    // `moduleRegistry` and `viewRegistry_DEPRECATED` are synthesized in the Obj-C base class.
+    // They are `RCTModuleRegistry!` / `RCTViewRegistry!` before RN 0.89 and optionals from
+    // 0.89, so they are always read through optional chaining, which compiles with both.
 
     override func view() -> UIView! {
         let view = RTCViewPip()
         view.manager = self
-        view.setWebRtcModule(moduleRegistry.module(forName: "WebRTCModule") as! WebRTCModule)
+        view.setWebRtcModule(moduleRegistry?.module(forName: "WebRTCModule") as! WebRTCModule)
         return view
     }
 
@@ -62,7 +54,10 @@ class RTCViewPipManager: RCTViewManager {
     @objc(onCallClosed:)
     func onCallClosed(_ reactTag: NSNumber) {
         
-        viewRegistry_DEPRECATED.addUIBlock({ viewRegistry in
+        viewRegistry_DEPRECATED?.addUIBlock({ viewRegistry in
+            // The block parameter is `RCTViewRegistry!` before RN 0.89 and
+            // non-optional from 0.89; widening to an optional compiles with both.
+            let viewRegistry: RCTViewRegistry? = viewRegistry
             let view = viewRegistry?.view(forReactTag: reactTag)
             if let pipView = self.resolvePipView(view) {
                 DispatchQueue.main.async {
@@ -79,7 +74,10 @@ class RTCViewPipManager: RCTViewManager {
     func setPreferredContentSize(_ reactTag: NSNumber, width: CGFloat, height: CGFloat) {
         let size = CGSize(width: width, height: height)
         
-        viewRegistry_DEPRECATED.addUIBlock({ viewRegistry in
+        viewRegistry_DEPRECATED?.addUIBlock({ viewRegistry in
+            // The block parameter is `RCTViewRegistry!` before RN 0.89 and
+            // non-optional from 0.89; widening to an optional compiles with both.
+            let viewRegistry: RCTViewRegistry? = viewRegistry
             let view = viewRegistry?.view(forReactTag: reactTag)
             if let pipView = self.resolvePipView(view) {
                 DispatchQueue.main.async {
