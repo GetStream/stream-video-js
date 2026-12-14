@@ -10,7 +10,7 @@ import {
   CoordinatorSocket,
   NetworkMonitor,
   TokenManager,
-} from '@stream-io/coordinator-socket';
+} from '@stream-io/ws/coordinator';
 import {
   addConnectionEventListeners,
   generateUUIDv4,

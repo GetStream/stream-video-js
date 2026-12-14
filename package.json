@@ -127,6 +127,6 @@
     }
   },
   "resolutions": {
-    "@stream-io/coordinator-socket": "link:../../../../js-toolkit-coordinator-socket/packages/coordinator-socket"
+    "@stream-io/ws": "link:../../../../js-toolkit/.claude/worktrees/socket-core-4f0fa5/packages/coordinator-socket"
   }
 }

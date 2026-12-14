@@ -20,10 +20,18 @@ const browserIgnorePlugin = {
     browserIgnoredModules.includes(id) ? 'export default null;' : null,
 };
 
-const external = [
+const dependencies = [
   ...Object.keys(pkg.dependencies || {}),
   ...Object.keys(pkg.peerDependencies || {}),
 ];
+
+/**
+ * Keeps the given packages and their subpath exports (e.g. `@stream-io/ws/coordinator`) out of the bundle.
+ */
+const externalOf = (packages) => (id) =>
+  packages.some((name) => id === name || id.startsWith(`${name}/`));
+
+const external = externalOf(dependencies);
 
 /**
  * @type {import('rollup').RollupOptions}
@@ -37,7 +45,9 @@ const browserConfig = {
     entryFileNames: 'index.browser.es.js',
     chunkFileNames: '[name].browser.es.js',
   },
-  external: external.filter((dep) => !browserIgnoredModules.includes(dep)),
+  external: externalOf(
+    dependencies.filter((dep) => !browserIgnoredModules.includes(dep)),
+  ),
   plugins: [
     inlineWorker({ include: ['e2ee-worker.ts'] }),
     replace({
