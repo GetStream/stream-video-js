@@ -7745,9 +7745,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@stream-io/ws@link:../../../../js-toolkit/.claude/worktrees/socket-core-4f0fa5/packages/coordinator-socket::locator=%40stream-io%2Fvideo-js-root%40workspace%3A.":
+"@stream-io/ws@link:../../../../js-toolkit-coordinator-socket/packages/coordinator-socket::locator=%40stream-io%2Fvideo-js-root%40workspace%3A.":
   version: 0.0.0-use.local
-  resolution: "@stream-io/ws@link:../../../../js-toolkit/.claude/worktrees/socket-core-4f0fa5/packages/coordinator-socket::locator=%40stream-io%2Fvideo-js-root%40workspace%3A."
+  resolution: "@stream-io/ws@link:../../../../js-toolkit-coordinator-socket/packages/coordinator-socket::locator=%40stream-io%2Fvideo-js-root%40workspace%3A."
   languageName: node
   linkType: soft
 
