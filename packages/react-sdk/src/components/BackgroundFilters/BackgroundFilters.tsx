@@ -197,7 +197,8 @@ export const BackgroundFiltersProvider = (
     useState(bgBlurLevelFromProps);
 
   const [showLowFpsWarning, setShowLowFpsWarning] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  // Whether the camera's filter registration has settled (succeeded or failed).
+  const [isRegistrationSettled, setIsRegistrationSettled] = useState(false);
 
   const rootFps = useTrackFramesPerSecond(call);
   const cameraFrameRate = callStatsReport?.publisherStats?.camera?.frameRate;
@@ -358,6 +359,10 @@ export const BackgroundFiltersProvider = (
   );
 
   const isReady = useLegacyFilter ? !!tfLite : !!mediaPipe;
+  // Derived during render, so it is already `true` in the render where a
+  // filter gets applied, and the update can't be batched away.
+  const isLoading =
+    isReady && !!call && !!backgroundFilter && !isRegistrationSettled;
 
   const contextValue = useMemo<BackgroundFiltersContextValue>(
     () => ({
@@ -406,7 +411,7 @@ export const BackgroundFiltersProvider = (
           tfLite={tfLite}
           engine={engine}
           onStats={handleStats}
-          setIsLoading={setIsLoading}
+          setIsRegistrationSettled={setIsRegistrationSettled}
         />
       )}
     </ContextProvider.Provider>
@@ -418,10 +423,10 @@ const BackgroundFilters = (props: {
   tfLite?: TFLite;
   engine: FilterEngine;
   onStats: (stats: PerformanceStats) => void;
-  setIsLoading: (loading: boolean) => void;
+  setIsRegistrationSettled: (settled: boolean) => void;
 }) => {
   const call = useCall();
-  const { engine, api, tfLite, onStats, setIsLoading } = props;
+  const { engine, api, tfLite, onStats, setIsRegistrationSettled } = props;
   const { children, start } = useRenderer(api, tfLite, call, engine);
   const { onError, backgroundFilter } = api;
   const handleErrorRef = useRef<((error: any) => void) | undefined>(undefined);
@@ -437,7 +442,7 @@ const BackgroundFilters = (props: {
   useEffect(() => {
     if (!call || !filterActive) return;
 
-    setIsLoading(true);
+    let active = true;
     const { unregister, registered } = call.camera.registerFilter((ms) => {
       return start(
         ms,
@@ -446,13 +451,15 @@ const BackgroundFilters = (props: {
       );
     });
     registered.finally(() => {
-      setIsLoading(false);
+      if (active) setIsRegistrationSettled(true);
     });
 
     return () => {
+      active = false;
+      setIsRegistrationSettled(false);
       unregister().catch((err) => console.warn(`Can't unregister filter`, err));
     };
-  }, [call, start, filterActive, setIsLoading]);
+  }, [call, start, filterActive, setIsRegistrationSettled]);
 
   return children;
 };
