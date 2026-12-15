@@ -407,16 +407,10 @@ class CallingxModuleImpl(
     }
 
     /**
-     * Finds the FirebaseMessagingService that will actually receive FCM token updates
-     * (`onNewToken`) and returns its class name when it is not Stream's own
-     * [StreamMessagingService]. Resolves an empty string when Stream's service is the one that
-     * receives token updates, or when no service can be found.
-     *
-     * Stream's service is registered at the lowest priority on purpose, so any other
-     * FirebaseMessagingService in the app receives token updates instead. When that happens Stream
-     * never hears about a rotated token on its own, and the token on Stream's server only refreshes
-     * the next time the app starts, unless the app forwards the token with
-     * [StreamMessagingHelper.forwardNewToken]. This lets the SDK warn the integrator about that.
+     * Returns the class name of the FirebaseMessagingService that will receive FCM token updates
+     * (`onNewToken`) when it is not Stream's own [StreamMessagingService], so the SDK can warn the
+     * integrator to forward the token. Resolves an empty string when Stream's service wins, or when
+     * none is found.
      */
     fun getConflictingFcmServiceName(promise: Promise) {
         try {
