@@ -89,7 +89,11 @@ describe('internal events', () => {
         error: { code: ErrorCode.LIVE_ENDED },
       },
     });
-    expect(call.leave).toHaveBeenCalled();
+    // keeps watching, to learn when the livestream goes live again
+    expect(call.leave).toHaveBeenCalledWith({
+      message: 'live ended',
+      keepWatching: true,
+    });
     expect(call.state.backstage).toBe(true);
   });
 

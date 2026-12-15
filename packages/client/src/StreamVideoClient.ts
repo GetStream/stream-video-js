@@ -173,9 +173,11 @@ export class StreamVideoClient {
       this.on('connection.changed', (event) => {
         if (!event.online) return;
 
-        const callsToReWatch = this.state.calls
-          .filter((call) => call.watching)
-          .map((call) => call.cid);
+        const { watchedCalls } = this.state;
+
+        const callsToReWatch = [
+          ...new Set(watchedCalls.map((call) => call.cid)),
+        ];
         if (callsToReWatch.length <= 0) return;
 
         this.rewatchCalls(callsToReWatch).catch((err) => {
@@ -279,9 +281,23 @@ export class StreamVideoClient {
    * @param callsToReWatch array of call IDs to rewatch
    */
   private rewatchCalls = async (callsToReWatch: string[]): Promise<void> => {
-    this.logger.info(`Rewatching calls ${callsToReWatch.join(', ')}`);
+    const batchSize = 100;
+    const batches: string[][] = [];
+    for (let i = 0; i < callsToReWatch.length; i += batchSize) {
+      batches.push(callsToReWatch.slice(i, i + batchSize));
+    }
+    await Promise.all(batches.map((batch) => this.rewatchBatch(batch)));
+  };
+
+  private rewatchBatch = async (batch: string[]): Promise<void> => {
+    this.logger.info(`Rewatching calls ${batch.join(', ')}`);
     const maxRetries = 3;
     for (let attempt = 0; attempt < maxRetries; attempt++) {
+      // a call can stop watching while a previous attempt or its retry delay
+      // was pending: don't watch it again
+      const stillWatched = new Set(this.state.watchedCalls.map((c) => c.cid));
+      const callsToReWatch = batch.filter((cid) => stillWatched.has(cid));
+      if (callsToReWatch.length <= 0) return;
       try {
         this.logger.info(
           `Rewatching calls ${callsToReWatch.join(', ')} attempt ${attempt + 1}`,
@@ -290,13 +306,20 @@ export class StreamVideoClient {
         const response = await this.doQueryCalls({
           watch: true,
           filter_conditions: { cid: { $in: callsToReWatch } },
+          limit: callsToReWatch.length,
         });
 
-        for (const c of response.calls) {
-          const call = this.state.findCall(c.call.type, c.call.id);
+        const watchedByCid = new Map<string, Call[]>();
+        for (const watched of this.state.watchedCalls) {
+          const sameCid = watchedByCid.get(watched.cid) ?? [];
+          watchedByCid.set(watched.cid, [...sameCid, watched]);
+        }
 
-          if (call) {
+        for (const c of response.calls) {
+          const registered = this.state.findCall(c.call.type, c.call.id);
+          for (const call of watchedByCid.get(c.call.cid) ?? []) {
             call.updateFromCallStateResponse(c);
+            if (call !== registered) continue;
             // ring events missed while the WS was down aren't replayed
             reconcileRingState(call, 'ring-poll-api').catch((err) => {
               call.logger.error(
@@ -400,15 +423,19 @@ export class StreamVideoClient {
    * backend.
    */
   private leaveAllCalls = async () => {
-    for (const call of this.state.calls) {
-      if (call.state.callingState === CallingState.LEFT) continue;
-
-      this.logger.info(`User disconnected, leaving call: ${call.cid}`);
-      await call
-        .leave({ message: 'client.disconnectUser() called' })
-        .catch((err) => {
-          this.logger.error(`Error leaving call: ${call.cid}`, err);
-        });
+    // nothing to follow once the user is gone, left calls included
+    const calls = new Set([...this.state.calls, ...this.state.watchedCalls]);
+    for (const call of calls) {
+      if (call.state.callingState !== CallingState.LEFT) {
+        this.logger.info(`User disconnected, leaving call: ${call.cid}`);
+        await call
+          .leave({ message: 'client.disconnectUser() called' })
+          .catch((err) => {
+            this.logger.error(`Error leaving call: ${call.cid}`, err);
+          });
+      }
+      // even if the leave failed: nothing to follow once the user is gone
+      call.releaseWatch();
     }
   };
 
@@ -534,29 +561,40 @@ export class StreamVideoClient {
   ) => {
     const { withDisabledDevices = true } = opts;
     const response = await this.doQueryCalls(data);
-    const calls = [];
-    for (const c of response.calls) {
-      const call = new Call({
-        videoApi: this.api,
-        streamClient: this.streamClient,
-        clientEventReporter: this.clientEventReporter,
-        id: c.call.id,
-        type: c.call.type,
-        members: c.members,
-        ownCapabilities: c.own_capabilities,
-        watching: data.watch,
-        clientState: this.state,
-      });
-      call.state.updateFromCallResponse(c.call);
-      await call.applyDeviceConfig(c.call.settings, {
-        publish: false,
-        withDisabledDevices,
-      });
-      if (data.watch) {
-        await call.setup();
-        this.state.registerCall(call);
+    const calls: Call[] = [];
+    try {
+      for (const c of response.calls) {
+        const call = new Call({
+          videoApi: this.api,
+          streamClient: this.streamClient,
+          clientEventReporter: this.clientEventReporter,
+          id: c.call.id,
+          type: c.call.type,
+          members: c.members,
+          ownCapabilities: c.own_capabilities,
+          watching: data.watch,
+          clientState: this.state,
+        });
+        // tracked before anything below can throw: it's watched from here on
+        calls.push(call);
+        call.state.updateFromCallResponse(c.call);
+        await call.applyDeviceConfig(c.call.settings, {
+          publish: false,
+          withDisabledDevices,
+        });
+        if (data.watch) {
+          await call.setup();
+          this.state.registerCall(call);
+        }
       }
-      calls.push(call);
+    } catch (err) {
+      // the caller never gets these calls, so nothing else could stop
+      // watching them
+      for (const call of calls) {
+        call.releaseWatch();
+        this.state.unregisterCall(call);
+      }
+      throw err;
     }
     return {
       ...response,

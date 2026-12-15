@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Browsers,
   Call,
-  CallingState,
   CallRequest,
   EncryptionManager,
   StreamVideoClient,
@@ -63,11 +62,7 @@ export const useLobbyCall = ({
   // behind. Swapping the call object in place avoids a navigation/remount.
   const swapCall = useCallback((next: Call) => {
     const prev = activeCallRef.current;
-    if (
-      prev &&
-      prev !== next &&
-      prev.state.callingState !== CallingState.LEFT
-    ) {
+    if (prev && prev !== next) {
       prev.leave().catch((e) => console.error('Failed to leave call', e));
     }
     next.dynascaleManager?.setUseWebAudio(Browsers.isWebKit());
@@ -98,9 +93,7 @@ export const useLobbyCall = ({
 
     return () => {
       const active = activeCallRef.current;
-      if (active && active.state.callingState !== CallingState.LEFT) {
-        active.leave().catch((e) => console.error('Failed to leave call', e));
-      }
+      active?.leave().catch((e) => console.error('Failed to leave call', e));
       activeCallRef.current = undefined;
       window.call = undefined;
       setCall(undefined);
