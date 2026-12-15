@@ -1050,4 +1050,65 @@ describe('Call lifecycle wiring', () => {
     await expect(call.join()).resolves.toBeUndefined();
     expect(doJoin).toHaveBeenCalledTimes(1);
   });
+
+  describe('microphone release (the iOS silent audio element)', () => {
+    const setup = () => {
+      const onReleased = vi.spyOn(
+        call.dynascaleManager!,
+        'onMicrophoneReleased',
+      );
+      call['registerEffects']();
+      const { state } = call.microphone;
+      state.setPendingStatus('enabled');
+      state.setMediaStream(new MediaStream(), undefined);
+      return { onReleased, state };
+    };
+
+    it('reports a mute', () => {
+      const { onReleased, state } = setup();
+
+      // disable(): the pending status changes first, then the stream is cleared
+      state.setPendingStatus('disabled');
+      expect(onReleased).not.toHaveBeenCalled();
+      state.setMediaStream(undefined, undefined);
+
+      expect(onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a restart', () => {
+      const { onReleased, state } = setup();
+
+      // applySettingsToStream(): the stream is replaced, the mic stays enabled
+      state.setMediaStream(undefined, undefined);
+      state.setMediaStream(new MediaStream(), undefined);
+
+      expect(onReleased).not.toHaveBeenCalled();
+    });
+
+    it('reports a restart whose new stream fails to start', () => {
+      const { onReleased, state } = setup();
+
+      state.setMediaStream(undefined, undefined);
+      expect(onReleased).not.toHaveBeenCalled();
+      state.setPendingStatus('disabled');
+
+      expect(onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports each release once', () => {
+      const { onReleased, state } = setup();
+      state.setPendingStatus('disabled');
+      state.setMediaStream(undefined, undefined);
+      state.setPendingStatus(undefined);
+      state.setPendingStatus('disabled');
+      expect(onReleased).toHaveBeenCalledTimes(1);
+
+      state.setPendingStatus('enabled');
+      state.setMediaStream(new MediaStream(), undefined);
+      state.setPendingStatus('disabled');
+      state.setMediaStream(undefined, undefined);
+
+      expect(onReleased).toHaveBeenCalledTimes(2);
+    });
+  });
 });
