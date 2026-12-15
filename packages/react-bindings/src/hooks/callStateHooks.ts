@@ -576,6 +576,20 @@ export const useIsAutoplayBlocked = (): boolean => {
 };
 
 /**
+ * Returns whether the system has interrupted the call's media: a phone call,
+ * Siri, an alarm, or another app taking the audio session. While it lasts,
+ * remote audio and video are paused and the local tracks may be muted.
+ *
+ * When the system doesn't end the interruption itself, a tap on the page
+ * ends it, so show a prompt to tap while this returns `true`; call
+ * `call.resumeAudio()` from its click handler. Only reported on iOS.
+ */
+export const useIsMediaInterrupted = (): boolean => {
+  const { mediaInterrupted$ } = useCallState();
+  return useObservableValue(mediaInterrupted$);
+};
+
+/**
  * Stable empty-array fallback for {@link useAutoplayBlockedSessionIds}, kept at
  * module scope so the `useObservableValue` dep reference is stable.
  */
