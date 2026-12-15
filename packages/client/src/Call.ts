@@ -89,7 +89,7 @@ import {
   TrackMuteType,
   VideoTrackType,
 } from './types';
-import { BehaviorSubject, skip, Subject, takeWhile } from 'rxjs';
+import { BehaviorSubject, combineLatest, skip, Subject, takeWhile } from 'rxjs';
 import { ReconnectDetails } from './gen/video/sfu/event/events';
 import type {
   StartNoiseCancellationRequest,
@@ -125,6 +125,7 @@ import { BlockedAudioTracker } from './helpers/BlockedAudioTracker';
 import { TrackSubscriptionManager } from './helpers/TrackSubscriptionManager';
 import { MuteStateSync } from './helpers/MuteStateSync';
 import { DynascaleManager } from './helpers/DynascaleManager';
+import { sharedAudioContext } from './helpers/SharedAudioContext';
 import { createFirstVideoFrameDetector } from './helpers/firstVideoFrame';
 import { createInboundAudioStallDetector } from './helpers/inboundAudioStallDetector';
 import { isAndroidChromium } from './helpers/browsers';
@@ -567,14 +568,22 @@ export class Call {
     );
 
     let hadMicrophoneStream = false;
+    const { mediaStream$, optimisticStatus$ } = this.microphone.state;
     this.leaveCallHooks.add(
-      // on iOS, a released mic restarts the silent audio element
-      createSubscription(this.microphone.state.mediaStream$, (stream) => {
-        if (hadMicrophoneStream && !stream) {
-          this.dynascaleManager?.onMicrophoneReleased();
-        }
-        hadMicrophoneStream = !!stream;
-      }),
+      // on iOS, a released mic restarts the silent audio element. A restart
+      // clears the stream only for a moment while the mic stays enabled, so
+      // it isn't a release, unless the new stream fails to start.
+      createSubscription(
+        combineLatest([mediaStream$, optimisticStatus$]),
+        ([stream, status]) => {
+          if (stream) {
+            hadMicrophoneStream = true;
+          } else if (hadMicrophoneStream && status !== 'enabled') {
+            hadMicrophoneStream = false;
+            this.dynascaleManager?.onMicrophoneReleased();
+          }
+        },
+      ),
     );
 
     this.leaveCallHooks.add(
@@ -4115,13 +4124,19 @@ export class Call {
 
   /**
    * Plays all audio elements blocked by the browser's autoplay policy, and
-   * the HLS stream when its autoplay was blocked. Must be called from within
-   * a user gesture (e.g., click handler).
+   * the HLS stream when its autoplay was blocked. It also ends an audio
+   * interruption the system didn't end itself (see
+   * {@link CallState.mediaInterrupted$}), which brings back the remote audio
+   * and video and the local tracks. Must be called from within a user gesture
+   * (e.g., click handler).
    *
-   * Subscribe to `call.blockedAudioTracker.autoplayBlocked$` to know when a
-   * gesture is required.
+   * Subscribe to `call.blockedAudioTracker.autoplayBlocked$` and
+   * `call.state.mediaInterrupted$` to know when a gesture is required.
    */
-  resumeAudio = () => this.blockedAudioTracker.resumeAudio();
+  resumeAudio = () => {
+    sharedAudioContext.resumeInterrupted();
+    return this.blockedAudioTracker.resumeAudio();
+  };
 
   /**
    * Binds a DOM <img> element to this call's thumbnail (if enabled in settings).
