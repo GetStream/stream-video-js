@@ -247,6 +247,12 @@
   resolve(@"");
 }
 
+- (void)getConflictingFcmServiceName:(nonnull RCTPromiseResolveBlock)resolve
+                              reject:(nonnull RCTPromiseRejectBlock)reject {
+  // Android-only feature.
+  resolve(@"");
+}
+
 #pragma mark - Background Tasks and Service
 
 - (NSNumber *)startBackgroundTask {
