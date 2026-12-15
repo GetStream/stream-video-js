@@ -12,6 +12,12 @@ export type VideoCoordinatorSocket = CoordinatorSocket<StreamVideoEvent>;
 const OFFLINE_REPORT_DELAY_MS = 5000;
 
 /**
+ * The coordinator's code for an auth frame it could not read. It is also sent when the frame did
+ * not arrive in time, which another attempt may get past.
+ */
+const UNREADABLE_AUTH_FRAME = 4;
+
+/**
  * Reports the socket's connection as `connection.changed` events: `online: true` on every
  * connection, as each one has a new id and the calls watched on the previous one are lost;
  * `online: false` when the device goes offline, or when a dropped connection did not come back
@@ -128,6 +134,9 @@ export const toConnectionError = (error: unknown, final = false): Error => {
       message: reason.message,
       isWSFailure: !refused,
     }),
-    { cause: error, final },
+    {
+      cause: error,
+      final: final && !(refused && reason.code === UNREADABLE_AUTH_FRAME),
+    },
   );
 };
