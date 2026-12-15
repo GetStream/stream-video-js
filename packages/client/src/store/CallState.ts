@@ -174,6 +174,7 @@ export class CallState {
   private orphanedTracks: OrphanedTrack[] = [];
 
   private callGrantsSubject = new ReplaySubject<CallGrants>(1);
+  private mediaInterruptedSubject = new BehaviorSubject<boolean>(false);
 
   // Derived state
 
@@ -374,6 +375,18 @@ export class CallState {
   e2eeEnabled$: Observable<boolean>;
 
   /**
+   * Whether the system has interrupted the call's media: a phone call, Siri,
+   * an alarm, or another app taking the audio session. While it lasts, remote
+   * audio and video are paused and the local tracks may be muted. Everything
+   * comes back once the system ends the interruption; when it doesn't, a tap
+   * on the page or a call to {@link Call.resumeAudio} from a click handler
+   * ends it. Show the user a prompt to tap while it is `true`.
+   *
+   * Only reported on iOS, while the call holds the SDK's shared audio context.
+   */
+  mediaInterrupted$: Observable<boolean>;
+
+  /**
    * Will provide the user who ended this call.
    */
   endedBy$: Observable<UserResponse | undefined>;
@@ -533,6 +546,7 @@ export class CallState {
     this.transcribing$ = duc(this.transcribingSubject);
     this.captioning$ = duc(this.captioningSubject);
     this.e2eeEnabled$ = duc(this.e2eeEnabledSubject);
+    this.mediaInterrupted$ = duc(this.mediaInterruptedSubject);
 
     this.eventHandlers = {
       // these events are not updating the call state:
@@ -840,6 +854,24 @@ export class CallState {
    */
   setCallingState = (state: Patch<CallingState>) => {
     return this.setCurrentValue(this.callingStateSubject, state);
+  };
+
+  /**
+   * Whether the system has interrupted the call's media. See
+   * {@link mediaInterrupted$}.
+   */
+  get mediaInterrupted() {
+    return this.getCurrentValue(this.mediaInterrupted$);
+  }
+
+  /**
+   * Sets whether the system has interrupted the call's media.
+   *
+   * @internal
+   * @param interrupted whether the audio is interrupted.
+   */
+  setMediaInterrupted = (interrupted: Patch<boolean>) => {
+    return this.setCurrentValue(this.mediaInterruptedSubject, interrupted);
   };
 
   /**
