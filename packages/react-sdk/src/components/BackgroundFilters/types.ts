@@ -139,7 +139,9 @@ export type BackgroundFiltersAPI = {
   isReady: boolean;
 
   /**
-   * Indicates whether the background filter is currently being registered.
+   * Indicates whether a background filter is applied but not yet active on
+   * the camera. Becomes `false` once the filter is registered (or the
+   * registration fails).
    */
   isLoading: boolean;
 
