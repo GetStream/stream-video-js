@@ -63,11 +63,7 @@ export const useLobbyCall = ({
   const swapCall = useCallback((next: Call) => {
     const prev = activeCallRef.current;
     if (prev && prev !== next) {
-      // leaves it, and stops it from following the backend
-      prev
-        .leave()
-        .then(() => prev.stopWatching())
-        .catch((e) => console.error('Failed to leave call', e));
+      prev.leave().catch((e) => console.error('Failed to leave call', e));
     }
     next.dynascaleManager?.setUseWebAudio(Browsers.isWebKit());
     activeCallRef.current = next;
@@ -97,10 +93,7 @@ export const useLobbyCall = ({
 
     return () => {
       const active = activeCallRef.current;
-      active
-        ?.leave()
-        .then(() => active.stopWatching())
-        .catch((e) => console.error('Failed to leave call', e));
+      active?.leave().catch((e) => console.error('Failed to leave call', e));
       activeCallRef.current = undefined;
       window.call = undefined;
       setCall(undefined);

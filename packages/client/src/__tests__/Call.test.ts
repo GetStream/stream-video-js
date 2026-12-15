@@ -62,7 +62,7 @@ it('can reuse call instance', async () => {
   expect(call.state.callingState).toBe(CallingState.LEFT);
 });
 
-it('keeps reacting to events after leave, until stopWatching()', async () => {
+it('stops reacting to events after leave, unless kept watching', async () => {
   const call = client.call('default', generateUUIDv4());
   await call.getOrCreate();
   const dispatch = (type: string) =>
@@ -73,14 +73,13 @@ it('keeps reacting to events after leave, until stopWatching()', async () => {
   dispatch('call.transcription_started');
   expect(call.state.transcribing).toBeTruthy();
 
-  await call.leave();
-  // leaving again does nothing
-  await expect(call.leave()).resolves.toBeUndefined();
+  await call.leave({ keepWatching: true });
   expect(call.watching).toBe(true);
   dispatch('call.transcription_stopped');
   expect(call.state.transcribing).toBeFalsy();
 
-  call.stopWatching();
+  // leaving again without the option stops watching
+  await expect(call.leave()).resolves.toBeUndefined();
   expect(call.watching).toBe(false);
   dispatch('call.transcription_started');
   expect(call.state.transcribing).toBeFalsy();

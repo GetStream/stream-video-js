@@ -336,13 +336,10 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     await leavePromise;
 
     // the left call must stay dead: not re-registered, not re-initialized,
-    // and all of its event handlers released but the state updater, which a
-    // watched call keeps until stopWatching()
+    // not watched, and all of its event handlers released
     expect(client.state.calls).toHaveLength(0);
     expect(call.state.callingState).toBe(CallingState.LEFT);
-    expect(countListeners(client)).toBe(listenersBeforeRing + 1);
-
-    call.stopWatching();
+    expect(call.watching).toBe(false);
     expect(countListeners(client)).toBe(listenersBeforeRing);
   });
 
@@ -353,9 +350,9 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     });
   };
 
-  it('re-watches a left call after a reconnect, and catches it up', async () => {
+  it('re-watches a call left with keepWatching after a reconnect, and catches it up', async () => {
     const call = await setupRingingCall();
-    await call.leave({ reject: false });
+    await call.leave({ reject: false, keepWatching: true });
     expect(client.state.calls).toHaveLength(0);
     expect(call.watching).toBe(true);
 
@@ -388,7 +385,7 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     const call = await setupRingingCall();
     // still ringing: has to be left first
     expect(() => call.stopWatching()).toThrow();
-    await call.leave({ reject: false });
+    await call.leave({ reject: false, keepWatching: true });
     call.stopWatching();
     disconnect();
 
@@ -406,20 +403,20 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
 
   it('does not add a second state updater when a left call is joined again', async () => {
     const call = await setupRingingCall();
-    await call.leave({ reject: false });
+    await call.leave({ reject: false, keepWatching: true });
     const listenersAfterLeave = countListeners(client);
 
     // setting the call up again (as get/join do) must not register the
     // state updater a second time
     await call.setup();
-    await call.leave({ reject: false });
+    await call.leave({ reject: false, keepWatching: true });
     expect(countListeners(client)).toBe(listenersAfterLeave);
     call.stopWatching();
   });
 
   it('stops every watched call when the user disconnects', async () => {
     const call = await setupRingingCall();
-    await call.leave({ reject: false });
+    await call.leave({ reject: false, keepWatching: true });
     const listenersBeforeDisconnect = countListeners(client);
 
     // connectUser is mocked in this suite, so set what disconnectUser checks
@@ -521,7 +518,7 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
         call['markWatched']();
         return call;
       });
-      for (const call of calls) await call.leave();
+      for (const call of calls) await call.leave({ keepWatching: true });
 
       expect(client.state.watchedCalls).toHaveLength(101);
       expect(calls.every((call) => call.watching)).toBe(true);
@@ -538,7 +535,7 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
       );
       const left = newCall();
       await left.get();
-      await left.leave();
+      await left.leave({ keepWatching: true });
       const stopped = newCall();
       expect(stopped).not.toBe(left);
       await stopped.get();
@@ -555,6 +552,183 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
       expect(stopped.watching).toBe(false);
       left.stopWatching();
     });
+
+    it('stops watching on a plain leave()', async () => {
+      vi.spyOn(client.streamClient, 'doAxiosRequest').mockResolvedValue(
+        getCallResponse(),
+      );
+      const listenersBefore = countListeners(client);
+      const call = newCall();
+      await call.get();
+      expect(call.watching).toBe(true);
+
+      await call.leave();
+
+      expect(call.watching).toBe(false);
+      expect(client.state.watchedCalls).not.toContain(call);
+      expect(countListeners(client)).toBe(listenersBefore);
+      dispatchRecording(call.cid);
+      expect(call.state.recording).toBeFalsy();
+    });
+
+    it('keeps watching with keepWatching until a later leave()', async () => {
+      vi.spyOn(client.streamClient, 'doAxiosRequest').mockResolvedValue(
+        getCallResponse(),
+      );
+      const call = newCall();
+      await call.get();
+
+      await call.leave({ keepWatching: true });
+      expect(call.state.callingState).toBe(CallingState.LEFT);
+      expect(call.watching).toBe(true);
+      dispatchRecording(call.cid);
+      expect(call.state.recording).toBe(true);
+
+      // leaving a left call again with the option keeps it
+      await call.leave({ keepWatching: true });
+      expect(call.watching).toBe(true);
+
+      // and without it, stops watching
+      await call.leave();
+      expect(call.watching).toBe(false);
+      expect(client.state.watchedCalls).not.toContain(call);
+    });
+
+    it('stops watching when a plain leave() is queued behind a keepWatching one', async () => {
+      vi.spyOn(client.streamClient, 'doAxiosRequest').mockResolvedValue(
+        getCallResponse(),
+      );
+      const call = newCall();
+      await call.get();
+
+      // hold the join/leave queue so both leaves are pending at once
+      let releaseGate!: () => void;
+      const gate = new Promise<void>((resolve) => (releaseGate = resolve));
+      withoutConcurrency(call['joinLeaveConcurrencyTag'], () => gate);
+      const keep = call.leave({ keepWatching: true });
+      const plain = call.leave();
+      releaseGate();
+      await Promise.all([keep, plain]);
+
+      expect(call.state.callingState).toBe(CallingState.LEFT);
+      expect(call.watching).toBe(false);
+      expect(client.state.watchedCalls).not.toContain(call);
+    });
+
+    it('does not start updating a call that stopped watching while its setup was queued', async () => {
+      const listenersBefore = countListeners(client);
+      const call = newCall();
+
+      let releaseGate!: () => void;
+      const gate = new Promise<void>((resolve) => (releaseGate = resolve));
+      withoutConcurrency(call['joinLeaveConcurrencyTag'], () => gate);
+      const setup = call.setup();
+      call.stopWatching();
+      releaseGate();
+      await setup;
+
+      dispatchRecording(call.cid);
+      expect(call.state.recording).toBeFalsy();
+      await call.leave();
+      expect(countListeners(client)).toBe(listenersBefore);
+    });
+
+    it('does not re-watch a call that stops watching between retries', async () => {
+      const call = newCall();
+      call['markWatched']();
+      disconnect();
+
+      const post = vi
+        .spyOn(client.streamClient, 'doAxiosRequest')
+        .mockImplementationOnce(async () => {
+          // stops watching while the first attempt fails
+          call.stopWatching();
+          throw new Error('network');
+        })
+        .mockResolvedValue({
+          data: queryCallsResponse({
+            ...CallRingPayload.call,
+            recording: true,
+          }),
+        } as never);
+      vi.spyOn(client.logger, 'warn').mockImplementation(() => {});
+      reconnect();
+
+      await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      // longer than the first retry delay (at most 500ms)
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(call.watching).toBe(false);
+    });
+
+    it('does not update a call that stops watching while the re-watch is in flight', async () => {
+      const call = newCall();
+      call['markWatched']();
+      disconnect();
+
+      let respond!: (value: unknown) => void;
+      const post = vi
+        .spyOn(client.streamClient, 'doAxiosRequest')
+        .mockReturnValue(
+          new Promise((resolve) => (respond = resolve)) as never,
+        );
+      const updated = vi.spyOn(call, 'updateFromCallStateResponse');
+      reconnect();
+      await vi.waitFor(() => expect(post).toHaveBeenCalled());
+
+      call.stopWatching();
+      respond({
+        data: queryCallsResponse({ ...CallRingPayload.call, recording: true }),
+      });
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+
+      expect(updated).not.toHaveBeenCalled();
+      expect(call.watching).toBe(false);
+    });
+
+    it('releases the watch on disconnect even when the leave fails', async () => {
+      vi.spyOn(client.streamClient, 'doAxiosRequest').mockResolvedValue(
+        getCallResponse(),
+      );
+      const call = newCall();
+      await call.get();
+      call.state.setCallingState(CallingState.JOINED);
+      vi.spyOn(call, 'leave').mockRejectedValue(new Error('leave failed'));
+      vi.spyOn(client.logger, 'error').mockImplementation(() => {});
+
+      client.streamClient.user = { id: userId };
+      vi.spyOn(client.streamClient, 'disconnectUser').mockResolvedValue();
+      await client.disconnectUser();
+
+      expect(call.watching).toBe(false);
+      expect(client.state.watchedCalls).not.toContain(call);
+      dispatchRecording(call.cid);
+      expect(call.state.recording).toBeFalsy();
+    });
+  });
+
+  it('stops watching every call of a queryCalls() that fails', async () => {
+    // the second call fails half-way through its setup
+    const broken = {
+      ...CallRingPayload.call,
+      id: 'broken',
+      cid: 'default:broken',
+      settings: undefined,
+    } as unknown as CallResponse;
+    vi.spyOn(client.streamClient, 'doAxiosRequest').mockResolvedValue({
+      data: {
+        duration: '1ms',
+        calls: [
+          { call: CallRingPayload.call, members: [], own_capabilities: [] },
+          { call: broken, members: [], own_capabilities: [] },
+        ],
+      } as QueryCallsResponse,
+    } as never);
+
+    await expect(client.queryCalls({ watch: true })).rejects.toThrow();
+
+    expect(client.state.watchedCalls).toHaveLength(0);
+    expect(client.state.calls).toHaveLength(0);
   });
 
   it('re-watches more than 100 calls in batches of 100', async () => {

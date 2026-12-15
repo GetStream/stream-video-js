@@ -39,10 +39,7 @@ export const useInitializeCall = ({
     return () => {
       cancelled = true;
       setCall(undefined);
-      _call
-        .leave()
-        .then(() => _call.stopWatching())
-        .catch((err) => console.error('Failed to leave call:', err));
+      _call.leave().catch((err) => console.error('Failed to leave call:', err));
     };
   }, [client, callType, callId, handleError]);
 

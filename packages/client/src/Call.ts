@@ -208,9 +208,10 @@ export class Call {
    * Flag indicating whether this call is "watched" and receives
    * updates from the backend.
    *
-   * A watched call stays watched after {@link Call.leave}, so its state keeps
-   * following the backend, until {@link Call.stopWatching}. The client
-   * restores the watch after temporary connection loss.
+   * Leaving the call stops watching it, unless it is left with
+   * `keepWatching: true`: then its state keeps following the backend until
+   * {@link Call.stopWatching}. The client restores the watch after temporary
+   * connection loss.
    */
   watching: boolean;
 
@@ -498,10 +499,12 @@ export class Call {
    * @internal an internal method and should not be used outside the SDK.
    */
   setup = async () => {
+    const watchGeneration = this.watchGeneration;
     await withoutConcurrency(this.joinLeaveConcurrencyTag, async () => {
       if (this.initialized) return;
 
-      this.startStateUpdater();
+      // a `stopWatching()` while this setup waited in the queue wins
+      if (this.watchGeneration === watchGeneration) this.startStateUpdater();
 
       this.leaveCallHooks.add(
         this.on('changePublishOptions', (event) => {
@@ -658,7 +661,11 @@ export class Call {
         if (this.permissionsContext.hasPermission(OwnCapability.JOIN_BACKSTAGE))
           return;
         if (this.leavesInProgress > 0) return;
-        this.leave({ message: 'live ended during HLS playback' }).catch((err) =>
+        // keep watching, to learn when the livestream goes live again
+        this.leave({
+          message: 'live ended during HLS playback',
+          keepWatching: true,
+        }).catch((err) =>
           this.logger.warn('Failed to leave after the live ended', err),
         );
       }),
@@ -805,13 +812,28 @@ export class Call {
 
   /**
    * Leave the call and stop the media streams that were published by the call.
-   * Does nothing if the call has already been left.
+   * It also stops watching the call, unless `keepWatching` is set.
    *
-   * A watched call keeps following the backend after it is left, until
-   * {@link Call.stopWatching}.
+   * On a call that has already been left, it only stops watching it (unless
+   * `keepWatching` is set).
+   *
+   * ```ts
+   * // a viewer waits in the lobby for the livestream to go live again
+   * await call.leave({ keepWatching: true });
+   * // ...later, e.g. when the lobby unmounts
+   * await call.leave(); // or call.stopWatching()
+   * ```
    */
-  leave = async ({ reject, reason, message }: CallLeaveOptions = {}) => {
-    if (this.state.callingState === CallingState.LEFT) return;
+  leave = async ({
+    reject,
+    reason,
+    message,
+    keepWatching = false,
+  }: CallLeaveOptions = {}) => {
+    if (this.state.callingState === CallingState.LEFT) {
+      if (!keepWatching) this.releaseWatch();
+      return;
+    }
 
     // before the first await: the calling state stays RINGING well into the
     // teardown, so pause both watchdogs before they can race this leave. They
@@ -828,6 +850,7 @@ export class Call {
       const callingState = this.state.callingState;
 
       if (callingState === CallingState.LEFT) {
+        if (!keepWatching) this.releaseWatch();
         return;
       }
 
@@ -943,8 +966,12 @@ export class Call {
 
       // Call all leave call hooks, e.g. to clean up global event handlers
       this.leaveCallHooks.forEach((hook) => hook());
-      // a watched call keeps following the backend until `stopWatching()`
-      if (!this.clientState.isWatched(this)) this.stopStateUpdaterIfAny();
+      if (!keepWatching) {
+        this.releaseWatch();
+      } else if (!this.clientState.isWatched(this)) {
+        // nothing to keep following
+        this.stopStateUpdaterIfAny();
+      }
       this.initialized = false;
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
@@ -1015,12 +1042,12 @@ export class Call {
    * Stops applying the coordinator events delivered for this call to its
    * state, and keeps a reconnect from re-watching it.
    *
-   * A watched call keeps following the backend after {@link Call.leave}, e.g.
-   * so a list of calls stays up to date. Call this once you no longer need
-   * that, e.g. when the component that owns the call unmounts:
+   * Use it for a call that was left with `keepWatching: true`, once you no
+   * longer need its updates, e.g. when the component that owns it unmounts:
    *
    * ```ts
-   * await call.leave();
+   * await call.leave({ keepWatching: true });
+   * // ...
    * call.stopWatching();
    * ```
    *
@@ -1038,6 +1065,16 @@ export class Call {
         `Cannot stop watching a call in the ${callingState} state. Call leave() first.`,
       );
     }
+    this.releaseWatch();
+  };
+
+  /**
+   * Stops watching the call whatever its calling state, e.g. once the user
+   * disconnects.
+   *
+   * @internal
+   */
+  releaseWatch = () => {
     this.watchGeneration += 1;
     this.stopStateUpdaterIfAny();
     this.watching = false;
@@ -1052,7 +1089,7 @@ export class Call {
 
   /**
    * Applies the coordinator events delivered for this call to its state. Not a
-   * leave hook: a watched call keeps following the backend after `leave()`,
+   * leave hook: a call left with `keepWatching` keeps following the backend,
    * until `stopWatching()`. Registered at most once.
    */
   private startStateUpdater = () => {

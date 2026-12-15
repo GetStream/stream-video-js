@@ -302,6 +302,16 @@ export type CallLeaveOptions = {
    * You can provide extra information about why the call is being left and/or rejected, used for logging purposes.
    */
   message?: string;
+
+  /**
+   * If true, a watched call keeps following the backend after it is left,
+   * e.g. so a lobby still learns when a livestream goes live again. Stop it
+   * later with `call.stopWatching()`, or a `call.leave()` without this
+   * option.
+   *
+   * By default, leaving a call also stops watching it.
+   */
+  keepWatching?: boolean;
 };
 
 /**

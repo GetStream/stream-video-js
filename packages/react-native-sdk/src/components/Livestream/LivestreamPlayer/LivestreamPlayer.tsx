@@ -60,13 +60,10 @@ export const LivestreamPlayer = ({
     const myCall = client.call(callType, callId);
     setCall(myCall);
     return () => {
-      myCall
-        .leave()
-        .then(() => myCall.stopWatching())
-        .catch((e) => {
-          const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
-          logger.error('Error leaving call:', e);
-        });
+      myCall.leave().catch((e) => {
+        const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
+        logger.error('Error leaving call:', e);
+      });
       setCall(undefined);
     };
   }, [callId, callType, client]);
@@ -74,13 +71,10 @@ export const LivestreamPlayer = ({
   useEffect(() => {
     return () => {
       // this handles unmount on metro reloads
-      call
-        ?.leave()
-        .then(() => call.stopWatching())
-        .catch((e) => {
-          const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
-          logger.error('Error leaving call:', e);
-        });
+      call?.leave().catch((e) => {
+        const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
+        logger.error('Error leaving call:', e);
+      });
     };
   }, [call]);
 
