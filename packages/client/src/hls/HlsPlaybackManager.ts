@@ -1,5 +1,6 @@
 import { distinctUntilChanged, filter, map, skip } from 'rxjs';
-import type { HlsPlayer, HlsPlayerFactory } from './types';
+import { HLSPlayer } from './HLSPlayer';
+import type { HlsJsConstructor } from './types';
 import { HlsStatsReporter } from '../stats/hls';
 import type { CallState, PlaybackType } from '../store';
 import type { StreamClient } from '../coordinator/connection/client';
@@ -28,7 +29,7 @@ export type HlsPlaybackManagerOptions = {
 };
 
 /** One player, playing one playlist URL. */
-type Player = { url: string; player: HlsPlayer; stop: () => void };
+type Player = { url: string; stop: () => void };
 
 /**
  * Plays a call's HLS stream, for the join that sent the viewer to HLS: one
@@ -74,31 +75,29 @@ export class HlsPlaybackManager {
   }
 
   /**
-   * Plays the call's HLS stream in players from `createPlayer`, and follows
-   * it to its new URL when the broadcast restarts, with a new player. A new
-   * binding replaces the previous one. See `Call.bindHlsPlayer()` and
-   * `Call.bindHlsVideoElement()`.
+   * Plays the call's HLS stream in `videoElement`, and follows it to its new
+   * URL when the broadcast restarts. A new binding replaces the previous
+   * one. See `Call.bindHlsVideoElement()`.
    *
-   * @returns a function that stops playback.
+   * @returns a function that stops playback in `videoElement`.
    */
-  bind = (createPlayer: HlsPlayerFactory) => {
+  bind = (videoElement: HTMLVideoElement, Hls: HlsJsConstructor) => {
     const { playbackType } = this.state;
     if (playbackType.type !== 'hls') {
       throw new Error('The call is not on HLS playback');
     }
     this.unregisterPlayer?.();
 
-    let player = this.play(createPlayer, playbackType.playlistUrl);
+    let player = this.play(Hls, videoElement, playbackType.playlistUrl);
     const unbindPlaylist = this.bindPlaylist((playlistUrl) => {
       player.stop();
       try {
-        player = this.play(createPlayer, playlistUrl);
-        this.applySpeaker(player.player);
+        player = this.play(Hls, videoElement, playlistUrl);
       } catch (err) {
         this.logger.error('Failed to play the restarted HLS stream', err);
       }
     });
-    const unbindSpeaker = this.bindSpeaker(() => player.player);
+    const unbindSpeaker = this.bindSpeaker(videoElement);
 
     let unregistered = false;
     const unregister = () => {
@@ -122,8 +121,12 @@ export class HlsPlaybackManager {
   };
 
   /** Starts a player on `url`, with its own stats session. */
-  private play = (createPlayer: HlsPlayerFactory, url: string): Player => {
-    const player = createPlayer(url, {
+  private play = (
+    Hls: HlsJsConstructor,
+    videoElement: HTMLVideoElement,
+    url: string,
+  ): Player => {
+    const player = new HLSPlayer(Hls, videoElement, url, {
       onStateChange: (state) => {
         if (state === 'playing') {
           unmarkBlocked();
@@ -140,13 +143,11 @@ export class HlsPlaybackManager {
         this.state.setHlsPlaybackError(error);
       },
       onAutoplayBlocked: () => {
-        const { mediaElement } = player;
-        if (!mediaElement) return;
         this.blockedAudioTracker.markBlocked(
-          mediaElement,
+          videoElement,
           true,
           undefined,
-          () => mediaElement.play(),
+          () => videoElement.play(),
         );
       },
     });
@@ -154,9 +155,8 @@ export class HlsPlaybackManager {
     const reporter = this.createReporter(player);
     reporter?.start();
     const unmarkBlocked = () => {
-      const { mediaElement } = player;
-      if (mediaElement && this.blockedAudioTracker.isBlocked(mediaElement)) {
-        this.blockedAudioTracker.markBlocked(mediaElement, false);
+      if (this.blockedAudioTracker.isBlocked(videoElement)) {
+        this.blockedAudioTracker.markBlocked(videoElement, false);
       }
     };
 
@@ -178,14 +178,14 @@ export class HlsPlaybackManager {
       throw err;
     }
 
-    return { url, player, stop };
+    return { url, stop };
   };
 
   /**
    * The stats reporter of a player, or undefined when there are no reports:
    * turned off for the call, or the server couldn't sign a token.
    */
-  private createReporter = (player: HlsPlayer) => {
+  private createReporter = (player: HLSPlayer) => {
     const { statsOptions, statsToken, callSessionId, unifiedSessionId } = this;
     if (
       statsOptions.enable_hls_stats === false ||
@@ -231,39 +231,27 @@ export class HlsPlaybackManager {
   /**
    * Plays the stream on the call's speaker, as participants' audio is on
    * WebRTC: the output device of `call.speaker.select()` and the volume of
-   * `call.speaker.setVolume()`. Follows the player `getPlayer` returns, which
-   * changes when the broadcast restarts.
+   * `call.speaker.setVolume()`.
    *
    * @returns a function that stops following the speaker.
    */
-  private bindSpeaker = (getPlayer: () => HlsPlayer) => {
+  private bindSpeaker = (videoElement: HTMLVideoElement) => {
     const { speaker } = this;
     const sinkSubscription = speaker.isDeviceSelectionSupported
       ? speaker.selectedDevice$.subscribe((deviceId) => {
-          this.setSinkId(getPlayer(), deviceId);
+          if (!('setSinkId' in videoElement)) return;
+          if (videoElement.sinkId === deviceId) return;
+          videoElement.setSinkId(deviceId).catch((err) => {
+            this.logger.warn(`Can't set the HLS output device`, err);
+          });
         })
       : undefined;
     const volumeSubscription = speaker.volume$.subscribe((volume) => {
-      getPlayer().setVolume(volume);
+      videoElement.volume = volume;
     });
     return () => {
       sinkSubscription?.unsubscribe();
       volumeSubscription.unsubscribe();
     };
-  };
-
-  /** Sends the speaker's current output device and volume to `player`. */
-  private applySpeaker = (player: HlsPlayer) => {
-    const { speaker } = this;
-    if (speaker.isDeviceSelectionSupported) {
-      this.setSinkId(player, speaker.selectedDevice);
-    }
-    player.setVolume(speaker.volume);
-  };
-
-  private setSinkId = (player: HlsPlayer, deviceId: string) => {
-    player.setSinkId?.(deviceId).catch((err) => {
-      this.logger.warn(`Can't set the HLS output device`, err);
-    });
   };
 }

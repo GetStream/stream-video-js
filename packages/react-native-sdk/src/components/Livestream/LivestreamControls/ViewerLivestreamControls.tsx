@@ -10,7 +10,6 @@ import {
   ViewerLeaveStreamButton as DefaultViewerLeaveStreamButton,
   type ViewerLeaveStreamButtonProps,
 } from './ViewerLeaveStreamButton';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
 import { callManager } from '../../../modules/call-manager';
 import { useTheme } from '../../../contexts';
 import { Z_INDEX } from '../../../constants';
@@ -52,27 +51,6 @@ export type ViewerLivestreamControlsProps = ViewerLeaveStreamButtonProps & {
    * @example 1000 -> 1k; 1500 -> 1.5k
    */
   humanizeParticipantCount?: boolean;
-
-  /**
-   * Whether the stream is playing, as the play/pause button shows it.
-   * Kept by the component itself when not passed.
-   */
-  isPlaying?: boolean;
-
-  /**
-   * Called when the viewer taps play or pause.
-   */
-  setIsPlaying?: (playing: boolean) => void;
-
-  /**
-   * Whether the stream is muted. Kept by the component itself when not passed.
-   */
-  isMuted?: boolean;
-
-  /**
-   * Called when the viewer taps the mute button.
-   */
-  setIsMuted?: (muted: boolean) => void;
 };
 
 /**
@@ -83,10 +61,6 @@ export const ViewerLivestreamControls = ({
   onLeaveStreamHandler,
   onLayout,
   humanizeParticipantCount,
-  isPlaying: isPlayingProp,
-  setIsPlaying: setIsPlayingProp,
-  isMuted: isMutedProp,
-  setIsMuted: setIsMutedProp,
 }: ViewerLivestreamControlsProps) => {
   const styles = useStyles();
   const {
@@ -94,14 +68,8 @@ export const ViewerLivestreamControls = ({
   } = useTheme();
 
   const [showControls, setShowControls] = useState(true);
-  const [localIsMuted, setLocalIsMuted] = useState(false);
-  const [localIsPlaying, setLocalIsPlaying] = useState(true);
-  const isMuted = isMutedProp ?? localIsMuted;
-  const setIsMuted = setIsMutedProp ?? setLocalIsMuted;
-  const isPlaying = isPlayingProp ?? localIsPlaying;
-  const setIsPlaying = setIsPlayingProp ?? setLocalIsPlaying;
-  const { usePlaybackType } = useCallStateHooks();
-  const isHls = usePlaybackType().type === 'hls';
+  const [isMuted, setIsMuted] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(true);
   const [showPlayPauseButton, setShowPlayPauseButton] = useState(true);
   const playPauseTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -145,10 +113,7 @@ export const ViewerLivestreamControls = ({
 
   const toggleAudio = () => {
     const shouldMute = !isMuted;
-    // HLS is muted by its player, through `setIsMuted`
-    if (!isHls) {
-      callManager.speaker.setMute(shouldMute);
-    }
+    callManager.speaker.setMute(shouldMute);
     setIsMuted(shouldMute);
   };
 

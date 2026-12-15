@@ -412,19 +412,18 @@ describe('Call lifecycle wiring', () => {
     pending.resolve();
 
     await expect(joinTask).resolves.toBeUndefined();
-    if (phase === 'location hint') {
+    if (phase === 'media factory' || phase === 'location hint') {
       expect(request).not.toHaveBeenCalled();
     }
-    if (phase === 'coordinator request' || phase === 'location hint') {
+    if (
+      phase === 'coordinator request' ||
+      phase === 'media factory' ||
+      phase === 'location hint'
+    ) {
       expect(createSfu).not.toHaveBeenCalled();
       expect(updateState).not.toHaveBeenCalled();
       expect(accept).not.toHaveBeenCalled();
       expect(registerCall).not.toHaveBeenCalled();
-    }
-    // the media factory comes after the coordinator join, before the SFU
-    if (phase === 'media factory') {
-      expect(request).toHaveBeenCalled();
-      expect(createSfu).not.toHaveBeenCalled();
     }
     if (phase === 'acceptance') expect(registerCall).not.toHaveBeenCalled();
     expect(joinSfu).toHaveBeenCalledTimes(

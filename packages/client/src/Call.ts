@@ -162,9 +162,7 @@ import {
   Tracer,
 } from './stats';
 import { HlsPlaybackManager } from './hls/HlsPlaybackManager';
-import { HLSPlayer } from './hls/HLSPlayer';
-import { isHlsPlaybackSupported } from './hls/hlsPlaybackSupport';
-import type { HlsJsConstructor, HlsPlayerFactory } from './hls';
+import type { HlsJsConstructor } from './hls';
 import type { ClientEventReporter, JoinReason, JoinSource } from './reporting';
 import { AudioBindingsWatchdog } from './helpers/AudioBindingsWatchdog';
 import { BlockedAudioTracker } from './helpers/BlockedAudioTracker';
@@ -1507,6 +1505,16 @@ export class Call {
     this.logger.debug('Starting join flow');
     this.state.setCallingState(CallingState.JOINING);
 
+    // Ensure the per-call media engine exists before any peer connection
+    // (codec probe, subscriber, publisher) or capture happens, so the WebRTC
+    // globals resolve to the call's factory. Idempotent across
+    // reconnect/migration attempts.
+    await this.ensureMediaFactory();
+    if (supersededByLeave()) {
+      this.logger.debug('Join superseded by leave; not wiring media');
+      return;
+    }
+
     const performingMigration =
       this.reconnectStrategy === WebsocketReconnectStrategy.MIGRATE;
     const performingRejoin =
@@ -1556,17 +1564,6 @@ export class Call {
         }
         throw error;
       }
-    }
-
-    // Ensure the per-call media engine exists before any peer connection
-    // (codec probe, subscriber, publisher) or capture happens, so the WebRTC
-    // globals resolve to the call's factory. Created after the coordinator
-    // join, so a viewer sent to HLS never creates one. Idempotent across
-    // reconnect/migration attempts.
-    await this.ensureMediaFactory();
-    if (supersededByLeave()) {
-      this.logger.debug('Join superseded by leave; not wiring media');
-      return;
     }
 
     const previousSfuClient = this.sfuClient;
@@ -2234,7 +2231,7 @@ export class Call {
     const declaresHls =
       this.reconnectStrategy === WebsocketReconnectStrategy.UNSPECIFIED &&
       this.enableHlsPlayback &&
-      isHlsPlaybackSupported();
+      !isReactNative();
 
     const request: JoinCallRequest & JoinCallRequestShim = {
       ...data,
@@ -4259,29 +4256,10 @@ export class Call {
     videoElement: HTMLVideoElement,
     Hls: HlsJsConstructor,
   ): (() => void) => {
-    return this.bindHlsPlayer(
-      (playlistUrl, callbacks) =>
-        new HLSPlayer(Hls, videoElement, playlistUrl, callbacks),
-    );
-  };
-
-  /**
-   * Plays the call's HLS stream in a custom player. `createPlayer` is called
-   * for the playlist URL, and again whenever the URL changes. Binding again
-   * replaces the previous binding.
-   *
-   * @internal used by the React Native SDK. On the web, use
-   * `bindHlsVideoElement()`.
-   *
-   * @param createPlayer creates a player for a playlist URL.
-   * @returns a function that stops playback.
-   * @throws when the call is not on HLS playback.
-   */
-  bindHlsPlayer = (createPlayer: HlsPlayerFactory): (() => void) => {
     if (!this.hlsPlaybackManager) {
       throw new Error('The call is not on HLS playback');
     }
-    return this.hlsPlaybackManager.bind(createPlayer);
+    return this.hlsPlaybackManager.bind(videoElement, Hls);
   };
 
   private bindFirstVideoFrameDetector = (

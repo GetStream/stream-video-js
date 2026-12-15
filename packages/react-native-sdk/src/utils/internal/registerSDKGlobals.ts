@@ -1,5 +1,4 @@
 import {
-  setHlsPlaybackSupportProvider,
   StreamRNVideoSDKGlobals,
   videoLoggerSystem,
 } from '@stream-io/video-client';
@@ -15,7 +14,6 @@ import {
   joinCallingxCall,
 } from './callingx/callingx';
 import { registerCallMediaEngine } from './registerMediaEngine';
-import { getHlsVideoBackend } from '../../modules/hls/hlsBackend';
 import { beforeJoin, onJoinFailed, onLeave } from './ringingCallLifecycle';
 import { callManager as publicCallManager } from '../../modules/call-manager';
 
@@ -219,5 +217,4 @@ export function registerSDKGlobals() {
   }
 
   registerCallMediaEngine();
-  setHlsPlaybackSupportProvider(() => !!getHlsVideoBackend());
 }

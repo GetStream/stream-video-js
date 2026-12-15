@@ -1,10 +1,5 @@
-import type {
-  HlsJsConstructor,
-  HlsPlaybackState,
-  HlsPlayer,
-  HlsPlayerCallbacks,
-  HlsPlayerMetrics,
-} from './types';
+import type { HlsJsConstructor, HlsPlaybackState } from './types';
+import type { HLSPlaybackStats } from '../gen/shims';
 import { HlsStatsTracer } from '../stats/hls/HlsStatsTracer';
 
 type HlsJsInstance = InstanceType<HlsJsConstructor>;
@@ -97,6 +92,12 @@ export class HlsPlaybackError extends Error {
   }
 }
 
+/** What the player reads from the stream and the `<video>` for a report. */
+export type HlsPlayerMetrics = Pick<
+  HLSPlaybackStats,
+  'width' | 'height' | 'dropped_frames' | 'buffer_length_ms' | 'live_latency_ms'
+>;
+
 /** The media buffered ahead of the playhead, in milliseconds. */
 const getBufferLengthMs = ({ buffered, currentTime }: HTMLVideoElement) => {
   for (let i = 0; i < buffered.length; i++) {
@@ -119,7 +120,14 @@ const getLiveLatencyMs = ({ seekable, currentTime }: HTMLVideoElement) => {
   return Math.max(0, Math.round((liveEdge - currentTime) * 1000));
 };
 
-export type HLSPlayerOptions = Partial<HlsPlayerCallbacks>;
+export type HLSPlayerOptions = {
+  /** Called with the initial `loading` on `start()`, then on each change. */
+  onStateChange?: (state: HlsPlaybackState) => void;
+  /** Called when playback can't start or can't recover. */
+  onError?: (error: HlsPlaybackError) => void;
+  /** Called when the browser blocks autoplay; the stream itself is fine. */
+  onAutoplayBlocked?: () => void;
+};
 
 /**
  * Plays an HLS playlist in a `<video>`: with hls.js where the browser
@@ -128,7 +136,7 @@ export type HLSPlayerOptions = Partial<HlsPlayerCallbacks>;
  *
  * Internal: apps play HLS through `call.bindHlsVideoElement()`.
  */
-export class HLSPlayer implements HlsPlayer {
+export class HLSPlayer {
   private readonly Hls: HlsJsConstructor;
   private readonly video: HTMLVideoElement;
   private readonly playlistUrl: string;
@@ -234,21 +242,6 @@ export class HLSPlayer implements HlsPlayer {
     } else {
       this.fail('hlsNotSupported');
     }
-  };
-
-  get mediaElement(): HTMLMediaElement {
-    return this.video;
-  }
-
-  setVolume = (volume: number) => {
-    this.video.volume = volume;
-  };
-
-  setSinkId = async (deviceId: string) => {
-    const { video } = this;
-    if (!('setSinkId' in video)) return;
-    if (video.sinkId === deviceId) return;
-    await video.setSinkId(deviceId);
   };
 
   /** What the player reads from the stream and the `<video>` right now. */

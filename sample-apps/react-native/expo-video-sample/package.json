@@ -31,7 +31,6 @@
     "expo-router": "~57.0.9",
     "expo-splash-screen": "~57.0.5",
     "expo-system-ui": "~57.0.2",
-    "expo-video": "~57.0.5",
     "react": "19.2.3",
     "react-native": "0.86.2",
     "react-native-gesture-handler": "~2.32.0",
