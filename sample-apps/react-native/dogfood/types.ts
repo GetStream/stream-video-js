@@ -30,7 +30,7 @@ export type LiveStreamParamList = {
   LiveStreamChoose: undefined;
   JoinLiveStream: { mode: 'host' | 'viewer'; scannedCallId?: string };
   HostLiveStream: { callId: string };
-  ViewerLiveStream: { callId: string };
+  ViewerLiveStream: { callId: string; enableHlsPlayback?: boolean };
   QRScanner: { onScan: (callId: string) => void };
 };
 

@@ -153,6 +153,7 @@ export class CallState {
   private callStatsReportSubject = subject<CallStatsReport>();
   private closedCaptionsSubject = subject<CallClosedCaption[]>([]);
   private callGrantsSubject = new ReplaySubject<CallGrants>(1);
+  private mediaInterruptedSubject = subject(false);
 
   /** The backstage state. */
   backstage$ = duc(this.backstageSubject);
@@ -222,6 +223,18 @@ export class CallState {
 
   /** The calling state. */
   callingState$ = duc(this.callingStateSubject);
+
+  /**
+   * Whether the system has interrupted the call's media: a phone call, Siri,
+   * an alarm, or another app taking the audio session. While it lasts, remote
+   * audio and video are paused and the local tracks may be muted. Everything
+   * comes back once the system ends the interruption; when it doesn't, a tap
+   * on the page or a call to {@link Call.resumeAudio} from a click handler
+   * ends it. Show the user a prompt to tap while it is `true`.
+   *
+   * Only reported on iOS, while the call holds the SDK's shared audio context.
+   */
+  mediaInterrupted$ = duc(this.mediaInterruptedSubject);
 
   /**
    * How this viewer receives the call's media: over WebRTC (the default), or
@@ -610,6 +623,24 @@ export class CallState {
    */
   setCallingState = (state: Patch<CallingState>) => {
     return setCurrentValue(this.callingStateSubject, state);
+  };
+
+  /**
+   * Whether the system has interrupted the call's media. See
+   * {@link mediaInterrupted$}.
+   */
+  get mediaInterrupted() {
+    return getCurrentValue(this.mediaInterruptedSubject);
+  }
+
+  /**
+   * Sets whether the system has interrupted the call's media.
+   *
+   * @internal
+   * @param interrupted whether the audio is interrupted.
+   */
+  setMediaInterrupted = (interrupted: Patch<boolean>) => {
+    return setCurrentValue(this.mediaInterruptedSubject, interrupted);
   };
 
   /** The call stats report. */

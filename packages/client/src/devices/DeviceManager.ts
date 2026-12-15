@@ -22,7 +22,6 @@ import {
 import { isMobile } from '../helpers/compatibility';
 import { isIOS, isWebKit } from '../helpers/browsers';
 import { sharedAudioContext } from '../helpers/SharedAudioContext';
-import { USER_GESTURE_EVENTS } from '../helpers/userGestures';
 import { getCallExtraOpts } from '../helpers/extraOpts';
 import { isReactNative } from '../helpers/platforms';
 import { ScopedLogger, videoLoggerSystem } from '../logger';
@@ -56,7 +55,7 @@ import {
   VirtualDeviceHandle,
 } from './VirtualDevice';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
-import { InterruptedTrackRecovery } from './InterruptedTrackRecovery';
+import { TrackRecovery } from './TrackRecovery';
 
 export abstract class DeviceManager<
   S extends DeviceManagerState<C>,
@@ -69,8 +68,15 @@ export abstract class DeviceManager<
   /**
    * When `true`, the device is turned on again once an interruption that
    * made the system end its track is over (e.g. a phone call or Siri on
-   * iOS). When `false`, the device stays off until the user turns it on
-   * again, so nothing is captured without a user action.
+   * iOS). A track the system muted and didn't unmute after the interruption
+   * is restarted too, and so is a microphone that was still muted when the
+   * interruption ended. When `false`, the device stays off until the user
+   * turns it on again, so nothing is captured without a user action.
+   *
+   * The end of an interruption is seen through the shared audio context.
+   * When it isn't reported, a muted track stays muted and the device stays
+   * listed in the local participant's `interruptedTracks`: show that state
+   * so the user can turn the device off and on again.
    *
    * Left unset, the call settings decide, and without a value there the
    * device stays off.
@@ -125,8 +131,8 @@ export abstract class DeviceManager<
   private isTrackStoppedDueToTrackEnd = false;
   // the stream was enabled while the call wasn't JOINED, so it isn't published
   private publishDeferred = false;
-  private interruptedTrackRecovery: InterruptedTrackRecovery;
-  private isRecoveringInterruptedTrack = false;
+  private trackRecovery: TrackRecovery;
+  private isEnablingEndedTrack = false;
   private filter: MediaStreamFilterEntry | undefined;
   private virtualDevicesSubject = new BehaviorSubject<VirtualDeviceEntry<C>[]>(
     [],
@@ -151,12 +157,16 @@ export abstract class DeviceManager<
     this.logger = videoLoggerSystem.getLogger(
       `${TrackType[trackType].toLowerCase()} manager`,
     );
-    this.interruptedTrackRecovery = new InterruptedTrackRecovery({
-      recover: this.recoverInterruptedTrack,
-      isInterrupted: this.isCaptureInterrupted,
-      watch: this.watchInterruptionEnd,
+    this.trackRecovery = new TrackRecovery({
+      isMicrophone: trackType === TrackType.AUDIO,
+      canRecover: this.shouldResumeAfterInterruption,
+      isEnabled: () => this.enabled,
+      isMuted: this.isRootTrackMuted,
+      getAudioTrack: this.getRootAudioTrack,
+      enable: this.enableEndedTrack,
+      restart: () => this.applySettingsToStream(),
       trace: (phase, attempt) =>
-        this.call.tracer.trace('navigator.mediaDevices.trackEnded.recovery', {
+        this.call.tracer.trace('navigator.mediaDevices.trackRecovery', {
           trackType: TrackType[this.trackType],
           phase,
           attempt,
@@ -176,6 +186,16 @@ export abstract class DeviceManager<
     ) {
       this.handleDisconnectedOrReplacedDevices();
     }
+
+    this.subscriptions.push(
+      createSubscription(this.state.status$, (status) => {
+        if (status === 'enabled' && this.isTrackRecoverySupported()) {
+          this.trackRecovery.start();
+        } else {
+          this.trackRecovery.stop();
+        }
+      }),
+    );
 
     if (this.devicePersistence.enabled) {
       this.subscriptions.push(
@@ -333,7 +353,7 @@ export abstract class DeviceManager<
    * Starts stream.
    */
   async enable() {
-    this.cancelInterruptedTrackRecovery();
+    this.cancelTrackRecovery();
     this.state.prevStatus = this.state.optimisticStatus;
     if (this.state.optimisticStatus === 'enabled') {
       return;
@@ -363,7 +383,7 @@ export abstract class DeviceManager<
         ? forceStopOrOptions
         : (forceStopOrOptions?.forceStop ?? false);
 
-    this.cancelInterruptedTrackRecovery();
+    this.cancelTrackRecovery();
     this.state.prevStatus = this.state.optimisticStatus;
     this.state.setError(undefined);
     if (!forceStop && this.state.optimisticStatus === 'disabled') {
@@ -411,9 +431,9 @@ export abstract class DeviceManager<
    * else it will disable it.
    */
   async toggle() {
-    if (this.interruptedTrackRecovery.isArmed()) {
+    if (this.trackRecovery.isRecoveringEndedTrack()) {
       // the device shows as off while its recovery waits: a toggle turns it
-      // on, also when the same tap just started a recovery attempt
+      // on, also while a recovery attempt is in flight
       return await this.enable();
     }
     if (this.state.optimisticStatus === 'enabled') {
@@ -648,7 +668,7 @@ export abstract class DeviceManager<
     if (isReactNative()) {
       throw new Error('This method is not supported in React Native.');
     }
-    this.cancelInterruptedTrackRecovery();
+    this.cancelTrackRecovery();
     const prevDeviceId = this.state.selectedDevice;
     if (deviceId === prevDeviceId) {
       return;
@@ -684,7 +704,8 @@ export abstract class DeviceManager<
    * @internal
    */
   dispose = () => {
-    this.interruptedTrackRecovery.cancel();
+    this.trackRecovery.cancel();
+    this.trackRecovery.stop();
     this.runCurrentStreamCleanups();
     this.subscriptions.forEach((s) => s());
     this.subscriptions = [];
@@ -950,7 +971,7 @@ export abstract class DeviceManager<
               this.isTrackStoppedDueToTrackEnd = false;
             }, 2000);
             await this.disable();
-            if (endedByInterruption) this.interruptedTrackRecovery.arm();
+            if (endedByInterruption) this.trackRecovery.onTrackEnded();
           }
         };
         const createTrackMuteHandler = (muted: boolean) => () => {
@@ -1008,14 +1029,7 @@ export abstract class DeviceManager<
    * Siri or another app, and doesn't restart them afterwards.
    */
   private isEndedByInterruption = () => {
-    if (!this.shouldResumeAfterInterruption()) return false;
-    if (isReactNative() || !isIOS()) return false;
-    if (
-      this.trackType !== TrackType.AUDIO &&
-      this.trackType !== TrackType.VIDEO
-    ) {
-      return false;
-    }
+    if (!this.isTrackRecoverySupported()) return false;
     const { localParticipant } = this.call.state;
     return (
       !!localParticipant?.interruptedTracks?.includes(this.trackType) ||
@@ -1038,54 +1052,60 @@ export abstract class DeviceManager<
     return group?.resume_after_interruption === true;
   };
 
+  /**
+   * Only iOS ends or mutes the capture of a page during an interruption
+   * without restarting it afterwards.
+   */
+  private isTrackRecoverySupported = () =>
+    !isReactNative() &&
+    isIOS() &&
+    (this.trackType === TrackType.AUDIO || this.trackType === TrackType.VIDEO);
+
+  /**
+   * Whether a live track of the raw device stream is muted. The published
+   * stream can be a filter's output (e.g. noise cancellation) that keeps
+   * running while the microphone underneath is muted.
+   */
+  private isRootTrackMuted = () => {
+    const stream = this.state.rootMediaStream ?? this.state.mediaStream;
+    return !!stream
+      ?.getTracks()
+      .some((t) => t.readyState === 'live' && t.muted);
+  };
+
+  /**
+   * The raw microphone track, before any filter: noise cancellation keeps
+   * producing output while the microphone underneath delivers nothing.
+   */
+  private getRootAudioTrack = () => {
+    const stream = this.state.rootMediaStream ?? this.state.mediaStream;
+    return stream?.getAudioTracks()[0];
+  };
+
   private isCaptureInterrupted = () => {
     if (typeof document === 'undefined') return false;
     return document.hidden || sharedAudioContext.isInterrupted();
   };
 
   /**
-   * Invokes `onMaybeOver` when the page becomes visible, the shared audio
-   * context reports the end of an interruption, or the user interacts with
-   * the page.
-   */
-  private watchInterruptionEnd = (onMaybeOver: () => void) => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    document.addEventListener('visibilitychange', onMaybeOver, { signal });
-    const options = { capture: true, passive: true, signal };
-    USER_GESTURE_EVENTS.forEach((type) =>
-      document.addEventListener(type, onMaybeOver, options),
-    );
-    const unwatchAudio = sharedAudioContext.watchInterruptions(
-      (interrupted) => {
-        if (!interrupted) onMaybeOver();
-      },
-    );
-    return () => {
-      controller.abort();
-      unwatchAudio();
-    };
-  };
-
-  /**
    * Enables the device again without counting as a user action, which
    * would cancel the recovery in progress.
    */
-  private recoverInterruptedTrack = async () => {
-    this.isRecoveringInterruptedTrack = true;
+  private enableEndedTrack = async () => {
+    this.isEnablingEndedTrack = true;
     let enabling: Promise<void>;
     try {
       enabling = this.enable();
     } finally {
-      this.isRecoveringInterruptedTrack = false;
+      this.isEnablingEndedTrack = false;
     }
     await enabling;
     if (!this.enabled) throw new Error('The device is still disabled');
   };
 
-  private cancelInterruptedTrackRecovery = () => {
-    if (this.isRecoveringInterruptedTrack) return;
-    this.interruptedTrackRecovery.cancel();
+  private cancelTrackRecovery = () => {
+    if (this.isEnablingEndedTrack) return;
+    this.trackRecovery.cancel();
   };
 
   private setLocalInterrupted = (interrupted: boolean) => {

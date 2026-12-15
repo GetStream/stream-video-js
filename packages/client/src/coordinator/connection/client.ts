@@ -1,5 +1,6 @@
 import axios, {
   AxiosError,
+  AxiosHeaders,
   AxiosInstance,
   AxiosRequestConfig,
   AxiosResponse,
@@ -37,6 +38,29 @@ import type { ConnectedEvent } from '../../gen/coordinator';
 import type { CreateGuestRequest, CreateGuestResponse } from '../../gen/shims';
 import { makeSafePromise, type SafePromise } from '../../helpers/promise';
 import { ScopedLogger, videoLoggerSystem } from '../../logger';
+
+const stripCredentials = (error: AxiosError) => {
+  if (error.config) {
+    const headers = new AxiosHeaders(error.config.headers);
+    if (headers.has('Authorization'))
+      headers.set('Authorization', '[REDACTED]');
+    error.config.headers = headers;
+  }
+  delete error.request;
+  if (error.response) delete error.response.request;
+};
+
+const describeFailedRequest = (error: unknown) => {
+  if (!axios.isAxiosError<Partial<APIErrorResponse>>(error)) return error;
+  const { response } = error;
+  return {
+    status: response?.status,
+    code: response?.data?.code ?? error.code,
+    message: response?.data?.message ?? error.message,
+    client_request_id: (error as { client_request_id?: string })
+      .client_request_id,
+  };
+};
 
 export class StreamClient {
   _user?: UserWithId;
@@ -513,18 +537,25 @@ export class StreamClient {
       return response;
     } catch (e: any /**TODO: generalize error types  */) {
       e.client_request_id = requestConfig.headers?.['x-client-request-id'];
+      if (axios.isAxiosError(e)) stripCredentials(e);
 
       this.consecutiveFailures += 1;
       const { response } = e;
       if (!response || !isErrorResponse(response)) {
-        this.logger.error(`client:${type} url: ${url}`, e);
+        this.logger.error(
+          `client:${type} url: ${url}`,
+          describeFailedRequest(e),
+        );
         throw e as AxiosError<APIErrorResponse>;
       }
 
       const { data: responseData, status } = response;
       const isTokenExpired = responseData.code === KnownCodes.TOKEN_EXPIRED;
       if (isTokenExpired && !this.tokenManager.isStatic()) {
-        this.logger.warn(`client:${type}: url: ${url}`, response);
+        this.logger.warn(
+          `client:${type}: url: ${url}`,
+          describeFailedRequest(e),
+        );
         if (this.consecutiveFailures > 1) {
           await sleep(retryInterval(this.consecutiveFailures));
         }
@@ -532,7 +563,10 @@ export class StreamClient {
         await this.tokenManager.loadToken();
         return await this.doAxiosRequest<T, D>(type, url, data, options);
       } else {
-        this.logger.error(`client:${type} url: ${url}`, response);
+        this.logger.error(
+          `client:${type} url: ${url}`,
+          describeFailedRequest(e),
+        );
         throw new ErrorFromResponse<APIErrorResponse>({
           message: `Stream error code ${responseData.code}: ${responseData.message}`,
           code: responseData.code ?? null,

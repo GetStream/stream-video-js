@@ -7091,7 +7091,7 @@ __metadata:
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
@@ -7105,6 +7105,7 @@ __metadata:
     expo-router: "npm:~58.0.23"
     expo-splash-screen: "npm:~58.0.10"
     expo-system-ui: "npm:~58.0.6"
+    expo-video: "npm:~58.0.14"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.0"
@@ -7213,7 +7214,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7237,7 +7238,7 @@ __metadata:
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7256,15 +7257,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@stream-io/react-native-webrtc@npm:156.0.0":
-  version: 156.0.0
-  resolution: "@stream-io/react-native-webrtc@npm:156.0.0"
+"@stream-io/react-native-webrtc@npm:156.0.1":
+  version: 156.0.1
+  resolution: "@stream-io/react-native-webrtc@npm:156.0.1"
   dependencies:
     base64-js: "npm:^1.5.1"
     debug: "npm:^4.4.3"
   peerDependencies:
     react-native: ">=0.73.0"
-  checksum: 10/581f02b6e36cfddfee7eb3e0419b66c8dbf7f000008a5f80a89efe0e64e5d40e33af013f884061fca659e3eb7fddc55d72128cafda82348654b72572e911aedf
+  checksum: 10/e8a3c376385822f525970cb7d90b1358d20df5ca0280a1d10ca21a8c60cbede35104ff93a83559f8c4e557a7d0e6c56aa6f8b205995d2ff40ceec967ef5f8179
   languageName: node
   linkType: hard
 
@@ -7373,7 +7374,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/typescript-config": "workspace:^"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
@@ -7543,7 +7544,7 @@ __metadata:
     "@react-navigation/native-stack": "npm:^7.21.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@testing-library/react-native": "npm:13.3.3"
@@ -7601,7 +7602,7 @@ __metadata:
     "@react-native-community/netinfo": "npm:12.0.1"
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
     expo: "npm:~58.0.14"
@@ -7644,7 +7645,7 @@ __metadata:
     "@stream-io/i18n": "npm:^1.1.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.0"
+    "@stream-io/react-native-webrtc": "npm:156.0.1"
     "@stream-io/typescript-config": "workspace:^"
     "@stream-io/video-client": "workspace:*"
     "@stream-io/video-filters-react-native": "workspace:^"
@@ -7658,6 +7659,7 @@ __metadata:
     "@types/react-test-renderer": "npm:^19.3.0"
     expo: "npm:~58.0.14"
     expo-notifications: "npm:~58.1.5"
+    expo-video: "npm:~58.0.14"
     intl-pluralrules: "npm:2.0.1"
     jest: "npm:^29.7.0"
     react: "npm:19.3.0"
@@ -7667,6 +7669,7 @@ __metadata:
     react-native-reanimated: "npm:4.7.1"
     react-native-svg: "npm:15.16.0"
     react-native-url-polyfill: "npm:^3.0.0"
+    react-native-video: "npm:^6.19.3"
     react-native-worklets: "npm:0.13.0"
     react-test-renderer: "npm:19.3.0"
     rimraf: "npm:^6.1.3"
@@ -7681,11 +7684,13 @@ __metadata:
     "@stream-io/video-filters-react-native": ">=1.0.0-beta.1"
     expo: ">=53.0.0"
     expo-notifications: "*"
+    expo-video: ">=2.1.0"
     react: ">=19.0.0"
     react-native: ">=0.79.0"
     react-native-gesture-handler: ">=2.8.0"
     react-native-reanimated: ">=2.7.0"
     react-native-svg: ">=13.6.0"
+    react-native-video: ^6.19.0
   peerDependenciesMeta:
     "@stream-io/noise-cancellation-react-native":
       optional: true
@@ -7697,9 +7702,13 @@ __metadata:
       optional: true
     expo-notifications:
       optional: true
+    expo-video:
+      optional: true
     react-native-gesture-handler:
       optional: true
     react-native-reanimated:
+      optional: true
+    react-native-video:
       optional: true
   languageName: unknown
   linkType: soft
@@ -12277,6 +12286,17 @@ __metadata:
   peerDependencies:
     expo: "*"
   checksum: 10/8f7b274a5e41baf02e677935ca1cd6c85158a40a07b076b1f5c06339d355cc990dfa4e643baea318c5d6fe962a94101e0034d3aa95bd6753d3a6b375a265cd5d
+  languageName: node
+  linkType: hard
+
+"expo-video@npm:~58.0.14":
+  version: 58.0.14
+  resolution: "expo-video@npm:58.0.14"
+  peerDependencies:
+    expo: "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10/a026d954ceb8c4858c4ea42d2d3820255635c8ac7659d48de0f824551bf499df5880774e28b0f8866944c2239d04e8f83ac36c83f4770c71c469b8c3f53cd1bc
   languageName: node
   linkType: hard
 

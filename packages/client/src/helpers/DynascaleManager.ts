@@ -74,6 +74,7 @@ export class DynascaleManager {
   private silentAudioResumeTimer: ReturnType<typeof setTimeout> | undefined;
   private stopWatchingGestures: (() => void) | undefined;
   private stopWatchingAudioInterruptions: (() => void) | undefined;
+  private stopWatchingAudioContextClose: (() => void) | undefined;
   private stopTracingAudioContext: (() => void) | undefined;
   private stopWatchingVisibility: (() => void) | undefined;
   private stopWatchingSilenceSetting: (() => void) | undefined;
@@ -129,6 +130,9 @@ export class DynascaleManager {
     if (isIOS()) {
       this.stopWatchingAudioInterruptions ??=
         sharedAudioContext.watchInterruptions(this.onAudioInterruptionChange);
+      this.stopWatchingAudioContextClose ??= sharedAudioContext.watchState(
+        this.onSharedAudioContextState,
+      );
       this.watchPageVisibility();
     }
     if (isWebKit()) this.watchGestures();
@@ -158,6 +162,9 @@ export class DynascaleManager {
     this.stopTracingAudioContext = undefined;
     this.stopWatchingAudioInterruptions?.();
     this.stopWatchingAudioInterruptions = undefined;
+    this.stopWatchingAudioContextClose?.();
+    this.stopWatchingAudioContextClose = undefined;
+    this.callState.setMediaInterrupted(false);
     this.stopWatchingGestures?.();
     this.stopWatchingGestures = undefined;
     this.restartOnRearm = false;
@@ -731,11 +738,20 @@ export class DynascaleManager {
     state: AudioContextState,
   ) => {
     this.tracer.trace('audioContext.interruption', { interrupted, state });
+    this.callState.setMediaInterrupted(interrupted);
     if (interrupted) {
       this.restartOnRearm = true;
       return;
     }
     if (!document.hidden) this.rearmPlayback();
+  };
+
+  /**
+   * A context closed by its last user can't report the end of its
+   * interruption, so closing ends it.
+   */
+  private onSharedAudioContextState = (state: AudioContextState) => {
+    if (state === 'closed') this.callState.setMediaInterrupted(false);
   };
 
   /**

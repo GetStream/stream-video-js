@@ -17,6 +17,8 @@ export type HlsVideoProps = ComponentPropsWithoutRef<'video'> & {
  * time, so rendering another restarts playback in it and stops the previous
  * one. See `call.bindHlsVideoElement()`.
  *
+ * The stream keeps playing when headphones are taken out or a media key
+ * pauses it, except with `controls` or in Picture-in-Picture.
  */
 export const HlsVideo = ({ className, refs, ...rest }: HlsVideoProps) => {
   const call = useCall();
