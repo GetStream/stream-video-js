@@ -72,7 +72,14 @@ export async function initAndroidPushToken(
   // app restarts unless the app forwards it with StreamMessagingHelper.forwardNewToken. Logged on a
   // dedicated "StreamVideoSetup" scope, as a banner, so it stands out from routine SDK logs and an
   // integrator can filter to just these setup messages.
-  const conflictingFcmService = await callingx.getConflictingFcmServiceName();
+  // Best-effort and must never block token registration: an older callingx (the optional peer range
+  // admits versions without this method) throws, and the native call can reject too.
+  let conflictingFcmService = '';
+  try {
+    conflictingFcmService = await callingx.getConflictingFcmServiceName();
+  } catch (error) {
+    logger.debug('Could not check for a conflicting FCM service', error);
+  }
   if (conflictingFcmService) {
     const setupLogger = videoLoggerSystem.getLogger('StreamVideoSetup');
     setupLogger.warn(

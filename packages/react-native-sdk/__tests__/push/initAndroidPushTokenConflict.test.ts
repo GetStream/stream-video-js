@@ -117,6 +117,30 @@ describe('initAndroidPushToken — FCM service conflict warning', () => {
     // No conflict means the setup scope is never even created.
     expect(getLogger).not.toHaveBeenCalledWith(SETUP_SCOPE);
   });
+
+  it('still registers the initial token when the conflict check throws (older callingx without the method)', async () => {
+    const { initAndroidPushToken, callingx, getLogger } = setup('');
+    // An older callingx has no getConflictingFcmServiceName, so calling it throws a TypeError; the
+    // native call can also reject. Either way the diagnostic must not block token registration.
+    callingx.getConflictingFcmServiceName = jest
+      .fn()
+      .mockRejectedValue(
+        new TypeError('getConflictingFcmServiceName is not a function'),
+      );
+    const client = makeClient();
+
+    await initAndroidPushToken(client as never, PUSH_CONFIG as never, () => {});
+
+    // The initial token still goes to Stream — the whole point of the fix.
+    expect(callingx.getFcmToken).toHaveBeenCalledTimes(1);
+    expect(client.addDevice).toHaveBeenCalledWith({
+      id: 'fcm-token-xyz',
+      push_provider: 'firebase',
+      push_provider_name: 'firebase',
+    });
+    // The failed diagnostic stays quiet: no banner on the setup scope.
+    expect(getLogger).not.toHaveBeenCalledWith(SETUP_SCOPE);
+  });
 });
 
 export {};
