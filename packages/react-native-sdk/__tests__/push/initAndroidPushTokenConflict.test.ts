@@ -97,9 +97,11 @@ describe('initAndroidPushToken — FCM service conflict warning', () => {
     expect(message).toContain(conflicting);
     expect(message).toContain('forwardNewToken');
     expect(message).toContain('STREAM VIDEO — PUSH SETUP NEEDS ATTENTION');
+    // Tells a correctly-wired integrator they can disregard it.
+    expect(message).toContain('ignore this warning');
 
     // Show exactly what the integrator sees.
-     
+
     console.log(`\n[JS ${SETUP_SCOPE}.warn]${message}\n`);
   });
 

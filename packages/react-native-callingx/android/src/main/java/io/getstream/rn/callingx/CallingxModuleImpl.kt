@@ -439,6 +439,7 @@ class CallingxModuleImpl(
                         "$winner receives FCM token updates, not Stream.\n" +
                         "Stream's device token will only refresh when the app restarts.\n" +
                         "Fix: call StreamMessagingHelper.forwardNewToken(token) from its onNewToken.\n" +
+                        "If you already call StreamMessagingHelper.forwardNewToken(token) from onNewToken, ignore this warning.\n" +
                         "════════════════════════════════════════════════════════════",
                 )
                 promise.resolve(winner)
