@@ -7,7 +7,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { describe, expect, it, vi } from 'vitest';
-import { TokenManager } from '@stream-io/ws/coordinator';
+import { TokenManager } from '@stream-io/ws';
 import { StreamClient } from '../client';
 import { ErrorFromResponse } from '../types';
 import { KnownCodes } from '../utils';

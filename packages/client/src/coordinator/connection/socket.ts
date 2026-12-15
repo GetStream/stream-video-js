@@ -2,7 +2,7 @@ import {
   CoordinatorSocket,
   CoordinatorSocketError,
   type CoordinatorSocketState,
-} from '@stream-io/ws/coordinator';
+} from '@stream-io/ws';
 import type { StreamVideoEvent } from './types';
 import { getTimers } from '../../timers';
 

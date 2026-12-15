@@ -6,11 +6,7 @@ import axios, {
   AxiosResponse,
 } from 'axios';
 import https from 'https';
-import {
-  CoordinatorSocket,
-  NetworkMonitor,
-  TokenManager,
-} from '@stream-io/ws/coordinator';
+import { CoordinatorSocket, NetworkMonitor, TokenManager } from '@stream-io/ws';
 import {
   addConnectionEventListeners,
   generateUUIDv4,

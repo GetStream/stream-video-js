@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InternalAxiosRequestConfig } from 'axios';
-import { CoordinatorSocketError } from '@stream-io/ws/coordinator';
+import { CoordinatorSocketError } from '@stream-io/ws';
 import { StreamClient } from '../client';
 import { isFinalConnectionError, toConnectionError } from '../socket';
 import type { StreamVideoEvent } from '../types';
