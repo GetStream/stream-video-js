@@ -1033,18 +1033,29 @@ export class Call {
   /**
    * Sets the id of the latest ring of this call, for example one read from
    * the payload of a ring push notification. A newer ring replaces an older
-   * one. An empty value is ignored, so a ring id that is already known is
-   * kept when a source does not carry one.
+   * one, and a newer ring without an id (sent by a backend that predates
+   * ring ids) clears it: the backend then falls back to the user's newest
+   * pending ring, which is safe, while an older ring's id would not be.
    *
    * Unless you handle ring push notifications yourself, you don't need this
    * method: the SDK takes the ring id from the backend's events and responses.
    *
-   * @param ringId the ring id (`ring_id`) of the ring.
+   * @param ringId the ring id (`ring_id`) of the ring, or `undefined` when
+   * the ring carries none.
    */
   setRingId = (ringId: string | undefined) => {
-    if (!ringId || ringId === this.currentRingId) return;
-    this.logger.debug(`Ring id set: ${ringId}`);
-    this.currentRingId = ringId;
+    const next = ringId || undefined;
+    if (next === this.currentRingId) return;
+    this.logger.debug(next ? `Ring id set: ${next}` : 'Ring id cleared');
+    this.currentRingId = next;
+  };
+
+  /**
+   * Takes the ring id from a response to a request that rang. A response
+   * without one (no ring went out) leaves the known id unchanged.
+   */
+  private setRingIdFromResponse = (ringId: string | undefined) => {
+    if (ringId) this.setRingId(ringId);
   };
 
   /**
@@ -1100,7 +1111,7 @@ export class Call {
    */
   updateFromRingingEvent = async (event: CallRingEvent) => {
     // before the first await: an accept or reject right after the event
-    // must already carry this ring's id
+    // must already carry this ring's id. A ring without one clears it.
     this.setRingId(event.ring_id);
     await this.setup();
     // call.ring event excludes the call creator in the members list
@@ -1187,7 +1198,7 @@ export class Call {
     if (data?.ring) {
       // a ring id that answers after a leave must not outlive it
       if (this.leaveGeneration === getOrCreateLeaveGeneration) {
-        this.setRingId(response.ring_id);
+        this.setRingIdFromResponse(response.ring_id);
       }
       this.ringingSubject.next(true);
     }
@@ -2266,7 +2277,7 @@ export class Call {
     this.state.setOwnCapabilities(joinResponse.own_capabilities);
 
     if (data?.ring) {
-      this.setRingId(joinResponse.ring_id);
+      this.setRingIdFromResponse(joinResponse.ring_id);
       this.ringingSubject.next(true);
     }
 
@@ -3809,7 +3820,7 @@ export class Call {
     const response = await this.api.ring(data);
     // a ring that answers after a leave must not outlive it
     if (this.leaveGeneration === ringLeaveGeneration) {
-      this.setRingId(response.ring_id);
+      this.setRingIdFromResponse(response.ring_id);
     }
     return response;
   };
