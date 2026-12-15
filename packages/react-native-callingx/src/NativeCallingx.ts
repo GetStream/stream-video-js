@@ -169,6 +169,8 @@ export interface Spec extends TurboModule {
 
   getFcmToken(): Promise<string>;
 
+  getConflictingFcmServiceName(): Promise<string>;
+
   fulfillAnswerCallAction(callId: string, didFail: boolean): void;
 
   fulfillEndCallAction(callId: string, didFail: boolean): void;

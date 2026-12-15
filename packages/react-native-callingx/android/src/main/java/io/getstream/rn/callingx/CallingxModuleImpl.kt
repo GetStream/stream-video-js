@@ -402,6 +402,49 @@ class CallingxModuleImpl(
         }
     }
 
+    /**
+     * Finds the FirebaseMessagingService that will actually receive FCM token updates
+     * (`onNewToken`) and returns its class name when it is not Stream's own
+     * [StreamMessagingService]. Resolves an empty string when Stream's service is the one that
+     * receives token updates, or when no service can be found.
+     *
+     * Stream's service is registered at the lowest priority on purpose, so any other
+     * FirebaseMessagingService in the app receives token updates instead. When that happens Stream
+     * never hears about a rotated token on its own, and the token on Stream's server only refreshes
+     * the next time the app starts, unless the app forwards the token with
+     * [StreamMessagingHelper.forwardNewToken]. This lets the SDK warn the integrator about that.
+     */
+    fun getConflictingFcmServiceName(promise: Promise) {
+        try {
+            val intent = Intent("com.google.firebase.MESSAGING_EVENT")
+                .setPackage(reactApplicationContext.packageName)
+            // queryIntentServices returns the matches ordered by priority, highest first, which is
+            // the one Firebase delivers token updates to.
+            val winner = reactApplicationContext.packageManager
+                .queryIntentServices(intent, 0)
+                .firstOrNull()
+                ?.serviceInfo
+                ?.name
+            val ours = StreamMessagingService::class.java.name
+            if (winner != null && winner != ours) {
+                Log.w(
+                    TAG,
+                    "[module] $winner receives FCM token updates instead of Stream. Stream's " +
+                        "device token will only refresh when the app restarts. Call " +
+                        "StreamMessagingHelper.forwardNewToken(token) from its onNewToken to keep " +
+                        "it up to date.",
+                )
+                promise.resolve(winner)
+            } else {
+                promise.resolve("")
+            }
+        } catch (e: Exception) {
+            // This is only a diagnostic, so never fail push setup because of it.
+            Log.e(TAG, "[module] getConflictingFcmServiceName: failed: ${e.message}", e)
+            promise.resolve("")
+        }
+    }
+
     fun fulfillAnswerCallAction(callId: String, didFail: Boolean) {
         // Safety net: if the JS accept failed, end the call in Telecom so it doesn't stay answered with no media.
         if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return

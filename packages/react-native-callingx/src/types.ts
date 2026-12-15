@@ -182,6 +182,14 @@ export interface ICallingxModule {
   getFcmToken(): Promise<string>;
 
   /**
+   * Android only. Returns the class name of the FirebaseMessagingService that will receive FCM
+   * token updates when it is not Stream's own service, so the SDK can warn the integrator that
+   * they need to forward the token. Resolves an empty string when Stream's service receives token
+   * updates (no conflict), or on iOS.
+   */
+  getConflictingFcmServiceName(): Promise<string>;
+
+  /**
    * Fulfill or fail a pending CXAnswerCallAction on iOS.
    * Must be called after starting the JS-side joining process (e.g: without awaiting for call.join() to complete)
    * On Android, a failed answer action ends the call in Telecom if it is still tracked.

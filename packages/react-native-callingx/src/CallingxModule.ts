@@ -321,6 +321,13 @@ class CallingxModule implements ICallingxModule {
     return NativeCallingModule.getFcmToken();
   };
 
+  getConflictingFcmServiceName = async (): Promise<string> => {
+    if (Platform.OS !== 'android') {
+      return '';
+    }
+    return NativeCallingModule.getConflictingFcmServiceName();
+  };
+
   fulfillAnswerCallAction = (callId: string, didFail: boolean): void => {
     NativeCallingModule.fulfillAnswerCallAction(callId, didFail);
   };

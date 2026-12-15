@@ -67,6 +67,17 @@ export async function initAndroidPushToken(
     },
   );
   setUnsubscribeListener(() => subscription.remove());
+  // Warn when another FirebaseMessagingService will receive FCM token updates instead of Stream's.
+  // When that happens Stream's onNewToken never runs, so the device token only refreshes when the
+  // app restarts unless the app forwards it with StreamMessagingHelper.forwardNewToken.
+  const conflictingFcmService = await callingx.getConflictingFcmServiceName();
+  if (conflictingFcmService) {
+    logger.warn(
+      `${conflictingFcmService} receives FCM token updates instead of Stream. ` +
+        "Stream's device token will only refresh when the app restarts. Call " +
+        'StreamMessagingHelper.forwardNewToken(token) from its onNewToken to keep it up to date.',
+    );
+  }
   const token = await callingx.getFcmToken();
   if (!token) {
     logger.warn(

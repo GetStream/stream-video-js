@@ -162,6 +162,10 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         impl.getFcmToken(promise)
     }
 
+    override fun getConflictingFcmServiceName(promise: Promise) {
+        impl.getConflictingFcmServiceName(promise)
+    }
+
     override fun fulfillAnswerCallAction(callId: String, didFail: Boolean) {
         impl.fulfillAnswerCallAction(callId, didFail)
     }
