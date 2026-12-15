@@ -35,6 +35,10 @@ class CallingxModuleImpl(
     companion object {
         const val TAG = "[Callingx] CallingxModule"
 
+        // Dedicated logcat tag for integrator-facing setup warnings, so an integrator can filter to
+        // just these with `adb logcat -s StreamVideoSetup`. Used only for actionable setup issues.
+        const val SETUP_TAG = "StreamVideoSetup"
+
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_MUTED = "is_muted"
         const val EXTRA_ON_HOLD = "hold"
@@ -428,11 +432,14 @@ class CallingxModuleImpl(
             val ours = StreamMessagingService::class.java.name
             if (winner != null && winner != ours) {
                 Log.w(
-                    TAG,
-                    "[module] $winner receives FCM token updates instead of Stream. Stream's " +
-                        "device token will only refresh when the app restarts. Call " +
-                        "StreamMessagingHelper.forwardNewToken(token) from its onNewToken to keep " +
-                        "it up to date.",
+                    SETUP_TAG,
+                    "\n" +
+                        "════════════════════════════════════════════════════════════\n" +
+                        "⚠️  STREAM VIDEO — PUSH SETUP NEEDS ATTENTION\n" +
+                        "$winner receives FCM token updates, not Stream.\n" +
+                        "Stream's device token will only refresh when the app restarts.\n" +
+                        "Fix: call StreamMessagingHelper.forwardNewToken(token) from its onNewToken.\n" +
+                        "════════════════════════════════════════════════════════════",
                 )
                 promise.resolve(winner)
             } else {
