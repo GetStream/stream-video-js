@@ -42,6 +42,8 @@ export class SfuStatsReporter {
   private readonly sdkVersion: string;
   private readonly webRTCVersion: string;
   private readonly statsConcurrencyTag = Symbol('sfuStatsReporter');
+  private consecutiveFailures = 0;
+  private skippedScheduledFlushes = 0;
   private isStopped = false;
 
   constructor(
@@ -194,6 +196,8 @@ export class SfuStatsReporter {
           throw new Error(`SFU rejected stats: ${response.error.message}`);
         }
         // delivery confirmed: advance the delivery baseline for each chain.
+        this.consecutiveFailures = 0;
+        this.skippedScheduledFlushes = 0;
         this.retiredSfuClients = this.retiredSfuClients.filter(
           (c) => !retiredSfuClients.includes(c),
         );
@@ -202,13 +206,26 @@ export class SfuStatsReporter {
           this.publisher.stats.commitDeltas(pubPending);
         }
       } catch (err) {
-        // keep the delta chains (re-sent next interval); only the append-only
-        // RTC event traces are rolled back so they aren't lost.
-        publisherTrace?.rollback();
-        subscriberTrace?.rollback();
-        tracer.rollback();
-        sfuTrace?.rollback();
-        retiredSfuTraces.forEach((t) => t?.rollback());
+        this.consecutiveFailures++;
+        if (this.consecutiveFailures === 1) {
+          // Transient failure: retain the delta chains and roll back traces so
+          // the next interval retries without losing data.
+          publisherTrace?.rollback();
+          subscriberTrace?.rollback();
+          tracer.rollback();
+          sfuTrace?.rollback();
+          retiredSfuTraces.forEach((t) => t?.rollback());
+        } else {
+          // Repeated failures (e.g. degraded SFU stats endpoint returning 500):
+          // drop the un-acked backlog and back off scheduled ticks so giant
+          // accumulated stats POSTs cannot saturate constrained uplinks.
+          this.subscriber.stats.clearPendingDeltas();
+          this.publisher?.stats.clearPendingDeltas();
+          this.skippedScheduledFlushes = Math.min(
+            2 ** (this.consecutiveFailures - 1),
+            8,
+          );
+        }
         throw err;
       }
     });
@@ -246,6 +263,8 @@ export class SfuStatsReporter {
 
     this.isStopped = false;
     this.reportCount = 0;
+    this.consecutiveFailures = 0;
+    this.skippedScheduledFlushes = 0;
     clearInterval(this.intervalId);
     clearTimeout(this.timeoutId);
 
@@ -259,6 +278,8 @@ export class SfuStatsReporter {
     clearTimeout(this.timeoutId);
     this.timeoutId = undefined;
     this.reportCount = 0;
+    this.consecutiveFailures = 0;
+    this.skippedScheduledFlushes = 0;
   };
 
   /**
@@ -290,6 +311,10 @@ export class SfuStatsReporter {
    */
   private scheduledFlush = () => {
     if (this.isStopped || hasPending(this.statsConcurrencyTag)) return;
+    if (this.skippedScheduledFlushes > 0) {
+      this.skippedScheduledFlushes--;
+      return;
+    }
     this.run().catch((err) => {
       this.logger.warn('Failed to flush report stats', err);
     });

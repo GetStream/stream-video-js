@@ -10,6 +10,7 @@ import { SubscriberOffer } from '../gen/video/sfu/event/events';
 import { toTrackType, trackTypeToParticipantStreamKey } from './helpers/tracks';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
 import { enableStereo, removeCodecsExcept } from './helpers/sdp';
+import { AdaptiveAudioJitterBufferController } from './helpers/adaptiveAudioJitterBuffer';
 import { promiseWithResolvers, PromiseWithResolvers } from '../helpers/promise';
 
 /**
@@ -27,14 +28,209 @@ export class Subscriber extends BasePeerConnection {
    */
   private trackedStreams?: WeakSet<MediaStream>;
   private negotiationFailures = 0;
+  private onFirstAnswerDispatched?: () => void;
+  private turnFallbackTimer?: ReturnType<typeof setTimeout>;
+  private turnFallbackCleanup?: () => void;
+  private turnConfigApplied = false;
+  private readonly adaptiveAudioJitterBuffer: AdaptiveAudioJitterBufferController;
   private offerTask?: PromiseWithResolvers<boolean>;
   private readonly offerTimeoutMs = 5000;
+
+  protected override shouldDeferPreConnectIceFailure(): boolean {
+    return this.turnFallbackTimer !== undefined;
+  }
+
+  /**
+   * Installs the full ICE/TURN server configuration onto a pre-created
+   * subscriber PC that started with `iceServers: []`. Merges with
+   * `pc.getConfiguration()` (preserving immutable creation fields such as
+   * `certificates` and `iceCandidatePoolSize` — Chromium throws
+   * `InvalidModificationError` if `certificates` is stripped from a PC created
+   * with a pre-generated certificate). Safe to call silently after direct UDP
+   * connects so mid-call ICE restarts can fail over to TURN/TCP.
+   */
+  applyTurnConfig = (fullConfig: RTCConfiguration): boolean => {
+    if (this.turnConfigApplied || this.isDisposed) return false;
+    if (!fullConfig.iceServers?.length) return false;
+    if (this.pc.iceConnectionState === 'closed') return false;
+    try {
+      const currentConfig =
+        typeof this.pc.getConfiguration === 'function'
+          ? this.pc.getConfiguration()
+          : undefined;
+      const restFull: RTCConfiguration = { ...fullConfig };
+      delete restFull.certificates;
+      const safeConfig: RTCConfiguration = currentConfig
+        ? {
+            ...currentConfig,
+            iceServers: fullConfig.iceServers,
+          }
+        : {
+            ...restFull,
+            iceServers: fullConfig.iceServers,
+          };
+      this.pc.setConfiguration(safeConfig);
+      this.turnConfigApplied = true;
+      return true;
+    } catch (err) {
+      this.logger.warn('Failed to apply TURN configuration', err);
+      return false;
+    }
+  };
+
+  /**
+   * When fast join pre-creates the subscriber PC with `iceServers: []` to avoid
+   * TURN DNS/TCP/TLS/Allocate storms on the direct UDP path, this schedules a
+   * seamless fallback to the full TURN `rtcConfig` + ICE restart if direct UDP
+   * does not connect within `delayMs` (or immediately on `failed`). Once direct
+   * UDP reaches `connected`/`completed`, the full TURN config is still applied
+   * silently (without restarting ICE) so future mid-call UDP blackouts can fail
+   * over to TURN/TCP immediately.
+   */
+  scheduleTurnFallback = (
+    fullConfig: RTCConfiguration,
+    delayMs = 800,
+    onBeforeFallback?: () => void,
+  ) => {
+    this.clearTurnFallback();
+    if (!fullConfig.iceServers?.length) return;
+    const state = this.pc.iceConnectionState;
+    if (state === 'connected' || state === 'completed') {
+      this.applyTurnConfig(fullConfig);
+      return;
+    }
+    if (state === 'closed') {
+      return;
+    }
+    const escalateFailedIceIfNeeded = () => {
+      if (
+        this.isDisposed ||
+        this.iceHasEverConnected ||
+        this.pc.iceConnectionState !== 'failed'
+      ) {
+        return;
+      }
+      this.onReconnectionNeeded?.(
+        WebsocketReconnectStrategy.REJOIN,
+        ReconnectReason.ICE_NEVER_CONNECTED,
+        this.peerType,
+      );
+    };
+    const triggerFallback = () => {
+      this.clearTurnFallback();
+      if (this.isDisposed) return;
+      const s = this.pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') {
+        this.applyTurnConfig(fullConfig);
+        return;
+      }
+      if (s === 'closed') return;
+      onBeforeFallback?.();
+      if (!this.applyTurnConfig(fullConfig)) {
+        escalateFailedIceIfNeeded();
+        return;
+      }
+      void this.restartIce({ force: true }).catch((err) => {
+        this.logger.warn('Failed to restart ICE for TURN fallback', err);
+        escalateFailedIceIfNeeded();
+      });
+    };
+    if (state === 'failed') {
+      triggerFallback();
+      return;
+    }
+    const onIceChange = () => {
+      const s = this.pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') {
+        this.applyTurnConfig(fullConfig);
+        this.clearTurnFallback();
+      } else if (s === 'closed') {
+        this.clearTurnFallback();
+      } else if (s === 'failed') {
+        triggerFallback();
+      }
+    };
+    this.pc.addEventListener('iceconnectionstatechange', onIceChange);
+    this.turnFallbackCleanup = () => {
+      this.pc.removeEventListener('iceconnectionstatechange', onIceChange);
+    };
+    this.turnFallbackTimer = setTimeout(triggerFallback, delayMs);
+  };
+
+  private clearTurnFallback = () => {
+    if (this.turnFallbackTimer !== undefined) {
+      clearTimeout(this.turnFallbackTimer);
+      this.turnFallbackTimer = undefined;
+    }
+    this.turnFallbackCleanup?.();
+    this.turnFallbackCleanup = undefined;
+  };
+
+  override async dispose(): Promise<void> {
+    this.clearTurnFallback();
+    this.adaptiveAudioJitterBuffer.dispose();
+    await super.dispose();
+  }
+
+  setOnFirstAnswerDispatched = (cb: () => void) => {
+    this.onFirstAnswerDispatched = cb;
+  };
+
+  private fireFirstAnswerDispatched = () => {
+    const cb = this.onFirstAnswerDispatched;
+    this.onFirstAnswerDispatched = undefined;
+    cb?.();
+  };
+
+  /**
+   * Resolves once the subscriber's ICE connection reaches `connected` or
+   * `completed`, or after `timeoutMs` (whichever comes first). Used on fast
+   * join to keep non-critical background work (signaling WS attach, telemetry)
+   * off the ICE/DTLS critical path.
+   */
+  waitForIceConnected = (timeoutMs: number): Promise<void> => {
+    const state = this.pc.iceConnectionState;
+    if (
+      this.isDisposed ||
+      state === 'connected' ||
+      state === 'completed' ||
+      state === 'closed'
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.pc.removeEventListener('iceconnectionstatechange', onIceChange);
+        resolve();
+      };
+      const onIceChange = () => {
+        const s = this.pc.iceConnectionState;
+        if (
+          s === 'connected' ||
+          s === 'completed' ||
+          s === 'failed' ||
+          s === 'closed'
+        ) {
+          done();
+        }
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.pc.addEventListener('iceconnectionstatechange', onIceChange);
+    });
+  };
 
   /**
    * Constructs a new `Subscriber` instance.
    */
   constructor(opts: BasePeerConnectionOpts) {
     super(PeerType.SUBSCRIBER, opts);
+    this.adaptiveAudioJitterBuffer = new AdaptiveAudioJitterBufferController(
+      this.pc,
+    );
     this.pc.addEventListener('track', this.handleOnTrack);
 
     this.on('subscriberOffer', async (subscriberOffer) => {
@@ -59,6 +255,26 @@ export class Subscriber extends BasePeerConnection {
         );
       }
     });
+
+    this.replayPendingSubscriberOffer();
+  }
+
+  private replayPendingSubscriberOffer = () => {
+    const pendingOffer = this.sfuClient.consumePendingSubscriberOffer?.();
+    if (!pendingOffer || this.isDisposed) return;
+    this.dispatcher.dispatch(
+      {
+        eventPayload: {
+          oneofKind: 'subscriberOffer',
+          subscriberOffer: pendingOffer,
+        },
+      },
+      this.tag,
+    );
+  };
+
+  protected override onSfuClientChanged(): void {
+    this.replayPendingSubscriberOffer();
   }
 
   /**
@@ -67,6 +283,7 @@ export class Subscriber extends BasePeerConnection {
    * instance with a new one (in case of migration).
    */
   detachEventHandlers() {
+    this.clearTurnFallback();
     super.detachEventHandlers();
     this.pc.removeEventListener('track', this.handleOnTrack);
     this.resolveOfferWait(true);
@@ -98,13 +315,31 @@ export class Subscriber extends BasePeerConnection {
   /**
    * Restarts the ICE connection and renegotiates with the SFU.
    */
-  restartIce = async () => {
+  restartIce = async (opts?: { force?: boolean }) => {
     this.logger.debug('Restarting ICE connection');
     if (this.pc.signalingState === 'have-remote-offer') {
-      this.logger.debug('ICE negotiation is already in progress');
-      return;
+      if (!opts?.force) {
+        this.logger.debug('ICE negotiation is already in progress');
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          this.pc.removeEventListener('signalingstatechange', onChange);
+          clearTimeout(timer);
+          resolve();
+        };
+        const onChange = () => {
+          if (this.pc.signalingState !== 'have-remote-offer') done();
+        };
+        const timer = setTimeout(done, 2000);
+        this.pc.addEventListener('signalingstatechange', onChange);
+        if (this.pc.signalingState !== 'have-remote-offer') done();
+      });
+      if (this.isDisposed || this.pc.iceConnectionState === 'closed') return;
+      const s = this.pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') return;
     }
-    if (this.pc.connectionState === 'new') {
+    if (!opts?.force && this.pc.connectionState === 'new') {
       this.logger.debug(`ICE connection not yet established, skipping restart`);
       return;
     }
@@ -170,6 +405,10 @@ export class Subscriber extends BasePeerConnection {
     }
 
     this.trackIdToTrackType.set(track.id, trackType);
+
+    if (e.track.kind === 'audio' && e.receiver) {
+      this.adaptiveAudioJitterBuffer.trackReceiver(e.receiver, e.track);
+    }
 
     if (isSelfSub) {
       this.trackedStreams ??= new WeakSet<MediaStream>();
@@ -284,14 +523,29 @@ export class Subscriber extends BasePeerConnection {
           );
         }
       }
-      await this.pc.setLocalDescription(answer);
-
-      await this.sfuClient.sendAnswer({
-        peerType: PeerType.SUBSCRIBER,
-        sdp: answer.sdp || '',
-        negotiationId: subscriberOffer.negotiationId,
-      });
+      if (this.sfuClient.isFastJoined) {
+        const sldPromise = this.pc.setLocalDescription(answer);
+        const sendAnswerPromise = this.sfuClient.sendAnswer({
+          peerType: PeerType.SUBSCRIBER,
+          sdp: answer.sdp || '',
+          negotiationId: subscriberOffer.negotiationId,
+        });
+        // Prevent unhandled rejection if setLocalDescription rejects before sendAnswerPromise is awaited.
+        void sendAnswerPromise.catch(() => undefined);
+        await sldPromise;
+        this.fireFirstAnswerDispatched();
+        await sendAnswerPromise;
+      } else {
+        await this.pc.setLocalDescription(answer);
+        this.fireFirstAnswerDispatched();
+        await this.sfuClient.sendAnswer({
+          peerType: PeerType.SUBSCRIBER,
+          sdp: answer.sdp || '',
+          negotiationId: subscriberOffer.negotiationId,
+        });
+      }
     } catch (err) {
+      this.fireFirstAnswerDispatched();
       if (this.pc.signalingState === 'have-remote-offer') {
         await this.pc.setRemoteDescription({ type: 'rollback' }).catch((e) => {
           this.logger.warn('Failed to rollback after negotiation error', e);
@@ -301,6 +555,7 @@ export class Subscriber extends BasePeerConnection {
       }
       throw err;
     } finally {
+      this.fireFirstAnswerDispatched();
       this.isIceRestarting = false;
     }
   };

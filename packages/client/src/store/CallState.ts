@@ -17,6 +17,7 @@ import { CallingState } from './CallingState';
 import { isHttpsUrl } from '../coordinator/connection/utils';
 import type { HlsPlaybackState } from '../hls/types';
 import type { HlsPlaybackError } from '../hls/HLSPlayer';
+import type { E2EEManager } from '../rtc/e2ee/E2EEManager';
 import {
   type CallRecordingType,
   type ClosedCaptionsSettings,
@@ -28,6 +29,7 @@ import {
   VisibilityState,
 } from '../types';
 import { CallStatsReport } from '../stats';
+import { trackTypeToParticipantStreamKey } from '../rtc/helpers/tracks';
 import {
   BlockedUserEvent,
   CallClosedCaption,
@@ -1224,6 +1226,7 @@ export class CallState {
     callState: SfuCallState,
     currentSessionId: string,
     reconnectDetails?: ReconnectDetails,
+    e2ee?: E2EEManager,
   ) => {
     const { participants, participantCount, startedAt, pins, e2EeEnabled } =
       callState;
@@ -1237,7 +1240,23 @@ export class CallState {
         // as it doesn't exist on the server.
         const existingParticipant = participantLookup[p.sessionId];
         const isLocalParticipant = p.sessionId === currentSessionId;
-        return Object.assign({}, existingParticipant, p, {
+        const reconciledTracks: StreamVideoParticipantPatch = {};
+        if (!isLocalParticipant && p.trackLookupPrefix) {
+          for (const orphan of this.takeOrphanedTracks(p.trackLookupPrefix)) {
+            const key = trackTypeToParticipantStreamKey(orphan.trackType);
+            if (key) {
+              reconciledTracks[key] = orphan.track;
+              if (e2ee && orphan.receiver) {
+                e2ee.decrypt(
+                  orphan.receiver,
+                  p.userId,
+                  TrackType[orphan.trackType],
+                );
+              }
+            }
+          }
+        }
+        return Object.assign({}, existingParticipant, p, reconciledTracks, {
           isLocalParticipant,
           publishedTracks: isLocalParticipant
             ? localPublishedTracks

@@ -16,7 +16,12 @@ import {
   fromRTCDegradationPreference,
   toRTCDegradationPreference,
 } from './helpers/degradationPreference';
-import { extractMid, removeCodecsExcept, setStartBitrate } from './helpers/sdp';
+import {
+  extractMid,
+  removeCodecsExcept,
+  setAnswerStartBitrate,
+  setStartBitrate,
+} from './helpers/sdp';
 import { isAudioTrackType } from './helpers/tracks';
 import {
   computeAudioLayers,
@@ -40,6 +45,7 @@ import type {
 export class Publisher extends BasePeerConnection {
   private readonly transceiverCache = new TransceiverCache();
   private readonly clonedTracks = new Set<MediaStreamTrack>();
+  private readonly singleLayerStartBitrateByMid = new Map<string, number>();
   private publishOptions: PublishOption[];
   private readonly selfSubEnabled: boolean;
   private readonly transceiverLockKey = `pub.tx.${this.lock}`;
@@ -653,7 +659,30 @@ export class Publisher extends BasePeerConnection {
         const { response } = await this.sfuClient.setPublisher({ sdp, tracks });
         if (response.error) throw new NegotiationError(response.error);
 
-        const { sdp: answerSdp } = response;
+        let { sdp: answerSdp } = response;
+        if (answerSdp && dangerouslySetStartBitrateFactor === undefined) {
+          this.transceiverCache.items().forEach((t) => {
+            if (
+              t.publishOption.trackType !== TrackType.VIDEO ||
+              !t.publishOption.useSingleLayer
+            ) {
+              return;
+            }
+            const trackId = t.transceiver.sender.track?.id;
+            if (!trackId) return;
+            const mid = tracks.find((x) => x.trackId === trackId)?.mid;
+            if (!mid) return;
+            let startKbps = this.singleLayerStartBitrateByMid.get(mid);
+            if (startKbps === undefined) {
+              const maxKbps = Math.round(t.publishOption.bitrate / 1000);
+              startKbps = maxKbps > 300 ? Math.min(maxKbps, 1200) : 0;
+              this.singleLayerStartBitrateByMid.set(mid, startKbps);
+            }
+            if (startKbps > 300) {
+              answerSdp = setAnswerStartBitrate(answerSdp, startKbps, mid);
+            }
+          });
+        }
         await this.pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
 
         for (const bundle of this.transceiverCache.items()) {
@@ -744,7 +773,12 @@ export class Publisher extends BasePeerConnection {
       mid: extractMid(transceiver, transceiverIndex, sdp),
       stereo,
       dtx: isAudioTrack && !!audioSettings?.opus_dtx_enabled,
-      red: isAudioTrack && !!audioSettings?.redundant_coding_enabled,
+      // Default RED to enabled only during fast join before call settings arrive;
+      // legacy calls keep opt-in behavior from audioSettings.redundant_coding_enabled.
+      red:
+        isAudioTrack &&
+        (audioSettings?.redundant_coding_enabled ??
+          this.sfuClient.isFastJoined),
       muted: !isTrackLive,
       codec: publishOption.codec,
       publishOptionId: publishOption.id,

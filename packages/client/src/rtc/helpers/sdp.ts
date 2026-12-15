@@ -88,6 +88,52 @@ export const setStartBitrate = (
 };
 
 /**
+ * Sets `x-google-start-bitrate` on all video codecs (including VP8) in the
+ * remote answer SDP for a single-layer adaptive publisher so libwebrtc does
+ * not start at its 300 kbps default and spend ~20 s downscaled by QualityScaler.
+ */
+export const setAnswerStartBitrate = (
+  answerSdp: string,
+  startBitrateKbps: number,
+  targetMid: string,
+): string => {
+  const kbps = Math.round(startBitrateKbps);
+  if (kbps <= 300) return answerSdp;
+
+  const parsedSdp = parse(answerSdp);
+  const skipCodecs = new Set(['rtx', 'red', 'ulpfec', 'flexfec-03']);
+
+  for (const media of parsedSdp.media) {
+    if (media.type !== 'video') continue;
+    if (String(media.mid) !== targetMid) continue;
+
+    for (const rtp of media.rtp) {
+      if (skipCodecs.has(rtp.codec.toLowerCase())) continue;
+
+      const fmtpList = media.fmtp ?? (media.fmtp = []);
+      const existingFmtp = fmtpList.find(
+        (fmtp) => fmtp.payload === rtp.payload,
+      );
+
+      if (existingFmtp) {
+        const config = existingFmtp.config ?? '';
+        if (!config.includes('x-google-start-bitrate')) {
+          existingFmtp.config = config
+            ? `${config};x-google-start-bitrate=${kbps}`
+            : `x-google-start-bitrate=${kbps}`;
+        }
+      } else {
+        fmtpList.push({
+          payload: rtp.payload,
+          config: `x-google-start-bitrate=${kbps}`,
+        });
+      }
+    }
+  }
+  return write(parsedSdp);
+};
+
+/**
  * Enables stereo in the answer SDP based on the offered stereo in the offer SDP.
  *
  * @param offerSdp the offer SDP containing the stereo configuration.
