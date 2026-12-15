@@ -52,6 +52,23 @@ export const waitToAppearAndClick = async (
   return target;
 };
 
+export const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Taps an element of a screen that has only just come up. The suite runs without Detox's idle
+ * synchronization, so a tap that lands while the screen is still coming in is reported done but
+ * never fires. Lets the screen settle first.
+ */
+export const waitToSettleAndClick = async (
+  selector: Selector,
+  { settle = seconds(1), ...options }: WaitOptions & { settle?: number } = {},
+) => {
+  await waitToAppear(selector, options);
+  await sleep(settle);
+  return waitToAppearAndClick(selector, options);
+};
+
 /** Polls until `predicate` holds, then returns `true`; returns `false` once `timeout` elapses. */
 export const waitUntil = async (
   predicate: () => Promise<boolean>,
