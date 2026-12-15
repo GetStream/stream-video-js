@@ -34,6 +34,12 @@ export type LivestreamPlayerProps = {
    * @default "asap"
    */
   joinBehavior?: 'asap' | 'live';
+  /**
+   * Allows the viewer to watch the livestream over HLS instead of WebRTC.
+   *
+   * @default false
+   */
+  enableHlsPlayback?: boolean;
 };
 
 export const LivestreamPlayer = ({
@@ -41,6 +47,7 @@ export const LivestreamPlayer = ({
   callId,
   ViewerLivestream = DefaultViewerLivestream,
   joinBehavior = 'asap',
+  enableHlsPlayback = false,
   children,
 }: PropsWithChildren<LivestreamPlayerProps>) => {
   const client = useStreamVideoClient();
@@ -82,7 +89,10 @@ export const LivestreamPlayer = ({
 
   return (
     <StreamCall call={call}>
-      <ViewerLivestream joinBehavior={joinBehavior} />
+      <ViewerLivestream
+        joinBehavior={joinBehavior}
+        enableHlsPlayback={enableHlsPlayback}
+      />
       {children}
     </StreamCall>
   );

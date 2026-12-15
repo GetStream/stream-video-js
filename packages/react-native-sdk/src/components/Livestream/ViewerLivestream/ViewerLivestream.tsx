@@ -16,16 +16,24 @@ import {
   FloatingParticipantView as DefaultFloatingParticipantView,
   type FloatingParticipantViewProps,
 } from '../../Participant';
-import { CallingState, hasVideo } from '@stream-io/video-client';
+import {
+  CallingState,
+  hasVideo,
+  videoLoggerSystem,
+} from '@stream-io/video-client';
 import { CallEndedView } from '../LivestreamPlayer/LivestreamEnded';
 import { ViewerLobby } from './ViewerLobby';
 import { getRNInCallManagerLibNoThrow } from '../../../modules/call-manager/PrevLibDetection';
+import { HlsVideo } from '../HlsVideo';
 
 /**
  * Props for the ViewerLivestream component.
  */
 export type ViewerLivestreamProps = ViewerLivestreamTopViewProps &
-  ViewerLivestreamControlsProps &
+  Omit<
+    ViewerLivestreamControlsProps,
+    'isPlaying' | 'setIsPlaying' | 'isMuted' | 'setIsMuted'
+  > &
   ViewerLeaveStreamButtonProps & {
     /**
      * Component to customize the top view at the viewer's live stream.
@@ -51,7 +59,15 @@ export type ViewerLivestreamProps = ViewerLivestreamTopViewProps &
      * has a the capability to join backstage).
      */
     joinBehavior?: 'asap' | 'live';
+    /**
+     * Allows the viewer to watch the livestream over HLS instead of WebRTC.
+     *
+     * @default false
+     */
+    enableHlsPlayback?: boolean;
   };
+
+const logger = videoLoggerSystem.getLogger('ViewerLivestream');
 
 /**
  * The ViewerLivestream component renders the UI for the Viewer's live stream.
@@ -67,6 +83,7 @@ export const ViewerLivestream = ({
   ViewerLeaveStreamButton,
   onLeaveStreamHandler,
   joinBehavior,
+  enableHlsPlayback = false,
 }: ViewerLivestreamProps) => {
   const styles = useStyles();
   const call = useCall();
@@ -80,9 +97,12 @@ export const ViewerLivestream = ({
     useCallEndedAt,
     useIsCallLive,
     useOwnCapabilities,
+    usePlaybackType,
   } = useCallStateHooks();
   const canJoinLive = useIsCallLive();
   const callingState = useCallCallingState();
+  const playbackType = usePlaybackType();
+  const isHls = playbackType.type === 'hls';
   const endedAt = useCallEndedAt();
   const hasOngoingScreenShare = useHasOngoingScreenShare();
   const [currentSpeaker] = useParticipants();
@@ -92,6 +112,8 @@ export const ViewerLivestream = ({
     hasVideo(currentSpeaker) &&
     currentSpeaker;
   const [hasLeft, setHasLeft] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
 
   const canJoinEarly = useCanJoinEarly();
   const canJoinBackstage =
@@ -132,9 +154,19 @@ export const ViewerLivestream = ({
       (join === 'asap' && canJoinAsap) || (join === 'live' && canJoinLive);
 
     if (call && callingState === CallingState.IDLE && canJoin && !hasLeft) {
-      call.join().catch((error) => {
-        console.error('Failed to join call', error);
-      });
+      logger.debug(
+        `Joining ${call.cid} (enableHlsPlayback: ${enableHlsPlayback})`,
+      );
+      call
+        .join({ enableHlsPlayback })
+        .then(() => {
+          logger.debug(
+            `Joined ${call.cid} over ${call.state.playbackType.type}`,
+          );
+        })
+        .catch((error) => {
+          console.error('Failed to join call', error);
+        });
     }
   }, [
     canJoinLive,
@@ -144,6 +176,7 @@ export const ViewerLivestream = ({
     joinBehavior,
     callingState,
     hasLeft,
+    enableHlsPlayback,
   ]);
 
   if (endedAt != null) {
@@ -157,7 +190,10 @@ export const ViewerLivestream = ({
   if (!canJoinLive || callingState !== CallingState.JOINED) {
     return (
       <View style={[styles.container, viewerLivestream.container]}>
-        <ViewerLobby isLive={canJoinLive} />
+        <ViewerLobby
+          isLive={canJoinLive}
+          enableHlsPlayback={enableHlsPlayback}
+        />
       </View>
     );
   }
@@ -168,7 +204,8 @@ export const ViewerLivestream = ({
       {FloatingParticipantView &&
         floatingParticipant &&
         topViewHeight &&
-        controlsHeight && (
+        controlsHeight &&
+        !isHls && (
           <FloatingParticipantView
             participant={floatingParticipant}
             draggableContainerStyle={[
@@ -180,11 +217,19 @@ export const ViewerLivestream = ({
             ]}
           />
         )}
-      {LivestreamLayout && <LivestreamLayout />}
+      {isHls ? (
+        <HlsVideo paused={!isPlaying} muted={isMuted} />
+      ) : (
+        LivestreamLayout && <LivestreamLayout />
+      )}
       {ViewerLivestreamControls && (
         <ViewerLivestreamControls
           ViewerLeaveStreamButton={ViewerLeaveStreamButton}
           onLeaveStreamHandler={onLeaveStreamHandler}
+          isPlaying={isPlaying}
+          setIsPlaying={setIsPlaying}
+          isMuted={isMuted}
+          setIsMuted={setIsMuted}
           onLayout={(event) => {
             setControlsHeight(event.nativeEvent.layout.height);
           }}
