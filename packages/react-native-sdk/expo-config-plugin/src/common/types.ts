@@ -27,20 +27,5 @@ export type ConfigProps =
        * `res/raw` with normalized names; reference them by name from the hook.
        */
       androidCallSounds?: string | string[];
-      /**
-       * Controls the Android FCM messaging-service override that resolves
-       * `com.google.firebase.MESSAGING_EVENT` service collisions (e.g. with
-       * `expo-notifications`).
-       *
-       * - **omitted** — if `expo-notifications` is installed, the plugin
-       *   automatically overrides its service
-       *   (`expo.modules.notifications.service.ExpoFirebaseMessagingService`);
-       *   if it isn't installed, nothing is generated.
-       * - **`null`** — opt out: no override even when `expo-notifications` is installed.
-       * - **a fully-qualified class name** (package + class) — override that specific
-       *   `FirebaseMessagingService`, e.g.
-       *   `"io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService"`.
-       */
-      androidMessagingServiceBaseClass?: string | null;
     }
   | undefined;

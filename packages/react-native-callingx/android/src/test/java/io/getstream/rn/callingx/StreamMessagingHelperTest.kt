@@ -42,7 +42,7 @@ class StreamMessagingHelperTest {
     every { SettingsStore.shouldSkipIncomingPushInForeground(any()) } returns false
     every { LifecycleListener.isInForeground } returns false
     every { CallEventBus.publish(any()) } just Runs
-    every { CallService.startIncomingCallFromPush(any(), any()) } just Runs
+    every { CallService.startIncomingCallFromPush(any(), any()) } returns PushStartResult.STARTED
   }
 
   @After
@@ -97,6 +97,19 @@ class StreamMessagingHelperTest {
 
     verifyIncomingCallsStarted(1)
     verifyRingPushesSentToJs(1)
+  }
+
+  @Test
+  fun `lets a later copy of the same push retry when the first start failed`() {
+    val push = ringPush()
+    every { CallService.startIncomingCallFromPush(any(), any()) } returns PushStartResult.FAILED
+
+    // The receiver's copy attempts the service start, which fails, so the id is released.
+    StreamMessagingHelper.handleMessage(context, push)
+    // The app's forwarded copy then gets to try again, instead of being skipped as a duplicate.
+    StreamMessagingHelper.handleMessage(context, push)
+
+    verifyIncomingCallsStarted(2)
   }
 
   @Test

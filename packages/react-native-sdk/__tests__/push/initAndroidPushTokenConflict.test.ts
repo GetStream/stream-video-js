@@ -51,7 +51,10 @@ const setup = (conflictingService: string) => {
 
   let initAndroidPushToken!: typeof import('../../src/utils/push/android').initAndroidPushToken;
   jest.isolateModules(() => {
-    jest.doMock('react-native', () => ({ Platform: { OS: 'android' } }));
+    jest.doMock('react-native', () => ({
+      Platform: { OS: 'android' },
+      AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
+    }));
     jest.doMock('@stream-io/video-client', () => ({
       StreamVideoClient: class {},
       videoLoggerSystem: { getLogger },

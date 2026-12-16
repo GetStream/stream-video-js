@@ -30,6 +30,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
 /**
+ * Outcome of [CallService.startIncomingCallFromPush], so the log and the returned value agree on
+ * every path.
+ *
+ * - [STARTED]: the incoming-call foreground service was started.
+ * - [SKIPPED]: the call was deliberately not started (notifications can't be posted, a call is
+ *   already up with rejectCallWhenBusy, or there is no call id). A later copy of the same push would
+ *   reach the same outcome, so the caller keeps the push's message id and that copy stays skipped.
+ * - [FAILED]: the foreground-service start was attempted and threw. The call never showed, so the
+ *   caller releases the push's message id and lets a later copy retry.
+ */
+enum class PushStartResult { STARTED, SKIPPED, FAILED }
+
+/**
  * Hosts foreground execution and HeadlessJS background work, and requests native call registration.
  * Call requests from the app or incoming push notifications can start this service. Shared call
  * resources belong to [CallingxClient], which attaches this service while it is running.
@@ -90,7 +103,15 @@ class CallService : Service() {
          */
         @Volatile internal var isRunning: Boolean = false
 
-        fun startIncomingCallFromPush(context: Context, data: Map<String, String>) {
+        /**
+         * Starts the incoming-call foreground service for a ring push.
+         *
+         * Returns [PushStartResult.FAILED] only when the foreground-service start was attempted and
+         * threw, [PushStartResult.SKIPPED] when the call was deliberately not started, and
+         * [PushStartResult.STARTED] when the service was started. See [PushStartResult] for how the
+         * caller uses each.
+         */
+        fun startIncomingCallFromPush(context: Context, data: Map<String, String>): PushStartResult {
             debugLog(TAG, "[service] startIncomingCallFromPush: Starting incoming call from push")
 
             // Check if we are allowed to post call notifications (moved from JS layer).
@@ -105,7 +126,7 @@ class CallService : Service() {
                         TAG,
                         "[service] startIncomingCallFromPush: Cannot post notifications, skipping incoming call"
                 )
-                return
+                return PushStartResult.SKIPPED
             }
 
             val shouldRejectCallWhenBusy = SettingsStore.shouldRejectCallWhenBusy(context)
@@ -114,7 +135,7 @@ class CallService : Service() {
                         TAG,
                         "[service] startIncomingCallFromPush: Registered call found and rejectCallWhenBusy is enabled, skipping incoming call"
                 )
-                return
+                return PushStartResult.SKIPPED
             }
 
             val callCid = data["call_cid"]
@@ -123,7 +144,7 @@ class CallService : Service() {
                         TAG,
                         "[service] startIncomingCallFromPush: Call CID is null or empty, skipping"
                 )
-                return
+                return PushStartResult.SKIPPED
             }
 
             val createdName = data["created_by_display_name"].orEmpty()
@@ -155,7 +176,9 @@ class CallService : Service() {
                         e
                 )
                 CallRegistrationStore.removeTrackedCall(callCid)
+                return PushStartResult.FAILED
             }
+            return PushStartResult.STARTED
         }
     }
 

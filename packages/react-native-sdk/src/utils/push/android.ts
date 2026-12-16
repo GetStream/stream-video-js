@@ -1,5 +1,5 @@
 import { StreamVideoClient, videoLoggerSystem } from '@stream-io/video-client';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import { getCallingxLibIfAvailable } from './libs';
 import { setPushLogoutCallback } from '../internal/pushLogoutCallback';
@@ -7,6 +7,7 @@ import { setPushLogoutCallback } from '../internal/pushLogoutCallback';
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
 let lastFirebaseToken = { token: '', userId: '' };
+let logoutCount = 0;
 
 /** Send token to stream  */
 export async function initAndroidPushToken(
@@ -38,8 +39,9 @@ export async function initAndroidPushToken(
       );
       return;
     }
-    lastFirebaseToken = { token, userId };
+
     setPushLogoutCallback(async () => {
+      logoutCount++;
       lastFirebaseToken = { token: '', userId: '' };
       try {
         logger.debug(`Logout removeDeviceToken: ${token}`);
@@ -48,13 +50,39 @@ export async function initAndroidPushToken(
         logger.warn('Failed to remove firebase token from stream', err);
       }
     });
+
     const push_provider_name = pushConfig.android?.pushProviderName;
     logger.debug(`sending firebase token: ${token} for userId: ${userId}`);
+    const logoutCountAtStart = logoutCount;
     await client.addDevice({
       id: token,
       push_provider: 'firebase',
       push_provider_name,
     });
+    // Remembered only once registered, so a failed registration is retried on the next check.
+    // Not remembered when a logout ran meanwhile: it removed the device, so the next login of the
+    // same user must register the token again.
+    if (logoutCountAtStart === logoutCount) {
+      lastFirebaseToken = { token, userId };
+    }
+  };
+
+  let isSyncingToken = false;
+  const syncCurrentToken = async () => {
+    if (isSyncingToken) return;
+    isSyncingToken = true;
+    try {
+      const token = await callingx.getFcmToken();
+      if (!token) {
+        logger.warn(
+          'callingx.getFcmToken() returned an empty token; skipping addDevice call',
+        );
+        return;
+      }
+      await setDeviceToken(token);
+    } finally {
+      isSyncingToken = false;
+    }
   };
 
   const subscription = callingx.addEventListener(
@@ -66,40 +94,47 @@ export async function initAndroidPushToken(
       });
     },
   );
-  setUnsubscribeListener(() => subscription.remove());
-  // Warn when another FirebaseMessagingService will receive FCM token updates instead of Stream's.
-  // When that happens Stream's onNewToken never runs, so the device token only refreshes when the
-  // app restarts unless the app forwards it with StreamMessagingHelper.forwardNewToken. Logged on a
-  // dedicated "StreamVideoSetup" scope, as a banner, so it stands out from routine SDK logs and an
-  // integrator can filter to just these setup messages.
-  // Best-effort and must never block token registration: an older callingx (the optional peer range
-  // admits versions without this method) throws, and the native call can reject too.
-  let conflictingFcmService = '';
+  const appStateSubscription = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') return;
+    syncCurrentToken().catch((error) => {
+      logger.warn('Failed to sync firebase token on app foreground', error);
+    });
+  });
+  setUnsubscribeListener(() => {
+    subscription.remove();
+    appStateSubscription.remove();
+  });
+
+  logger.debug('sending initial firebase token');
   try {
-    conflictingFcmService = await callingx.getConflictingFcmServiceName();
-  } catch (error) {
-    logger.debug('Could not check for a conflicting FCM service', error);
+    await syncCurrentToken();
+  } finally {
+    // Warn when another FirebaseMessagingService will receive FCM token updates instead of Stream's.
+    // When that happens Stream's onNewToken never runs, so a rotated token reaches Stream only when
+    // the app returns to the foreground, unless the app forwards it with
+    // StreamMessagingHelper.forwardNewToken. Logged on a
+    // dedicated "StreamVideoSetup" scope, as a banner, so it stands out from routine SDK logs and an
+    // integrator can filter to just these setup messages.
+    // Best-effort and must never block token registration: an older callingx (the optional peer range
+    // admits versions without this method) throws, and the native call can reject too.
+    let conflictingFcmService = '';
+    try {
+      conflictingFcmService = await callingx.getConflictingFcmServiceName();
+    } catch (error) {
+      logger.debug('Could not check for a conflicting FCM service', error);
+    }
+    if (conflictingFcmService) {
+      const setupLogger = videoLoggerSystem.getLogger('StreamVideoSetup');
+      setupLogger.warn(
+        '\n' +
+          '════════════════════════════════════════════════════════════\n' +
+          '⚠️  STREAM VIDEO — PUSH SETUP NEEDS ATTENTION\n' +
+          `${conflictingFcmService} receives FCM token updates, not Stream.\n` +
+          'Stream picks up a rotated token only when the app returns to the foreground.\n' +
+          'For instant updates, call StreamMessagingHelper.forwardNewToken(token) from its onNewToken.\n' +
+          'If you already call StreamMessagingHelper.forwardNewToken(token) from onNewToken, ignore this warning.\n' +
+          '════════════════════════════════════════════════════════════',
+      );
+    }
   }
-  if (conflictingFcmService) {
-    const setupLogger = videoLoggerSystem.getLogger('StreamVideoSetup');
-    setupLogger.warn(
-      '\n' +
-        '════════════════════════════════════════════════════════════\n' +
-        '⚠️  STREAM VIDEO — PUSH SETUP NEEDS ATTENTION\n' +
-        `${conflictingFcmService} receives FCM token updates, not Stream.\n` +
-        "Stream's device token will only refresh when the app restarts.\n" +
-        'Fix: call StreamMessagingHelper.forwardNewToken(token) from its onNewToken.\n' +
-        'If you already call StreamMessagingHelper.forwardNewToken(token) from onNewToken, ignore this warning.\n' +
-        '════════════════════════════════════════════════════════════',
-    );
-  }
-  const token = await callingx.getFcmToken();
-  if (!token) {
-    logger.warn(
-      'callingx.getFcmToken() returned an empty token; skipping addDevice call',
-    );
-    return;
-  }
-  logger.debug(`sending initial firebase token: ${token}`);
-  await setDeviceToken(token);
 }

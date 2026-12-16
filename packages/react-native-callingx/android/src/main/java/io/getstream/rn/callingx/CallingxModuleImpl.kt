@@ -431,8 +431,8 @@ class CallingxModuleImpl(
                         "════════════════════════════════════════════════════════════\n" +
                         "⚠️  STREAM VIDEO — PUSH SETUP NEEDS ATTENTION\n" +
                         "$winner receives FCM token updates, not Stream.\n" +
-                        "Stream's device token will only refresh when the app restarts.\n" +
-                        "Fix: call StreamMessagingHelper.forwardNewToken(token) from its onNewToken.\n" +
+                        "Stream picks up a rotated token only when the app returns to the foreground.\n" +
+                        "For instant updates, call StreamMessagingHelper.forwardNewToken(token) from its onNewToken.\n" +
                         "If you already call StreamMessagingHelper.forwardNewToken(token) from onNewToken, ignore this warning.\n" +
                         "════════════════════════════════════════════════════════════",
                 )

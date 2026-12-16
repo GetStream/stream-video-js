@@ -12,8 +12,9 @@ import com.google.firebase.messaging.RemoteMessage
  * the rotated token to [CallEventBus] on [CallingxModuleImpl.CALL_FCM_TOKEN_REFRESH_ACTION] so the
  * SDK can re-register the device.
  *
- * It is declared at priority `-100`, so any other FCM service in the app wins. When that happens,
- * the SDK still registers the current token on every start; apps can call
+ * It is declared at priority `-107`, so any other FCM service in the app wins. When that happens,
+ * the SDK still registers the current token when the user connects and whenever the app returns
+ * to the foreground; apps can call
  * [StreamMessagingHelper.forwardNewToken] from their own `onNewToken` for immediate updates.
  */
 open class StreamMessagingService : FirebaseMessagingService() {
