@@ -27,6 +27,7 @@ import { CallingState, ClientState } from '../store';
 import { promiseWithResolvers } from '../helpers/promise';
 import { withoutConcurrency } from '../helpers/concurrency';
 import type { StreamResponse } from '../coordinator/connection/api-client';
+import type { StreamRNVideoSDKGlobals } from '../types';
 
 // A controlled stand-in for the retry backoff. Unless a test installs a hook,
 // the real `sleep` is used, so the rest of the suite is unaffected.
@@ -71,6 +72,7 @@ const installCallingX = () => {
 const makePeer = () => ({
   detachEventHandlers: vi.fn(),
   dispose: vi.fn().mockResolvedValue(undefined),
+  getAnnouncedTracksForReconnect: vi.fn().mockReturnValue([]),
 });
 
 describe('Call lifecycle wiring', () => {
@@ -765,7 +767,7 @@ describe('Call lifecycle wiring', () => {
 
   /** A joinable call with mocked peers and an RN call manager installed. */
   const setupRNJoin = (
-    callManager: { start: () => void; stop: () => void },
+    callManager: Pick<StreamRNVideoSDKGlobals['callManager'], 'start' | 'stop'>,
     settings: Record<string, unknown> = { audio: {} },
   ) => {
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
@@ -866,6 +868,77 @@ describe('Call lifecycle wiring', () => {
     expect(configure).not.toHaveBeenCalled();
     expect(call.state.callingState).toBe(CallingState.LEFT);
   });
+
+  it.each(['REJOIN', 'MIGRATE'] as const)(
+    'keeps the RN audio owner and skips fallback tracing during %s',
+    async (strategy) => {
+      type Start = StreamRNVideoSDKGlobals['callManager']['start'];
+      const start = vi.fn(({ traceCallingxFallback }: Parameters<Start>[0]) => {
+        traceCallingxFallback?.();
+        return 'sdk' as const;
+      });
+      const stop = vi.fn();
+      const callingX = installCallingX();
+      callingX.joinCall.mockResolvedValue(false);
+      setupRNJoin({ start, stop });
+      Object.assign(globalThis.streamRNVideoSDK!, { callingX });
+      const previousSfu = call['sfuClient']!;
+      Object.assign(previousSfu, {
+        edgeName: 'previous-edge',
+        enterMigration: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn(),
+      });
+      vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+      vi.spyOn(internalCall, 'restorePublishedTracks').mockResolvedValue(
+        undefined,
+      );
+      vi.spyOn(internalCall, 'restoreSubscribedTracks').mockImplementation(
+        () => {},
+      );
+      vi.spyOn(call, 'doJoinRequest').mockResolvedValue(
+        fromPartial({
+          credentials: { ice_servers: [], server: { edge_name: 'new-edge' } },
+          stats_options: { reporting_interval_ms: 0 },
+        }),
+      );
+      vi.spyOn(rtc, 'getGenericSdp').mockResolvedValue('sdp');
+      const join = vi.fn().mockResolvedValue({ publishOptions: [] });
+      vi.spyOn(sfu, 'StreamSfuClient').mockImplementation(function () {
+        return fromPartial<sfu.StreamSfuClient>({
+          isHealthy: true,
+          sessionId: 'replacement-session',
+          join,
+          leaveAndClose: vi.fn().mockResolvedValue(undefined),
+        });
+      });
+      const trace = vi.spyOn(call.tracer, 'trace');
+      const fallbackTraces = () =>
+        trace.mock.calls.filter(([tag]) => tag === 'ios.audioSession.fallback');
+
+      await call.join();
+      expect(fallbackTraces()).toHaveLength(1);
+      await call['reconnect'](WebsocketReconnectStrategy[strategy], 'test');
+
+      expect(join).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          reconnectDetails: expect.objectContaining({
+            strategy: WebsocketReconnectStrategy[strategy],
+          }),
+        }),
+      );
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+      expect(callingX.joinCall).toHaveBeenCalledOnce();
+      expect(start).toHaveBeenCalledOnce();
+      expect(stop).not.toHaveBeenCalled();
+      expect(fallbackTraces()).toHaveLength(1);
+
+      await call.leave();
+      expect(stop).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ audioSessionOwner: 'sdk' }),
+      );
+      expect(fallbackTraces()).toHaveLength(1);
+    },
+  );
 
   it('ignores old subscriber tracks while flushing stats during replacement', async () => {
     // Use real event dispatch so detaching a listener prevents late delivery.

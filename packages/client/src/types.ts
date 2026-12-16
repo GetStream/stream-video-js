@@ -493,6 +493,7 @@ type StreamRNVideoSDKCallingX = {
   endCall: (
     call: Call,
     reason?: StreamRNVideoSDKEndCallReason,
+    confirmedRegistration?: boolean,
   ) => Promise<void>;
   registerOutgoingCall: (call: Call) => Promise<void>;
 };

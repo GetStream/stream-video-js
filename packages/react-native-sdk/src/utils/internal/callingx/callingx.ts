@@ -244,6 +244,7 @@ export async function endCallingxCall(
 
   const logger = videoLoggerSystem.getLogger('callingx');
   try {
+    // The request may have succeeded before the system observer caught up.
     if (!confirmedRegistration && !CallingxModule.isCallTracked?.(call.cid))
       return;
     logger.debug(`endCallingxCall: Ending call ${call.cid}`);

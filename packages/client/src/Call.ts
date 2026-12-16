@@ -895,6 +895,7 @@ export class Call {
       globalThis.streamRNVideoSDK?.callingX?.endCall(
         this,
         reason === 'ended' ? 'remote' : undefined,
+        this.callingxOwnsSession === true,
       );
 
       this.statsReporter?.stop();
