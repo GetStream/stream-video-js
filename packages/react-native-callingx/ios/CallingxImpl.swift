@@ -230,7 +230,8 @@ import stream_react_native_webrtc
     }
     
     @objc public static func endCall(_ callId: String, reason: Int) {
-        currentBackend().endCall(callId, reason: reason)
+        guard let call = uuidStorage?.getCall(forCid: callId) else { return }
+        currentBackend().endCall(call, reason: reason)
     }
 
     // MARK: - Instance Methods
@@ -429,15 +430,26 @@ import stream_react_native_webrtc
         
     // MARK: - Call Management
     @objc public func answerIncomingCall(_ callId: String) -> Bool {
-        return CallingxImpl.currentBackend().answerIncomingCall(callId, completion: nil)
+        guard let uuid = CallingxImpl.uuidStorage?.getUUID(forCid: callId) else { return false }
+        return CallingxImpl.currentBackend().answerIncomingCall(uuid, completion: nil)
     }
 
-    @objc public func answerIncomingCallWithResult(_ callId: String, resolve: @escaping RCTPromiseResolveBlock) {
-        _ = CallingxImpl.currentBackend().answerIncomingCall(callId) { accepted in
-            resolve(accepted)
-        }
+    @objc public func answerRegistration(_ registrationId: String, resolve: @escaping RCTPromiseResolveBlock) {
+        guard let uuid = UUID(uuidString: registrationId) else { resolve(false); return }
+        _ = CallingxImpl.currentBackend().answerIncomingCall(uuid) { resolve($0) }
     }
-    
+
+    // Hold the exact registration through the backend operation. Looking up its
+    // cid again could target a newer ring of the same call.
+    @objc public func endRegistration(_ registrationId: String, reason: Int) -> Bool {
+        guard let uuid = UUID(uuidString: registrationId),
+              let call = CallingxImpl.uuidStorage?.getCallByUUID(uuid) else { return false }
+        let backend = CallingxImpl.currentBackend()
+        if reason == -1 { return backend.endCall(call) }
+        backend.endCall(call, reason: reason)
+        return true
+    }
+
     @objc public func displayIncomingCall(
         callId: String,
         phoneNumber: String,
@@ -464,7 +476,8 @@ import stream_react_native_webrtc
     }
     
     @objc public func endCall(_ callId: String) -> Bool {
-        return CallingxImpl.currentBackend().endCall(callId)
+        guard let call = CallingxImpl.uuidStorage?.getCall(forCid: callId) else { return false }
+        return CallingxImpl.currentBackend().endCall(call)
     }
     
     @objc public func isCallTracked(_ callId: String) -> Bool {
@@ -505,7 +518,7 @@ import stream_react_native_webrtc
             phoneNumber: phoneNumber,
             callerName: callerName,
             hasVideo: hasVideo,
-            completion: resolve.map { resolve in { accepted in resolve(accepted) } }
+            completion: resolve.map { resolve in { uuid in resolve(uuid?.uuidString) } }
         )
     }
     

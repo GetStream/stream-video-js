@@ -14,6 +14,15 @@ import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 
 const CallingxModule = getCallingxLibIfAvailable();
 
+// Reserve a slot before dispatch. A leave during registration or after a
+// rejection must never fall back to ending whatever now occupies this cid.
+type IOSJoin = {
+  ownsAudio?: boolean;
+  end?: (reason: EndCallReason) => void;
+  endReason?: EndCallReason;
+};
+export const iosJoins = new WeakMap<Call, IOSJoin>();
+
 /**
  * Gets the call display name. To be used for display in native call screen.
  */
@@ -88,8 +97,8 @@ export async function registerOutgoingCall(call: Call) {
     return;
   }
 
-  const isOutcomingCall = call.ringing && call.isCreatedByMe;
-  if (!isOutcomingCall) {
+  // setup() can run after join has already registered this call.
+  if (!call.ringing || !call.isCreatedByMe || iosJoins.has(call)) {
     return;
   }
 
@@ -118,7 +127,7 @@ export async function joinCallingxCall(
   call: Call,
   activeCalls: Call[],
   isCancelled?: () => boolean,
-): Promise<boolean | void> {
+): Promise<void> {
   if (
     !CallingxModule ||
     !CallingxModule.isSetup ||
@@ -139,8 +148,8 @@ export async function joinCallingxCall(
     return;
   }
 
-  let ownershipResult: boolean | void = undefined;
-  let usedResultBridge = false;
+  const register = Platform.OS === 'ios' && CallingxModule.registerIOSCall;
+  const join: IOSJoin = {};
   try {
     logger.debug('joinCallingxCall: checking active calls');
     const activeCallsToLeave = activeCalls.filter(
@@ -174,79 +183,66 @@ export async function joinCallingxCall(
       `joinCallingxCall: Joining call ${call.cid} ringingType:${call.ringing} isCreatedByMe: ${call.isCreatedByMe}`,
     );
     const callArgs = getCallingxCallArgs(call);
-    if (call.ringing && !call.isCreatedByMe) {
-      await CallingxModule.displayIncomingCall(...callArgs);
-      // never answer a call that was hung up while the OS was displaying it -
-      // the cleanup below ends the registration instead
+    const incoming = call.ringing && !call.isCreatedByMe;
+    if (Platform.OS === 'ios') iosJoins.set(call, join);
+    if (register) {
+      join.ownsAudio = false;
+      const registration = await register(...callArgs, incoming);
+      if (!registration) return;
+      join.end = registration.end;
       if (isCancelled?.()) return;
-      if (Platform.OS !== 'ios') {
-        CallingxModule.answerIncomingCall(call.cid);
-        return;
-      }
-      ownershipResult = false;
-      if (CallingxModule.answerIncomingCallWithResult) {
-        usedResultBridge = true;
-        ownershipResult = await CallingxModule.answerIncomingCallWithResult(
-          call.cid,
-        );
-      } else {
-        const legacyResult: unknown = await CallingxModule.answerIncomingCall(
-          call.cid,
-        );
-        ownershipResult = legacyResult === false ? false : undefined;
-      }
-    } else if (Platform.OS === 'ios') {
-      ownershipResult = false;
-      if (CallingxModule.startCallWithResult) {
-        usedResultBridge = true;
-        ownershipResult = await CallingxModule.startCallWithResult(...callArgs);
-      } else {
-        const legacyResult: unknown = await CallingxModule.startCall(
-          ...callArgs,
-        );
-        ownershipResult = legacyResult === false ? false : undefined;
-      }
-      // Legacy iOS may still be processing the dispatch. Preserve its system audio path.
-      if (ownershipResult === undefined && !isCancelled?.()) return true;
+      if (join.endReason) return endIOSJoin(join, join.endReason);
+      join.ownsAudio = !incoming || (await registration.answer());
+    } else if (incoming) {
+      await CallingxModule.displayIncomingCall(...callArgs);
+      if (isCancelled?.()) return;
+      CallingxModule.answerIncomingCall(call.cid);
     } else {
       await CallingxModule.startCall(...callArgs);
+      // Legacy iOS acknowledges dispatch before its observer catches up.
+      join.ownsAudio = true;
     }
   } catch (error) {
-    logger.error(
-      `joinCallingxCall: Error starting call in callingx: ${call.cid} ringingType:${call.ringing} isCreatedByMe: ${call.isCreatedByMe}`,
-      error,
-    );
+    logger.error('joinCallingxCall: system registration failed', error);
   } finally {
-    // The registration above can outlive the join that asked for it: `leave()`
-    // may land while native is still bringing the call up, and by the time the
-    // caller aborts, the call exists natively with nobody to end it. Ringing
-    // calls have a lifecycle owner that would clean up; ordinary ones do not.
-    // iOS releases a rejected request by UUID. Ending by cid after failure
-    // could end a replacement. An accepted request can still be absent from the observer.
-    if (isCancelled?.() && !(usedResultBridge && ownershipResult === false)) {
-      logger.debug(
-        `joinCallingxCall: ending ${call.cid}: join was cancelled while registering`,
-      );
-      await endCallingxCall(call, 'canceled', ownershipResult === true);
+    // Keep the captured registration even if leave already cleared this
+    // join or another join replaced it while the native promise was pending.
+    if (isCancelled?.()) {
+      if (register) {
+        endIOSJoin(join, 'canceled');
+      } else {
+        await endCallingxCall(call, 'canceled');
+      }
     }
   }
-  return ownershipResult;
 }
 
-export async function endCallingxCall(
-  call: Call,
-  reason?: EndCallReason,
-  confirmedRegistration = false,
-) {
+const endIOSJoin = (join: IOSJoin, reason: EndCallReason) => {
+  join.endReason = reason;
+  const end = join.end;
+  join.end = undefined;
+  try {
+    end?.(reason);
+  } catch (error) {
+    videoLoggerSystem
+      .getLogger('callingx')
+      .error('Failed to end iOS registration', error);
+  }
+};
+
+export async function endCallingxCall(call: Call, reason?: EndCallReason) {
+  const join = iosJoins.get(call);
+  if (join && CallingxModule?.registerIOSCall) {
+    endIOSJoin(join, reason ?? 'local');
+    return;
+  }
   if (!CallingxModule || !CallingxModule.isSetup) {
     return;
   }
 
   const logger = videoLoggerSystem.getLogger('callingx');
   try {
-    // The request may have succeeded before the system observer caught up.
-    if (!confirmedRegistration && !CallingxModule.isCallTracked?.(call.cid))
-      return;
+    if (!CallingxModule.isCallTracked?.(call.cid)) return;
     logger.debug(`endCallingxCall: Ending call ${call.cid}`);
     CallingxModule.endCallWithReason(call.cid, reason ?? 'local');
   } catch (error) {

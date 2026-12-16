@@ -17,7 +17,7 @@ const mockCallingxModule = {
     mockTracked.add(cid);
   }),
   answerIncomingCall: jest.fn(),
-  answerIncomingCallWithResult: undefined as jest.Mock | undefined,
+  registerIOSCall: undefined as jest.Mock | undefined,
   endCallWithReason: jest.fn((cid: string) => {
     mockTracked.delete(cid);
   }),
@@ -51,7 +51,7 @@ describe('joinCallingxCall', () => {
     jest.clearAllMocks();
     mockTracked.clear();
     mockCallingxModule.isOngoingCallsEnabled = false;
-    mockCallingxModule.answerIncomingCallWithResult = undefined;
+    mockCallingxModule.registerIOSCall = undefined;
   });
 
   it('registers an incoming call that is still wanted', async () => {
@@ -191,25 +191,19 @@ describe('joinCallingxCall', () => {
       } = require('../../src/utils/internal/callingx/callingx');
       const call = makeCall();
       let cancelled = false;
-      mockCallingxModule.answerIncomingCallWithResult = jest.fn(async () => {
-        cancelled = true;
-        // For success, the observer is late. For failure, the cid is already
-        // tracked again by a replacement registration.
-        if (accepted) mockTracked.delete(call.cid);
-        return accepted;
-      });
-
+      const end = jest.fn();
+      mockCallingxModule.registerIOSCall = jest.fn(async () => ({
+        answer: async () => {
+          cancelled = true;
+          if (!accepted) mockTracked.add(call.cid);
+          return accepted;
+        },
+        end,
+      }));
       await joinCallingxCall(call, [], () => cancelled);
-
-      if (accepted) {
-        expect(mockCallingxModule.endCallWithReason).toHaveBeenCalledWith(
-          call.cid,
-          'canceled',
-        );
-      } else {
-        expect(mockCallingxModule.endCallWithReason).not.toHaveBeenCalled();
-        expect(mockTracked.has(call.cid)).toBe(true);
-      }
+      expect(mockCallingxModule.endCallWithReason).not.toHaveBeenCalled();
+      expect(end).toHaveBeenCalledWith('canceled');
+      if (!accepted) expect(mockTracked.has(call.cid)).toBe(true);
     },
   );
 

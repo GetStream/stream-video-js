@@ -5,16 +5,36 @@ import Foundation
 @main
 enum UUIDStorageLifecycle {
     static func main() {
+        registrationIdentitySurvivesObserverLagAndCidReuse()
         resetSettlesRequestsAndIgnoresOldCompletions()
         endingOneRegistrationLeavesUnrelatedRequestsPending()
+    }
+
+    private static func registrationIdentitySurvivesObserverLagAndCidReuse() {
+        let storage = UUIDStorage()
+        var registrations: [UUID?] = []
+        let first = storage.beginStart(forCid: "call") { registrations.append($0) }!
+        precondition(storage.beginStart(forCid: first.cid) { registrations.append($0) } == nil)
+        precondition(storage.completeStart(uuid: first.uuid, accepted: true))
+        precondition(storage.beginStart(forCid: first.cid) { registrations.append($0) } == nil)
+        precondition(registrations == [first.uuid, first.uuid, first.uuid])
+        precondition(!storage.isCallTracked(forCid: first.cid))
+        precondition(storage.getCallByUUID(first.uuid) === first)
+        storage.removeCall(forCid: first.cid, matching: first.uuid)
+        let next = storage.beginIncoming(forCid: first.cid)
+        precondition(next.created)
+        precondition(storage.beginIncoming(forCid: first.cid) == (next.uuid, false))
+        precondition(storage.getCallByUUID(first.uuid) == nil)
+        precondition(storage.removeCall(forCid: first.cid, matching: first.uuid) == nil)
+        precondition(storage.getUUID(forCid: first.cid) == next.uuid)
     }
 
     private static func resetSettlesRequestsAndIgnoresOldCompletions() {
         let storage = UUIDStorage()
         var starts: [Bool] = []
         var answers: [Bool] = []
-        let outgoing = storage.beginStart(forCid: "outgoing") { starts.append($0) }!
-        precondition(storage.beginStart(forCid: outgoing.cid) { starts.append($0) } == nil)
+        let outgoing = storage.beginStart(forCid: "outgoing") { starts.append($0 != nil) }!
+        precondition(storage.beginStart(forCid: outgoing.cid) { starts.append($0 != nil) } == nil)
         let incoming = storage.getOrCreateCall(forCid: "incoming")
         precondition(storage.beginAnswer(uuid: incoming.uuid, actionID: UUID()) { answers.append($0) })
 
@@ -24,7 +44,7 @@ enum UUIDStorageLifecycle {
 
         var replacementStarts: [Bool] = []
         var replacementAnswers: [Bool] = []
-        let replacementStart = storage.beginStart(forCid: outgoing.cid) { replacementStarts.append($0) }!
+        let replacementStart = storage.beginStart(forCid: outgoing.cid) { replacementStarts.append($0 != nil) }!
         let replacementAnswer = storage.getOrCreateCall(forCid: incoming.cid)
         precondition(storage.beginAnswer(uuid: replacementAnswer.uuid, actionID: UUID()) { replacementAnswers.append($0) })
 
@@ -49,7 +69,7 @@ enum UUIDStorageLifecycle {
         let storage = UUIDStorage()
         var starts: [Bool] = []
         var answers: [Bool] = []
-        let outgoing = storage.beginStart(forCid: "outgoing") { starts.append($0) }!
+        let outgoing = storage.beginStart(forCid: "outgoing") { starts.append($0 != nil) }!
         let incoming = storage.getOrCreateCall(forCid: "incoming")
         precondition(storage.beginAnswer(uuid: incoming.uuid, actionID: UUID()) { answers.append($0) })
 

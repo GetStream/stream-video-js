@@ -149,86 +149,57 @@ describe('getAvailableAudioEndpoints', () => {
   });
 });
 
-describe('answerIncomingCallWithResult', () => {
-  test('uses the iOS request result without changing the synchronous answer', async () => {
-    platform.OS = 'ios';
-    const answer = jest.fn().mockResolvedValue(false);
-    getEnforcing.mockReturnValue({
-      ...nativeModule,
-      answerIncomingCallWithResult: answer,
-    } as typeof nativeModule);
-    const module = load();
-
-    expect(module.answerIncomingCall('call-1')).toBeUndefined();
-    await expect(module.answerIncomingCallWithResult('call-1')).resolves.toBe(
-      false,
-    );
-    expect(nativeModule.answerIncomingCall).toHaveBeenCalledTimes(1);
-    expect(answer).toHaveBeenCalledWith('call-1');
-
-    const error = new Error('request rejected');
-    answer.mockRejectedValueOnce(error);
-    await expect(module.answerIncomingCallWithResult('call-1')).rejects.toThrow(
-      error,
-    );
-  });
-
-  test('forwards false and leaves other legacy outcomes unspecified', async () => {
-    platform.OS = 'ios';
-    const module = load();
-    const answer = nativeModule.answerIncomingCall as jest.Mock<boolean | void>;
-    answer.mockReturnValueOnce(false).mockReturnValueOnce(undefined);
-
-    await expect(module.answerIncomingCallWithResult('call-1')).resolves.toBe(
-      false,
-    );
-    await expect(
-      module.answerIncomingCallWithResult('call-1'),
-    ).resolves.toBeUndefined();
-    await expect(
-      module.answerIncomingCallWithResult('call-1'),
-    ).resolves.toBeUndefined();
-    expect(answer).toHaveBeenCalledTimes(3);
-  });
-});
-
-describe('startCallWithResult', () => {
+describe('registerIOSCall', () => {
   const args = ['call-1', '+1', 'Alice', true] as const;
 
-  test('reports the iOS request outcome and preserves the public dispatch method', async () => {
+  test('binds answer and cleanup to each registration, even with the same cid', async () => {
     platform.OS = 'ios';
-    const start = jest
+    const registerIOSCall = jest
       .fn()
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(false);
-    getEnforcing.mockReturnValue({
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second')
+      .mockResolvedValueOnce(null);
+    const answerRegistration = jest.fn().mockResolvedValue(true);
+    const endRegistration = jest.fn();
+    const bridge = {
       ...nativeModule,
-      startCallWithResult: start,
-    } as typeof nativeModule);
+      registerIOSCall,
+      answerRegistration,
+      endRegistration,
+    };
+    getEnforcing.mockReturnValue(bridge);
     const module = load();
-
+    const first = await module.registerIOSCall!(...args, true);
+    const second = await module.registerIOSCall!(...args, false);
+    expect(registerIOSCall).toHaveBeenNthCalledWith(1, ...args, true);
+    expect(registerIOSCall).toHaveBeenNthCalledWith(2, ...args, false);
+    await expect(first!.answer()).resolves.toBe(true);
+    expect(answerRegistration).toHaveBeenCalledWith('first');
+    first!.end('canceled');
+    second!.end('local');
+    expect(endRegistration.mock.calls).toEqual([
+      ['first', 2],
+      ['second', -1],
+    ]);
+    expect(nativeModule.endCallWithReason).not.toHaveBeenCalled();
+    await expect(module.registerIOSCall!(...args, false)).resolves.toBeNull();
+    expect(module.answerIncomingCall('call-1')).toBeUndefined();
     await expect(module.startCall(...args)).resolves.toBeUndefined();
-    expect(start).not.toHaveBeenCalled();
-    await expect(module.startCallWithResult(...args)).resolves.toBe(true);
-    await expect(module.startCallWithResult(...args)).resolves.toBe(false);
-    expect(start).toHaveBeenCalledWith(...args);
-    expect(nativeModule.startCall).toHaveBeenCalledTimes(1);
-
-    const error = new Error('request rejected');
-    start.mockRejectedValueOnce(error);
-    await expect(module.startCallWithResult(...args)).rejects.toThrow(error);
+    expect(nativeModule.answerIncomingCall).toHaveBeenCalledWith('call-1');
+    expect(nativeModule.startCall).toHaveBeenCalledWith(...args, {
+      displayTitle: 'Alice',
+    });
   });
 
-  test('accepts legacy iOS dispatch acknowledgments without an ownership result', async () => {
+  test('keeps the standard path for modules without iOS registration support', () => {
     platform.OS = 'ios';
-    const module = load();
-    const start = nativeModule.startCall as jest.Mock<Promise<boolean | void>>;
-    start.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(load().registerIOSCall).toBeUndefined();
+  });
 
-    await expect(module.startCallWithResult(...args)).resolves.toBeUndefined();
-    await expect(module.startCallWithResult(...args)).resolves.toBe(false);
-    await expect(module.startCallWithResult(...args)).resolves.toBeUndefined();
-    expect(start).toHaveBeenCalledWith(...args, { displayTitle: 'Alice' });
+  test('never selects the iOS path on Android', () => {
+    const bridge = { ...nativeModule, registerIOSCall: jest.fn() };
+    getEnforcing.mockReturnValue(bridge);
+    expect(load().registerIOSCall).toBeUndefined();
   });
 });
 

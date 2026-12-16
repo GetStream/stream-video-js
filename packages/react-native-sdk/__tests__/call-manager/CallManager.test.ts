@@ -221,7 +221,9 @@ describe('CallManager Android Telecom branch', () => {
       isRingingTypeCall: false,
       cid: 'type:id',
       defaultDevice: 'speaker',
-      traceCallingxFallback: traceFallback,
+      call: {
+        tracer: { trace: traceFallback },
+      } as unknown as import('@stream-io/video-client').Call,
     });
 
     // the stored override wins over the settings-derived default, sent once, to callingx only
@@ -509,6 +511,18 @@ describe('iOS call audio ownership', () => {
       )
       .mockResolvedValue(undefined);
 
+    const fallbacks = () =>
+      call.tracer
+        .take()
+        .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback')
+        .map(([, , data]) => data);
+    const asCaller = () => {
+      jest.spyOn(call, 'currentUserId', 'get').mockReturnValue('caller');
+      jest.spyOn(call.state, 'createdBy', 'get').mockReturnValue({
+        id: 'caller',
+      } as typeof call.state.createdBy);
+      jest.mocked(call.setup).mockRestore();
+    };
     return {
       call,
       client,
@@ -517,105 +531,87 @@ describe('iOS call audio ownership', () => {
       dispose,
       setupMedia,
       processCallFromPushInBackground,
+      fallbacks,
+      asCaller,
     };
   };
 
-  it.each([false, true])(
-    'starts and stops SDK audio after display rejection (ongoing calls: %s)',
-    async (isOngoingCallsEnabled) => {
-      const callingx = makeCallingx({ isOngoingCallsEnabled });
-      const { call, nativeManager, publicCallManager, dispose } =
+  // Pause a request at the bridge so the test controls when native replies.
+  const pendingRequest = <T>() => {
+    let release!: (result: T) => void;
+    let notify!: () => void;
+    const requested = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    const result = new Promise<T>((resolve) => {
+      release = resolve;
+    });
+    const request = jest.fn(() => {
+      notify();
+      return result;
+    });
+    return { request, requested, release };
+  };
+
+  it.each([
+    { scenario: 'DND', ongoing: false, fallback: true },
+    { scenario: 'DND', ongoing: true, fallback: true },
+    { scenario: 'accepted', ongoing: true, fallback: false },
+    { scenario: 'legacy', ongoing: false, fallback: false },
+  ])(
+    'pairs audio start and stop for $scenario (ongoing=$ongoing)',
+    async ({ scenario, ongoing, fallback }) => {
+      const end = jest.fn();
+      const answer = jest.fn().mockResolvedValue(true);
+      const register = jest.fn().mockResolvedValue({ answer, end });
+      if (fallback) register.mockRejectedValueOnce(new Error('rejected'));
+      const legacy = scenario === 'legacy';
+      const callingx = makeCallingx({
+        isOngoingCallsEnabled: ongoing,
+        registerIOSCall: legacy ? undefined : register,
+        isCallTracked: legacy ? undefined : jest.fn().mockReturnValue(false),
+      });
+      const { call, nativeManager, publicCallManager, dispose, fallbacks } =
         setupCall(callingx);
-      callingx.isCallTracked.mockImplementation(
-        (cid: string) => cid === 'type:other',
-      );
-      callingx.displayIncomingCall.mockRejectedValueOnce(new Error('rejected'));
       publicCallManager.start({
         audioRole: 'communicator',
         deviceEndpointType: 'earpiece',
       });
-
       await call.join({ ring: true });
-
-      const fallbackTraces = call.tracer
-        .take()
-        .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback');
-      expect(fallbackTraces.map(([, , data]) => data)).toEqual([
-        { reason: 'untracked' },
-      ]);
-
-      expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
-      expect(callingx.answerIncomingCall).not.toHaveBeenCalled();
-      expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
-      expect(nativeManager.start).toHaveBeenCalledTimes(1);
-      expect(callingx.isCallTracked).toHaveBeenCalledWith(call.cid);
-      expect(nativeManager.setAudioRole).toHaveBeenCalledWith('communicator');
-      expect(
-        nativeManager.setDefaultAudioDeviceEndpointType,
-      ).toHaveBeenCalledWith('earpiece');
-      expect(nativeManager.setEnableStereoAudioOutput).toHaveBeenCalledWith(
-        false,
-      );
-      expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
-
-      callingx.isCallTracked.mockReturnValue(true);
-      await call.leave();
-
-      expect(nativeManager.stop).toHaveBeenCalledTimes(1);
-      expect(publicCallManager.getStoredConfig()).toBeUndefined();
-      expect(nativeManager.setRecordingAlwaysPreparedMode).toHaveBeenCalledWith(
-        false,
-      );
-      expect(
-        nativeManager.setRecordingAlwaysPreparedMode.mock
-          .invocationCallOrder[0],
-      ).toBeLessThan(dispose.mock.invocationCallOrder[0]!);
-    },
-  );
-
-  it.each(['resolved', 'rejected', 'legacy'] as const)(
-    'keeps system audio through leave for the %s display case',
-    async (scenario) => {
-      const tracking =
-        scenario === 'legacy' ? undefined : jest.fn().mockReturnValue(true);
-      const callingx = makeCallingx({ isCallTracked: tracking });
-      const { call, nativeManager, publicCallManager, dispose } =
-        setupCall(callingx);
-      if (scenario === 'rejected') {
-        callingx.displayIncomingCall.mockRejectedValueOnce(
-          new Error('rejected'),
+      if (legacy) {
+        expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
+      } else {
+        expect(register).toHaveBeenCalledWith(
+          call.cid,
+          call.cid,
+          'Call',
+          false,
+          true,
         );
+        expect(callingx.isCallTracked).not.toHaveBeenCalled();
       }
-      publicCallManager.start({
-        audioRole: 'communicator',
-        deviceEndpointType: 'earpiece',
-      });
-
-      await call.join({ ring: true });
-
-      expect(
-        call.tracer
-          .take()
-          .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback'),
-      ).toEqual([]);
-
-      expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
-      expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(
-        1,
-      );
-      expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledWith(
+      expect(answer).toHaveBeenCalledTimes(fallback || legacy ? 0 : 1);
+      expect(fallbacks()).toEqual(fallback ? [{ reason: 'untracked' }] : []);
+      expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
+      expect(nativeManager.start).toHaveBeenCalledTimes(fallback ? 1 : 0);
+      const owner = fallback ? nativeManager : callingx;
+      const other = fallback ? callingx : nativeManager;
+      expect(owner.setDefaultAudioDeviceEndpointType).toHaveBeenCalledWith(
         'earpiece',
       );
-      expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
-      expect(nativeManager.start).not.toHaveBeenCalled();
-      expect(
-        nativeManager.setDefaultAudioDeviceEndpointType,
-      ).not.toHaveBeenCalled();
+      expect(other.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
+      if (fallback) {
+        expect(nativeManager.setAudioRole).toHaveBeenCalledWith('communicator');
+        expect(nativeManager.setEnableStereoAudioOutput).toHaveBeenCalledWith(
+          false,
+        );
+      }
 
-      tracking?.mockReturnValue(false);
+      callingx.isCallTracked?.mockReturnValue(true);
       await call.leave();
-
-      expect(nativeManager.stop).not.toHaveBeenCalled();
+      expect(nativeManager.stop).toHaveBeenCalledTimes(fallback ? 1 : 0);
+      expect(end.mock.calls).toEqual(fallback || legacy ? [] : [['local']]);
+      expect(callingx.endCallWithReason).not.toHaveBeenCalled();
       expect(publicCallManager.getStoredConfig()).toBeUndefined();
       expect(nativeManager.setRecordingAlwaysPreparedMode).toHaveBeenCalledWith(
         false,
@@ -636,17 +632,15 @@ describe('iOS call audio ownership', () => {
           return Promise.reject(new Error('answer rejected'));
         return false;
       });
-      const callingx = makeCallingx(
-        failure === 'reject'
-          ? { answerIncomingCallWithResult: answer }
-          : { answerIncomingCall: answer },
-      );
+      const end = jest.fn();
+      const callingx = makeCallingx({
+        registerIOSCall: jest.fn().mockResolvedValue({ answer, end }),
+      });
       const { call, nativeManager } = setupCall(callingx);
 
       await call.join({ ring: true });
 
-      expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
-      expect(answer).toHaveBeenCalledWith(call.cid);
+      expect(answer).toHaveBeenCalledTimes(1);
       expect(nativeManager.start).toHaveBeenCalledTimes(1);
       expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
 
@@ -657,34 +651,28 @@ describe('iOS call audio ownership', () => {
   );
 
   it('waits for the app answer request and keeps system audio while tracking catches up', async () => {
-    let acceptRequest!: (accepted: boolean) => void;
-    let requestStarted!: () => void;
-    const requested = new Promise<void>((resolve) => {
-      requestStarted = resolve;
+    const { request: answer, requested, release } = pendingRequest<boolean>();
+    const end = jest.fn();
+    const callingx = makeCallingx({
+      registerIOSCall: jest.fn().mockResolvedValue({ answer, end }),
     });
-    const answer = jest.fn(() => {
-      requestStarted();
-      return new Promise<boolean>((resolve) => {
-        acceptRequest = resolve;
-      });
-    });
-    const callingx = makeCallingx({ answerIncomingCallWithResult: answer });
     callingx.isCallTracked.mockReturnValue(false);
     const { call, nativeManager } = setupCall(callingx);
 
     const joining = call.join({ ring: true });
     await Promise.race([requested, joining]);
-    expect(answer).toHaveBeenCalledWith(call.cid);
+    expect(answer).toHaveBeenCalledTimes(1);
     expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
     expect(nativeManager.start).not.toHaveBeenCalled();
-    acceptRequest(true);
+    release(true);
     await joining;
 
     expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(1);
     expect(nativeManager.start).not.toHaveBeenCalled();
     await call.leave();
-    expect(callingx.endCallWithReason).toHaveBeenCalledTimes(1);
-    expect(callingx.endCallWithReason).toHaveBeenCalledWith(call.cid, 'local');
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledWith('local');
+    expect(callingx.endCallWithReason).not.toHaveBeenCalled();
     expect(nativeManager.stop).not.toHaveBeenCalled();
   });
 
@@ -694,7 +682,10 @@ describe('iOS call audio ownership', () => {
       expect(fulfilled).toHaveBeenCalledWith(false);
       return true;
     });
-    const callingx = makeCallingx({ answerIncomingCallWithResult: answer });
+    const end = jest.fn();
+    const callingx = makeCallingx({
+      registerIOSCall: jest.fn().mockResolvedValue({ answer, end }),
+    });
     callingx.isCallTracked.mockReturnValue(false);
     const { call, client, nativeManager, processCallFromPushInBackground } =
       setupCall(callingx);
@@ -710,7 +701,7 @@ describe('iOS call audio ownership', () => {
     );
 
     expect(fulfilled).toHaveBeenCalledTimes(1);
-    expect(answer).toHaveBeenCalledWith(call.cid);
+    expect(answer).toHaveBeenCalledTimes(1);
     expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(1);
     expect(nativeManager.start).not.toHaveBeenCalled();
     await call.leave();
@@ -718,7 +709,7 @@ describe('iOS call audio ownership', () => {
   });
 
   it.each([
-    { ring: false, ongoing: true, outcome: 'false' },
+    { ring: false, ongoing: true, outcome: 'null' },
     { ring: true, ongoing: false, outcome: 'throw' },
     { ring: true, ongoing: true, outcome: 'reject' },
   ])(
@@ -727,31 +718,27 @@ describe('iOS call audio ownership', () => {
       const start = jest.fn(() => {
         if (outcome === 'throw') throw new Error('start failed');
         if (outcome === 'reject') return Promise.reject(new Error('rejected'));
-        return false;
+        return null;
       });
       const callingx = makeCallingx({
         isOngoingCallsEnabled: ongoing,
-        startCallWithResult: start,
+        registerIOSCall: start,
       });
       callingx.isCallTracked.mockImplementation(
         (cid: string) => cid === 'type:other',
       );
-      const { call, nativeManager } = setupCall(callingx);
-      jest.spyOn(call, 'currentUserId', 'get').mockReturnValue('caller');
-      jest
-        .spyOn(call.state, 'createdBy', 'get')
-        .mockReturnValue({ id: 'caller' } as typeof call.state.createdBy);
-      jest.mocked(call.setup).mockRestore();
-      const earlyRegistration = jest.spyOn(
-        globalThis.streamRNVideoSDK!.callingX!,
-        'registerOutgoingCall',
-      );
-
+      const { call, nativeManager, asCaller } = setupCall(callingx);
+      asCaller();
       await call.join({ ring });
 
       expect(start).toHaveBeenCalledTimes(1);
-      expect(start).toHaveBeenCalledWith(call.cid, call.cid, 'Call', false);
-      expect(earlyRegistration).not.toHaveBeenCalled();
+      expect(start).toHaveBeenCalledWith(
+        call.cid,
+        call.cid,
+        'Call',
+        false,
+        false,
+      );
       expect(callingx.startCall).not.toHaveBeenCalled();
       expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
       expect(nativeManager.start).toHaveBeenCalledTimes(1);
@@ -763,30 +750,19 @@ describe('iOS call audio ownership', () => {
   it.each([false, true])(
     'keeps system audio for an accepted start before tracking catches up (ring: %s)',
     async (ring) => {
-      let accept!: (value: boolean) => void;
-      let requestStarted!: () => void;
-      const requested = new Promise<void>((resolve) => {
-        requestStarted = resolve;
-      });
-      const result = new Promise<boolean>((resolve) => {
-        accept = resolve;
-      });
-      const start = jest.fn(() => {
-        requestStarted();
-        return result;
-      });
+      const {
+        request: start,
+        requested,
+        release,
+      } = pendingRequest<{ end: jest.Mock }>();
       const callingx = makeCallingx({
         isOngoingCallsEnabled: !ring,
-        startCallWithResult: start,
+        registerIOSCall: start,
       });
       callingx.isCallTracked.mockReturnValue(false);
-      const { call, nativeManager } = setupCall(callingx);
+      const { call, nativeManager, asCaller } = setupCall(callingx);
       if (ring) {
-        jest.spyOn(call, 'currentUserId', 'get').mockReturnValue('caller');
-        jest.spyOn(call.state, 'createdBy', 'get').mockReturnValue({
-          id: 'caller',
-        } as typeof call.state.createdBy);
-        jest.mocked(call.setup).mockRestore();
+        asCaller();
         // When the ringing flag changes, the installed effects dispatch the
         // early start. The result-aware join then waits on that native request.
         await call.setup();
@@ -804,7 +780,7 @@ describe('iOS call audio ownership', () => {
       expect(nativeManager.start).not.toHaveBeenCalled();
       expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
 
-      accept(true);
+      release({ end: jest.fn() });
       await joining;
       expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(
         1,
@@ -843,94 +819,87 @@ describe('iOS call audio ownership', () => {
     },
   );
 
-  it.each([true, false])(
-    'settles a cancelled start with result %s without crossing registrations',
-    async (accepted) => {
-      const registrations = new Map([['type:other', 'other']]);
-      let resolveStart!: (accepted: boolean) => void;
-      let requestStarted!: () => void;
-      const requested = new Promise<void>((resolve) => {
-        requestStarted = resolve;
-      });
+  it.each([
+    { incoming: true, accepted: true },
+    { incoming: false, accepted: true },
+    { incoming: false, accepted: false },
+  ])(
+    'cancels a pending registration without ending a replacement (incoming=$incoming, accepted=$accepted)',
+    async ({ incoming, accepted }) => {
+      const answer = jest.fn();
+      const end = jest.fn();
+      const original = { answer, end };
+      const { request, requested, release } = pendingRequest<
+        typeof original | null
+      >();
       const callingx = makeCallingx({
         isOngoingCallsEnabled: true,
-        startCallWithResult: jest.fn(() => {
-          requestStarted();
-          return new Promise<boolean>((resolve) => {
-            resolveStart = resolve;
-          });
-        }),
-        isCallTracked: jest.fn(
-          (cid: string) =>
-            registrations.get(cid) !== 'pending' && registrations.has(cid),
-        ),
-        endCallWithReason: jest.fn((cid: string) => registrations.delete(cid)),
+        registerIOSCall: request,
+        isCallTracked: jest.fn().mockReturnValue(false),
       });
-      const { call, nativeManager, dispose } = setupCall(callingx);
-
-      const joining = call.join();
+      const { call, nativeManager, dispose, fallbacks } = setupCall(callingx);
+      const joining = call.join({ ring: incoming });
       await Promise.race([requested, joining]);
-      await call.leave();
-      // An accepted registration may still be absent from the observer. A
-      // rejected request's UUID has already been released by native.
-      registrations.set(call.cid, accepted ? 'pending' : 'replacement');
-      resolveStart(accepted);
+      await call.leave({ reject: false });
+      // The observer missed the display. Before the old promise resumes,
+      // the same cid may already identify another registration.
+      release(accepted ? original : null);
+      callingx.isCallTracked.mockReturnValue(!incoming);
       await expect(joining).resolves.toBeUndefined();
-
-      expect(callingx.endCallWithReason.mock.calls).toEqual(
-        accepted ? [[call.cid, 'canceled']] : [],
-      );
-      expect([...registrations]).toEqual([
-        ['type:other', 'other'],
-        ...(!accepted ? [[call.cid, 'replacement']] : []),
-      ]);
+      expect(answer).not.toHaveBeenCalled();
+      expect(end.mock.calls).toEqual(accepted ? [['canceled']] : []);
+      expect(callingx.endCallWithReason).not.toHaveBeenCalled();
       expect(nativeManager.start).not.toHaveBeenCalled();
       expect(nativeManager.stop).not.toHaveBeenCalled();
       expect(dispose).toHaveBeenCalledTimes(1);
-      expect(
-        call.tracer
-          .take()
-          .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback'),
-      ).toEqual([]);
+      expect(fallbacks()).toEqual([]);
     },
   );
 
+  it('leaves a replacement untouched after a rejected outgoing registration', async () => {
+    const callingx = makeCallingx({
+      isOngoingCallsEnabled: true,
+      registerIOSCall: jest.fn().mockResolvedValue(null),
+    });
+    const { call, nativeManager } = setupCall(callingx);
+    await call.join();
+    expect(nativeManager.start).toHaveBeenCalledTimes(1);
+    callingx.isCallTracked.mockReturnValue(true);
+    await call.leave();
+    expect(callingx.endCallWithReason).not.toHaveBeenCalled();
+  });
+
   it('selects a fresh audio owner when the same Call joins again', async () => {
-    const startCallWithResult = jest
+    const end = jest.fn();
+    const registerIOSCall = jest
       .fn()
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(false);
+      .mockResolvedValueOnce({ end })
+      .mockResolvedValueOnce(null);
     const callingx = makeCallingx({
       isOngoingCallsEnabled: true,
       isCallTracked: jest.fn().mockReturnValue(false),
-      startCallWithResult,
+      registerIOSCall,
     });
-    const { call, nativeManager, setupMedia, dispose } = setupCall(callingx);
-    const fallbackTraces = () =>
-      call.tracer
-        .take()
-        .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback');
-
+    const { call, nativeManager, setupMedia, dispose, fallbacks } =
+      setupCall(callingx);
     await call.join();
     await call.leave();
-    expect(callingx.endCallWithReason).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledTimes(1);
     expect(nativeManager.start).not.toHaveBeenCalled();
     expect(nativeManager.stop).not.toHaveBeenCalled();
-    expect(fallbackTraces()).toEqual([]);
+    expect(fallbacks()).toEqual([]);
 
     setupMedia();
     await call.join();
     expect(nativeManager.start).toHaveBeenCalledTimes(1);
-    expect(fallbackTraces().map(([, , data]) => data)).toEqual([
-      { reason: 'untracked' },
-    ]);
+    expect(fallbacks()).toEqual([{ reason: 'untracked' }]);
     await call.leave();
 
-    expect(startCallWithResult).toHaveBeenCalledTimes(2);
-    expect(callingx.endCallWithReason).toHaveBeenCalledTimes(1);
+    expect(registerIOSCall).toHaveBeenCalledTimes(2);
+    expect(end).toHaveBeenCalledTimes(1);
     expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(1);
     expect(nativeManager.stop).toHaveBeenCalledTimes(1);
     expect(dispose).toHaveBeenCalledTimes(2);
-    expect(fallbackTraces()).toEqual([]);
+    expect(fallbacks()).toEqual([]);
   });
 });

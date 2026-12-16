@@ -110,9 +110,6 @@ export interface ICallingxModule {
    */
   answerIncomingCall(callId: string): void;
 
-  /** @internal */
-  answerIncomingCallWithResult?(callId: string): Promise<boolean | void>;
-
   startCall(
     callId: string,
     phoneNumber: string,
@@ -121,9 +118,16 @@ export interface ICallingxModule {
   ): Promise<void>;
 
   /** @internal */
-  startCallWithResult?(
-    ...args: Parameters<ICallingxModule['startCall']>
-  ): Promise<boolean | void>;
+  registerIOSCall?(
+    callId: string,
+    phoneNumber: string,
+    callerName: string,
+    hasVideo: boolean,
+    incoming: boolean,
+  ): Promise<{
+    answer: () => Promise<boolean>;
+    end: (reason: EndCallReason) => void;
+  } | null>;
 
   /**
    * Set the current call active. This method is used to set the current call active.

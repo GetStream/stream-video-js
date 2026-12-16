@@ -134,7 +134,9 @@ export interface Spec extends TurboModule {
   //use when need to answer an incoming call withing app UI
   answerIncomingCall(callId: string): boolean;
 
-  answerIncomingCallWithResult(callId: string): Promise<boolean>;
+  answerRegistration(registrationId: string): Promise<boolean>;
+
+  endRegistration(registrationId: string, reason: number): boolean;
 
   startCall(
     callId: string,
@@ -146,12 +148,13 @@ export interface Spec extends TurboModule {
     },
   ): Promise<void>;
 
-  startCallWithResult(
+  registerIOSCall(
     callId: string,
     phoneNumber: string,
     callerName: string,
     hasVideo: boolean,
-  ): Promise<boolean>;
+    incoming: boolean,
+  ): Promise<string | null>;
 
   updateDisplay(
     callId: string,

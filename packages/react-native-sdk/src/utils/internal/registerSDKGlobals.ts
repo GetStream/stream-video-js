@@ -13,6 +13,7 @@ import {
 import { getCallingxLibIfAvailable } from '../push/libs/callingx';
 import {
   endCallingxCall,
+  iosJoins,
   registerOutgoingCall,
   joinCallingxCall,
 } from './callingx/callingx';
@@ -37,44 +38,39 @@ const safeNativeCall = (label: string, fn: () => void): void => {
   }
 };
 
-/**
- * Checks if StreamInCallManager should be bypassed because callingx is handling
- * the audio session via CallingX.
- *
- * On iOS, when CallingX is set up and has a registered call, the audio session
- * is managed by the system call layer through CallingxImpl.swift.
- * In this case, StreamInCallManager should not run to avoid conflicting audio
- * session configurations.
- */
+// An accepted request may precede the system observer. Use its result when
+// available, and remember the decision until stop even if tracking changes.
 const shouldBypassForCallingx = ({
-  isRingingTypeCall,
+  call,
   cid,
-  isOwnTracksLoopbackAllowed,
-  callingxOwnsSession,
-  traceCallingxFallback,
+  isRingingTypeCall,
 }: Parameters<StreamRNVideoSDKGlobals['callManager']['start']>[0]): boolean => {
   if (
     Platform.OS !== 'ios' ||
-    !CallingxModule?.isSetup ||
-    isOwnTracksLoopbackAllowed ||
-    (!isRingingTypeCall && !CallingxModule.isOngoingCallsEnabled)
+    !CallingxModule ||
+    call?.isOwnTracksLoopbackAllowed
   ) {
     return false;
   }
-  // The system request can settle before the observer catches up.
-  if (typeof callingxOwnsSession === 'boolean') {
-    if (!callingxOwnsSession) traceCallingxFallback?.();
-    return callingxOwnsSession;
-  }
 
-  // Older JS/native pairings may lack the tracking query. Keep the system
-  // path unless the per-call query explicitly confirms no registration.
-  let tracked: boolean | undefined;
-  safeNativeCall('isCallTracked', () => {
-    tracked = CallingxModule.isCallTracked?.(cid);
-  });
-  if (tracked === false) traceCallingxFallback?.();
-  return tracked !== false;
+  const join = call && iosJoins.get(call);
+  let ownsAudio = join?.ownsAudio;
+  if (ownsAudio === undefined) {
+    if (
+      !CallingxModule.isSetup ||
+      (!isRingingTypeCall && !CallingxModule.isOngoingCallsEnabled)
+    ) {
+      return false;
+    }
+    safeNativeCall('isCallTracked', () => {
+      ownsAudio = CallingxModule.isCallTracked?.(cid);
+    });
+    if (join) join.ownsAudio = ownsAudio !== false;
+  }
+  if (ownsAudio === false) {
+    call?.tracer.trace('ios.audioSession.fallback', { reason: 'untracked' });
+  }
+  return ownsAudio !== false;
 };
 
 /**
@@ -139,7 +135,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         safeNativeCall('start defaultAudioDevice (callingx)', () =>
           CallingxModule?.setDefaultAudioDeviceEndpointType(device),
         );
-        return 'callingx';
+        return;
       }
 
       const isTelecomManaged = isAndroidTelecomManaged({ cid });
@@ -164,9 +160,10 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
       const stereoOutput = config?.audioRole === 'listener';
       StreamInCallManagerNativeModule.setEnableStereoAudioOutput(stereoOutput);
       StreamInCallManagerNativeModule.start();
-      return 'sdk';
     },
-    stop: ({ shouldStopCallManager, audioSessionOwner }) => {
+    stop: ({ call, shouldStopCallManager }) => {
+      const join = call && iosJoins.get(call);
+      if (call) iosJoins.delete(call);
       // Clear the stored audio config so it doesn't carry into the next call.
       publicCallManager.stop();
 
@@ -180,7 +177,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         if (Platform.OS === 'ios') {
           StreamInCallManagerNativeModule.setRecordingAlwaysPreparedMode(false);
         }
-        if (audioSessionOwner !== 'callingx') {
+        if (!join?.ownsAudio) {
           StreamInCallManagerNativeModule.stop();
         }
       }

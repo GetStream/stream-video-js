@@ -27,7 +27,6 @@ import { CallingState, ClientState } from '../store';
 import { promiseWithResolvers } from '../helpers/promise';
 import { withoutConcurrency } from '../helpers/concurrency';
 import type { StreamResponse } from '../coordinator/connection/api-client';
-import type { StreamRNVideoSDKGlobals } from '../types';
 
 // A controlled stand-in for the retry backoff. Unless a test installs a hook,
 // the real `sleep` is used, so the rest of the suite is unaffected.
@@ -767,7 +766,7 @@ describe('Call lifecycle wiring', () => {
 
   /** A joinable call with mocked peers and an RN call manager installed. */
   const setupRNJoin = (
-    callManager: Pick<StreamRNVideoSDKGlobals['callManager'], 'start' | 'stop'>,
+    callManager: { start: () => void; stop: () => void },
     settings: Record<string, unknown> = { audio: {} },
   ) => {
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
@@ -790,49 +789,38 @@ describe('Call lifecycle wiring', () => {
     (globalThis as Record<string, any>).streamRNVideoSDK = { callManager };
   };
 
-  it.each([undefined, 'callingx'] as const)(
-    'passes the RN audio owner %s from one start before publish to leave',
-    async (owner) => {
-      const order: string[] = [];
-      const start = vi.fn(() => {
-        order.push('start');
-        return owner;
+  it('call.join() starts the RN call manager once, with the settings default, before the first publish', async () => {
+    const order: string[] = [];
+    const start = vi.fn(() => order.push('start'));
+    const stop = vi.fn();
+    setupRNJoin({ start, stop }, { audio: { speaker_default_on: true } });
+    const configure = vi
+      .spyOn(internalCall, 'applyDeviceConfig')
+      .mockImplementation(async () => {
+        order.push('publish');
       });
-      const stop = vi.fn();
-      setupRNJoin({ start, stop }, { audio: { speaker_default_on: true } });
-      const configure = vi
-        .spyOn(internalCall, 'applyDeviceConfig')
-        .mockImplementation(async () => {
-          order.push('publish');
-        });
 
-      await call.join();
+    await call.join();
 
-      expect(order).toEqual(['start', 'publish']);
-      expect(start).toHaveBeenCalledOnce();
-      expect(start).toHaveBeenCalledWith({
-        isRingingTypeCall: false,
-        cid: call.cid,
-        defaultDevice: 'speaker',
-        isOwnTracksLoopbackAllowed: false,
-        callingxOwnsSession: undefined,
-        traceCallingxFallback: expect.any(Function),
-      });
-      expect(configure).toHaveBeenCalledWith(expect.anything(), {
-        publish: true,
-      });
-      expect(call.state.callingState).toBe(CallingState.JOINED);
+    expect(order).toEqual(['start', 'publish']);
+    expect(start).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledWith({
+      call,
+      isRingingTypeCall: false,
+      cid: call.cid,
+      defaultDevice: 'speaker',
+    });
+    expect(configure).toHaveBeenCalledWith(expect.anything(), {
+      publish: true,
+    });
+    expect(call.state.callingState).toBe(CallingState.JOINED);
 
-      await call.leave();
-      expect(stop).toHaveBeenCalledOnce();
-      expect(stop).toHaveBeenCalledWith(
-        expect.objectContaining({
-          shouldStopCallManager: true,
-          audioSessionOwner: owner ?? 'sdk',
-        }),
-      );
-    },
-  );
+    await call.leave();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledWith(
+      expect.objectContaining({ call, shouldStopCallManager: true }),
+    );
+  });
 
   it('call.join() does not start the RN call manager when leave() lands before the join flow reaches it', async () => {
     const start = vi.fn();
@@ -854,10 +842,7 @@ describe('Call lifecycle wiring', () => {
     await call.leave();
     expect(stop).toHaveBeenCalledOnce();
     expect(stop).toHaveBeenCalledWith(
-      expect.objectContaining({
-        shouldStopCallManager: false,
-        audioSessionOwner: undefined,
-      }),
+      expect.objectContaining({ call, shouldStopCallManager: false }),
     );
     pending.resolve();
     await joinTask;
@@ -870,16 +855,11 @@ describe('Call lifecycle wiring', () => {
   });
 
   it.each(['REJOIN', 'MIGRATE'] as const)(
-    'keeps the RN audio owner and skips fallback tracing during %s',
+    'preserves the same RN audio session during %s',
     async (strategy) => {
-      type Start = StreamRNVideoSDKGlobals['callManager']['start'];
-      const start = vi.fn(({ traceCallingxFallback }: Parameters<Start>[0]) => {
-        traceCallingxFallback?.();
-        return 'sdk' as const;
-      });
+      const start = vi.fn();
       const stop = vi.fn();
       const callingX = installCallingX();
-      callingX.joinCall.mockResolvedValue(false);
       setupRNJoin({ start, stop });
       Object.assign(globalThis.streamRNVideoSDK!, { callingX });
       const previousSfu = call['sfuClient']!;
@@ -911,12 +891,7 @@ describe('Call lifecycle wiring', () => {
           leaveAndClose: vi.fn().mockResolvedValue(undefined),
         });
       });
-      const trace = vi.spyOn(call.tracer, 'trace');
-      const fallbackTraces = () =>
-        trace.mock.calls.filter(([tag]) => tag === 'ios.audioSession.fallback');
-
       await call.join();
-      expect(fallbackTraces()).toHaveLength(1);
       await call['reconnect'](WebsocketReconnectStrategy[strategy], 'test');
 
       expect(join).toHaveBeenCalledExactlyOnceWith(
@@ -930,13 +905,11 @@ describe('Call lifecycle wiring', () => {
       expect(callingX.joinCall).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledOnce();
       expect(stop).not.toHaveBeenCalled();
-      expect(fallbackTraces()).toHaveLength(1);
 
       await call.leave();
       expect(stop).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ audioSessionOwner: 'sdk' }),
+        expect.objectContaining({ call, shouldStopCallManager: true }),
       );
-      expect(fallbackTraces()).toHaveLength(1);
     },
   );
 

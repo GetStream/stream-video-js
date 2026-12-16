@@ -79,19 +79,16 @@ import Foundation
     
     /// Returns the existing UUID for the given cid, or creates a new CallingxCall and returns its UUID.
     public func getOrCreateUUID(forCid cid: String) -> UUID {
-        return queue.sync {
-            if let existing = callsByCid[cid] {
-                CallingxLog.uuid.debugPublic("getUUIDForCid: found existing UUID \(existing.uuid.uuidString.lowercased()) for cid \(cid)")
-                return existing.uuid
-            }
+        return beginIncoming(forCid: cid).uuid
+    }
 
-            let uuid = UUID()
-            let call = CallingxCall(uuid: uuid, cid: cid, isOutgoing: false)
-            let uuidString = uuid.uuidString.lowercased()
-            callsByCid[cid] = call
-            callsByUUID[uuidString] = call
-            CallingxLog.uuid.debugPublic("getUUIDForCid: created new UUID \(uuidString) for cid \(cid)")
-            return uuid
+    /// A foreground join and a push can report the same call concurrently.
+    /// Only the creator should submit a new report to the system.
+    @nonobjc
+    func beginIncoming(forCid cid: String) -> (uuid: UUID, created: Bool) {
+        return queue.sync {
+            if let existing = callsByCid[cid] { return (existing.uuid, false) }
+            return (createCall(forCid: cid, isOutgoing: false).uuid, true)
         }
     }
 
@@ -132,7 +129,6 @@ import Foundation
         let uuidString = call.uuid.uuidString.lowercased()
         callsByUUID.removeValue(forKey: uuidString)
         callsByCid.removeValue(forKey: call.cid)
-        CallingxLog.uuid.debugPublic("removeCid: removed cid \(call.cid) with UUID \(uuidString)")
     }
 
     public func removeAllObjects() {
@@ -152,25 +148,29 @@ import Foundation
     // MARK: - Outgoing start requests
 
     @nonobjc
-    func beginStart(forCid cid: String, completion: ((Bool) -> Void)?) -> CallingxCall? {
+    func beginStart(forCid cid: String, completion: ((UUID?) -> Void)?) -> CallingxCall? {
         let live = liveCallUUIDsProvider?() ?? []
-        let (newCall, result) = queue.sync { () -> (CallingxCall?, Bool?) in
-            if let call = callsByCid[cid] {
-                guard !call.hasEnded else { return (nil, false) }
-                if startRequests[call.uuid] != nil {
-                    if let completion { startRequests[call.uuid]?.append(completion) }
+        // Capture the UUID here, before a reset or a new ring can reuse the cid.
+        let (newCall, finish) = queue.sync { () -> (CallingxCall?, (() -> Void)?) in
+            let existing = callsByCid[cid]
+            let call = existing ?? createCall(forCid: cid, isOutgoing: true)
+            let uuid = call.uuid
+            let notify: (Bool) -> Void = { accepted in completion?(accepted ? uuid : nil) }
+            if existing != nil {
+                guard !call.hasEnded else { return (nil, { notify(false) }) }
+                if startRequests[uuid] != nil {
+                    startRequests[uuid]?.append(notify)
                     return (nil, nil)
                 }
                 // A settled outgoing request may still be missing from the observer.
-                return (nil, (call.isOutgoing && call.hasStartedConnecting) || live.contains(call.uuid))
+                let accepted = (call.isOutgoing && call.hasStartedConnecting) || live.contains(uuid)
+                return (nil, { notify(accepted) })
             }
-
-            let call = createCall(forCid: cid, isOutgoing: true)
             call.markStartedConnecting()
-            startRequests[call.uuid] = completion.map { [$0] } ?? []
+            startRequests[uuid] = [notify]
             return (call, nil)
         }
-        if let result { completion?(result) }
+        finish?()
         return newCall
     }
 

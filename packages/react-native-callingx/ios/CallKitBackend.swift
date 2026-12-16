@@ -102,17 +102,21 @@ final class CallKitBackend: NSObject, CallingxBackend {
         resolve: RCTPromiseResolveBlock?,
         reject: RCTPromiseRejectBlock?
     ) {
-        guard let storage = uuidStorage else { return }
+        guard let storage = uuidStorage else {
+            completion?()
+            reject?("DISPLAY_INCOMING_CALL_ERROR", "Call storage is unavailable", nil)
+            return
+        }
 
-        if storage.containsCid(callId) {
+        let (uuid, created) = storage.beginIncoming(forCid: callId)
+        if !created {
             CallingxLog.core.debugPublic("[reportNewIncomingCall] callId already exists")
             completion?()
-            resolve?(true)
+            resolve?(uuid.uuidString)
             return
         }
 
         let cxHandleType: CXHandle.HandleType = Settings.getHandleType(handleType)
-        let uuid = storage.getOrCreateUUID(forCid: callId)
         let callUpdate = CXCallUpdate()
         callUpdate.remoteHandle = CXHandle(type: cxHandleType, value: handle)
         callUpdate.supportsHolding = supportsHolding
@@ -147,7 +151,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
             if error == nil {
                 CallingxLog.core.debugPublic("[reportNewIncomingCall] success callId = \(callId)")
                 self.scheduleUnansweredCallTimeout(callId: callId, uuid: uuid)
-                resolve?(true)
+                resolve?(uuid.uuidString)
             } else {
                 self.uuidStorage?.removeCall(forCid: callId, matching: uuid)
                 reject?("DISPLAY_INCOMING_CALL_ERROR", error?.localizedDescription, error)
@@ -157,21 +161,14 @@ final class CallKitBackend: NSObject, CallingxBackend {
         }
     }
 
-    func endCall(_ callId: String, reason: Int) {
-        CallingxLog.core.debugPublic("[endCall] callId = \(callId) reason = \(reason)")
-
-        guard let call = uuidStorage?.getCall(forCid: callId) else {
-            CallingxLog.core.debugPublic("[endCall] callId not found")
-            return
-        }
-
+    func endCall(_ call: CallingxCall, reason: Int) {
         call.markEnded()
 
         // CXCallEndedReason raw values: failed=1, remoteEnded=2, unanswered=3, answeredElsewhere=4, declinedElsewhere=5
         let endedReason = CXCallEndedReason(rawValue: reason) ?? .failed
 
         provider.reportCall(with: call.uuid, endedAt: call.endedAt ?? Date(), reason: endedReason)
-        uuidStorage?.removeCall(forCid: callId, matching: call.uuid)
+        uuidStorage?.removeCall(forCid: call.cid, matching: call.uuid)
     }
 
     /// Native backstop: ends an incoming call still unanswered after `displayCallTimeout`, even
@@ -183,7 +180,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
             guard let call = self.uuidStorage?.getCall(forCid: callId), call.uuid == uuid,
                   !call.isAnswered, !call.hasEnded else { return }
             CallingxLog.core.debugPublic("[displayCallTimeout] unanswered after \(timeout) ms, ending callId = \(callId)")
-            self.endCall(callId, reason: CXCallEndedReason.unanswered.rawValue)
+            self.endCall(call, reason: CXCallEndedReason.unanswered.rawValue)
         }
     }
 
@@ -222,7 +219,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
                        let call = self?.uuidStorage?.getCallByUUID(callAction.callUUID) {
                         call.resetAllSelfFlags()
                         if action is CXEndCallAction {
-                            self?.uuidStorage?.removeCid(call.cid)
+                            self?.uuidStorage?.removeCall(forCid: call.cid, matching: call.uuid)
                         }
                     }
                 }
@@ -232,11 +229,8 @@ final class CallKitBackend: NSObject, CallingxBackend {
         }
     }
 
-    func answerIncomingCall(_ callId: String, completion: ((Bool) -> Void)?) -> Bool {
-        CallingxLog.core.debugPublic("[answerIncomingCall] callId = \(callId)")
-
-        guard let storage = uuidStorage, let uuid = storage.getUUID(forCid: callId) else {
-            CallingxLog.core.debugPublic("[answerIncomingCall] callId not found")
+    func answerIncomingCall(_ uuid: UUID, completion: ((Bool) -> Void)?) -> Bool {
+        guard let storage = uuidStorage else {
             completion?(false)
             return false
         }
@@ -245,7 +239,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
         guard storage.beginAnswer(uuid: uuid, actionID: action.uuid, completion: completion) else { return true }
         callController.request(CXTransaction(action: action)) { error in
             if let error {
-                CallingxLog.core.errorPublic("[answerIncomingCall] Error requesting answer: \(error)")
+                CallingxLog.core.errorPublic("[answerIncomingCall] Request failed with code \((error as NSError).code)")
             }
             storage.completeAnswer(uuid: uuid, accepted: error == nil) { uuid in
                 self.provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
@@ -254,14 +248,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
         return true
     }
 
-    func endCall(_ callId: String) -> Bool {
-        CallingxLog.core.debugPublic("[endCall] callId = \(callId)")
-
-        guard let call = uuidStorage?.getCall(forCid: callId) else {
-            CallingxLog.core.debugPublic("[endCall] callId not found")
-            return false
-        }
-
+    func endCall(_ call: CallingxCall) -> Bool {
         // Guard: already ended — prevent duplicate CXEndCallAction transactions
         if call.hasEnded {
             CallingxLog.core.debugPublic("[endCall] callId already ended, skipping")
@@ -335,12 +322,12 @@ final class CallKitBackend: NSObject, CallingxBackend {
         phoneNumber: String,
         callerName: String,
         hasVideo: Bool,
-        completion: ((Bool) -> Void)?
+        completion: ((UUID?) -> Void)?
     ) {
         CallingxLog.core.debugPublic("[startCall] uuidString = \(callId), phoneNumber = \(phoneNumber)")
 
         guard let storage = uuidStorage else {
-            completion?(false)
+            completion?(nil)
             return
         }
         guard let call = storage.beginStart(forCid: callId, completion: completion) else { return }
@@ -356,7 +343,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
 
         callController.request(CXTransaction(action: startCallAction)) { error in
             if let error {
-                CallingxLog.core.errorPublic("[startCall] Error requesting start: \(error)")
+                CallingxLog.core.errorPublic("[startCall] Request failed with code \((error as NSError).code)")
             }
             guard storage.completeStart(uuid: call.uuid, accepted: error == nil) else { return }
             let callUpdate = CXCallUpdate()

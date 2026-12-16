@@ -175,7 +175,7 @@
                                  phoneNumber:phoneNumber
                                   callerName:callerName
                                     hasVideo:hasVideo
-                                     resolve:resolve
+                                     resolve:^(id value) { resolve(@YES); }
                                       reject:reject
   ];
 }
@@ -194,27 +194,41 @@
   resolve(@YES);
 }
 
-- (void)startCallWithResult:(NSString *)callId
-                phoneNumber:(NSString *)phoneNumber
-                 callerName:(NSString *)callerName
-                   hasVideo:(BOOL)hasVideo
-                    resolve:(RCTPromiseResolveBlock)resolve
-                     reject:(RCTPromiseRejectBlock)reject {
-  [_moduleImpl startCallWithCallId:callId
-                     phoneNumber:phoneNumber
-                      callerName:callerName
-                        hasVideo:hasVideo
-                         resolve:resolve];
+- (void)registerIOSCall:(NSString *)callId
+           phoneNumber:(NSString *)phoneNumber
+            callerName:(NSString *)callerName
+              hasVideo:(BOOL)hasVideo
+              incoming:(BOOL)incoming
+               resolve:(RCTPromiseResolveBlock)resolve
+                reject:(RCTPromiseRejectBlock)reject {
+  if (incoming) {
+    [_moduleImpl displayIncomingCallWithCallId:callId
+                                   phoneNumber:phoneNumber
+                                    callerName:callerName
+                                      hasVideo:hasVideo
+                                       resolve:resolve
+                                        reject:reject];
+  } else {
+    [_moduleImpl startCallWithCallId:callId
+                         phoneNumber:phoneNumber
+                          callerName:callerName
+                            hasVideo:hasVideo
+                             resolve:resolve];
+  }
 }
 
 - (NSNumber *)answerIncomingCall:(NSString *)callId {
   return @([_moduleImpl answerIncomingCall:callId]);
 }
 
-- (void)answerIncomingCallWithResult:(NSString *)callId
-                            resolve:(RCTPromiseResolveBlock)resolve
-                             reject:(RCTPromiseRejectBlock)reject {
-  [_moduleImpl answerIncomingCallWithResult:callId resolve:resolve];
+- (void)answerRegistration:(NSString *)registrationId
+                   resolve:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject {
+  [_moduleImpl answerRegistration:registrationId resolve:resolve];
+}
+
+- (NSNumber *)endRegistration:(NSString *)registrationId reason:(double)reason {
+  return @([_moduleImpl endRegistration:registrationId reason:(NSInteger)reason]);
 }
 
 - (NSNumber *)setCurrentCallActive:(NSString *)callId {

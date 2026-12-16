@@ -104,10 +104,6 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         return true
     }
 
-    override fun answerIncomingCallWithResult(callId: String, promise: Promise) {
-        promise.resolve(answerIncomingCall(callId))
-    }
-
     override fun startCall(
             callId: String,
             phoneNumber: String,
@@ -119,16 +115,23 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         impl.startCall(callId, phoneNumber, callerName, hasVideo, displayOptions, promise)
     }
 
-    override fun startCallWithResult(
+    // Registration handles are iOS-only.
+    override fun registerIOSCall(
             callId: String,
             phoneNumber: String,
             callerName: String,
             hasVideo: Boolean,
+            incoming: Boolean,
             promise: Promise
     ) {
-        // Only iOS exposes a system audio ownership result.
+        promise.resolve(null)
+    }
+
+    override fun answerRegistration(registrationId: String, promise: Promise) {
         promise.resolve(false)
     }
+
+    override fun endRegistration(registrationId: String, reason: Double): Boolean = false
 
     override fun updateDisplay(
             callId: String,

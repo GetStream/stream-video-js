@@ -360,8 +360,7 @@ export class Call {
   private hasJoinedOnce = false;
   private stopTracingPageLifecycle?: () => void;
   private deviceSettingsAppliedOnce = false;
-  private callingxOwnsSession: boolean | void = undefined;
-  private audioSessionOwner?: 'sdk' | 'callingx';
+  private callManagerStarted = false;
   private leaveGeneration = 0;
   private leavesInProgress = 0;
   private credentials?: Credentials;
@@ -691,12 +690,7 @@ export class Call {
     const ended_at = callSession?.ended_at;
     const created_by_id = this.state.createdBy?.id;
 
-    // An iOS join may already have settled the start request before setup runs.
-    if (
-      this.callingxOwnsSession === undefined &&
-      this.currentUserId &&
-      created_by_id === this.currentUserId
-    ) {
+    if (this.currentUserId && created_by_id === this.currentUserId) {
       globalThis.streamRNVideoSDK?.callingX?.registerOutgoingCall(this);
     }
     const rejected_by = callSession?.rejected_by;
@@ -895,7 +889,6 @@ export class Call {
       globalThis.streamRNVideoSDK?.callingX?.endCall(
         this,
         reason === 'ended' ? 'remote' : undefined,
-        this.callingxOwnsSession === true,
       );
 
       this.statsReporter?.stop();
@@ -978,9 +971,9 @@ export class Call {
       this.clientState.unregisterCall(this);
 
       globalThis.streamRNVideoSDK?.callManager.stop({
+        call: this,
         isRingingTypeCall: this.ringing,
-        shouldStopCallManager: this.audioSessionOwner !== undefined,
-        audioSessionOwner: this.audioSessionOwner,
+        shouldStopCallManager: this.callManagerStarted,
       });
 
       this.camera.dispose();
@@ -988,8 +981,7 @@ export class Call {
       this.screenShare.dispose();
       this.speaker.dispose();
       this.deviceSettingsAppliedOnce = false;
-      this.callingxOwnsSession = undefined;
-      this.audioSessionOwner = undefined;
+      this.callManagerStarted = false;
 
       const stopOnLeavePromises: Promise<void>[] = [];
       if (this.camera.stopOnLeave) {
@@ -1407,10 +1399,9 @@ export class Call {
           }
         }
 
-        let callingxJoinResult;
         if (callingX) {
           // for Android/iOS, we need to start the call in the callingx library as soon as possible
-          callingxJoinResult = await callingX.joinCall(
+          await callingX.joinCall(
             this,
             this.clientState.calls,
             supersededByLeave,
@@ -1421,7 +1412,6 @@ export class Call {
           }
         }
 
-        this.callingxOwnsSession = callingxJoinResult;
         await this.setup();
         if (supersededByLeave()) {
           this.logger.debug('Join superseded by leave; not registering');
@@ -1815,21 +1805,15 @@ export class Call {
 
     // React Native: start the native call manager once per join, before the
     // first publish (fire-and-forget; on iOS the native engine gate makes the
-    // order with the publish irrelevant). Keep the owner for leave().
-    const callManager = globalThis.streamRNVideoSDK?.callManager;
-    if (callManager && !this.audioSessionOwner && !supersededByLeave()) {
-      this.audioSessionOwner =
-        callManager.start({
-          isRingingTypeCall: this.ringing,
-          cid: this.cid,
-          defaultDevice: getRNDefaultAudioDevice(this.state.settings),
-          isOwnTracksLoopbackAllowed: this.allowOwnTracksLoopback,
-          callingxOwnsSession: this.callingxOwnsSession,
-          traceCallingxFallback: () =>
-            this.tracer.trace('ios.audioSession.fallback', {
-              reason: 'untracked',
-            }),
-        }) ?? 'sdk';
+    // order with the publish irrelevant). leave() stops it (callManagerStarted).
+    if (!this.callManagerStarted && !supersededByLeave()) {
+      globalThis.streamRNVideoSDK?.callManager.start({
+        call: this,
+        isRingingTypeCall: this.ringing,
+        cid: this.cid,
+        defaultDevice: getRNDefaultAudioDevice(this.state.settings),
+      });
+      this.callManagerStarted = true;
     }
 
     // device settings should be applied only once, we don't have to
