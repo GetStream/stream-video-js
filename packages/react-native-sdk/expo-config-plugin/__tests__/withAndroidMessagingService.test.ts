@@ -312,21 +312,14 @@ describe('buildServiceSource', () => {
     );
   });
 
-  it('gates call.ring (handles it, skips super) and forwards other messages to super', () => {
-    expect(source).toContain(
-      'if (StreamMessagingHelper.isStreamCallRing(remoteMessage))',
-    );
-    expect(source).toContain(
-      'StreamMessagingHelper.handleMessage(applicationContext, remoteMessage)',
-    );
-    expect(source).toContain('super.onMessageReceived(remoteMessage)');
-    // the ring is handled before super, and short-circuits with a return
-    const gateIndex = source.indexOf('isStreamCallRing');
-    const superIndex = source.indexOf('super.onMessageReceived');
-    expect(gateIndex).toBeLessThan(superIndex);
-    expect(source).toMatch(
-      /handleMessage\(applicationContext, remoteMessage\)\s*\n\s*return/,
-    );
+  it('does not override onMessageReceived — ring is handled by StreamMessagingReceiver', () => {
+    // Ring arrives via the c2dm broadcast to StreamMessagingReceiver, so the
+    // generated service must not duplicate that handling.
+    expect(source).not.toContain('override fun onMessageReceived');
+    expect(source).not.toContain('isStreamCallRing');
+    expect(source).not.toContain('handleMessage');
+    // the RemoteMessage import is no longer needed
+    expect(source).not.toContain('com.google.firebase.messaging.RemoteMessage');
   });
 
   it('forwards onNewToken via StreamMessagingHelper', () => {
