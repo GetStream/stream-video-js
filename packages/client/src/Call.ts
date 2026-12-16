@@ -357,6 +357,9 @@ export class Call {
   private leaveGeneration = 0;
   private leavesInProgress = 0;
   private credentials?: Credentials;
+  // The server-minted id of the latest ring of this call, sent back on
+  // accept, reject and join. Cleared on leave.
+  private currentRingId?: string;
 
   private initialized = false;
   private readonly acceptRejectConcurrencyTag = Symbol('acceptRejectTag');
@@ -954,6 +957,7 @@ export class Call {
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
       this.unifiedSessionId = undefined;
+      this.currentRingId = undefined;
       this.ringingSubject.next(false);
       this.cancelAutoDrop();
       this.cancelRingStatePolling();
@@ -1024,6 +1028,48 @@ export class Call {
   }
 
   /**
+   * The id of the latest ring of this call, if one is known.
+   *
+   * It comes from the `call.ring` event, from {@link Call.ring}, from
+   * {@link Call.getOrCreate} and {@link Call.join} when they ring, or from
+   * {@link Call.setRingId}. While it is set, the SDK sends it with
+   * {@link Call.accept}, {@link Call.reject} and the join request, so the
+   * backend can tell which ring they answer. It is cleared when the call is
+   * left.
+   */
+  get ringId(): string | undefined {
+    return this.currentRingId;
+  }
+
+  /**
+   * Sets the id of the latest ring of this call, for example one read from
+   * the payload of a ring push notification. A newer ring replaces an older
+   * one, and a newer ring without an id (sent by a backend that predates
+   * ring ids) clears it: the backend then falls back to the user's newest
+   * pending ring, which is safe, while an older ring's id would not be.
+   *
+   * Unless you handle ring push notifications yourself, you don't need this
+   * method: the SDK takes the ring id from the backend's events and responses.
+   *
+   * @param ringId the ring id (`ring_id`) of the ring, or `undefined` when
+   * the ring carries none.
+   */
+  setRingId = (ringId: string | undefined) => {
+    const next = ringId || undefined;
+    if (next === this.currentRingId) return;
+    this.logger.debug(next ? `Ring id set: ${next}` : 'Ring id cleared');
+    this.currentRingId = next;
+  };
+
+  /**
+   * Takes the ring id from a response to a request that rang. A response
+   * without one (no ring went out) leaves the known id unchanged.
+   */
+  private setRingIdFromResponse = (ringId: string | undefined) => {
+    if (ringId) this.setRingId(ringId);
+  };
+
+  /**
    * Retrieves the current user ID.
    */
   get currentUserId() {
@@ -1075,6 +1121,9 @@ export class Call {
    * @internal
    */
   updateFromRingingEvent = async (event: CallRingEvent) => {
+    // before the first await: an accept or reject right after the event
+    // must already carry this ring's id. A ring without one clears it.
+    this.setRingId(event.ring_id);
     await this.setup();
     // call.ring event excludes the call creator in the members list
     // as the creator does not get the ring event
@@ -1150,6 +1199,7 @@ export class Call {
    * @param data the data to create the call with.
    */
   getOrCreate = async (data?: GetOrCreateCallRequest) => {
+    const getOrCreateLeaveGeneration = this.leaveGeneration;
     await this.setup();
 
     const response = await this.api.getOrCreate(data);
@@ -1157,6 +1207,10 @@ export class Call {
     this.updateFromCallStateResponse(response);
 
     if (data?.ring) {
+      // a ring id that answers after a leave must not outlive it
+      if (this.leaveGeneration === getOrCreateLeaveGeneration) {
+        this.setRingIdFromResponse(response.ring_id);
+      }
       this.ringingSubject.next(true);
     }
 
@@ -1215,9 +1269,11 @@ export class Call {
    * Unless you are implementing a custom "ringing" flow, you should not use this method.
    */
   accept = async () => {
+    // read now: a leave that follows clears it before the request is sent
+    const ring_id = this.currentRingId;
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.accept', '');
-      return this.api.accept();
+      return ring_id ? this.api.accept({ ring_id }) : this.api.accept();
     });
   };
 
@@ -1234,9 +1290,12 @@ export class Call {
     /** The reason for rejecting the call, `'decline'` by default. */
     reason?: RejectReason;
   } = {}) => {
+    // read now: `leave({ reject: true })` doesn't wait for the reject and
+    // clears it before the request is sent
+    const ring_id = this.currentRingId;
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
-      return this.api.reject({ reason });
+      return this.api.reject(ring_id ? { reason, ring_id } : { reason });
     });
   };
 
@@ -2188,8 +2247,10 @@ export class Call {
       this.enableHlsPlayback &&
       isHlsPlaybackSupported();
 
+    const ringId = this.currentRingId;
     const request: JoinCallRequest = {
       ...data,
+      ...(ringId && { ring_id: ringId }),
       location,
       e2ee,
       ...(declaresHls && {
@@ -2228,6 +2289,7 @@ export class Call {
     this.state.setOwnCapabilities(joinResponse.own_capabilities);
 
     if (data?.ring) {
+      this.setRingIdFromResponse(joinResponse.ring_id);
       this.ringingSubject.next(true);
     }
 
@@ -3765,8 +3827,14 @@ export class Call {
   /**
    * Rings the call, notifying its members.
    */
-  ring = (data: RingCallRequest = {}) => {
-    return this.api.ring(data);
+  ring = async (data: RingCallRequest = {}) => {
+    const ringLeaveGeneration = this.leaveGeneration;
+    const response = await this.api.ring(data);
+    // a ring that answers after a leave must not outlive it
+    if (this.leaveGeneration === ringLeaveGeneration) {
+      this.setRingIdFromResponse(response.ring_id);
+    }
+    return response;
   };
 
   /**
