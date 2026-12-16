@@ -48,19 +48,29 @@ const safeNativeCall = (label: string, fn: () => void): void => {
  */
 const shouldBypassForCallingx = ({
   isRingingTypeCall,
-}: {
-  isRingingTypeCall: boolean;
-}): boolean => {
-  if (Platform.OS !== 'ios') {
+  cid,
+  isOwnTracksLoopbackAllowed,
+  callingxStartRequested,
+}: Parameters<StreamRNVideoSDKGlobals['callManager']['start']>[0]): boolean => {
+  if (
+    Platform.OS !== 'ios' ||
+    !CallingxModule?.isSetup ||
+    isOwnTracksLoopbackAllowed ||
+    (!isRingingTypeCall && !CallingxModule.isOngoingCallsEnabled)
+  ) {
     return false;
   }
-  if (!CallingxModule) {
-    return false;
-  }
-  const bypass =
-    CallingxModule.isSetup &&
-    (isRingingTypeCall || CallingxModule.isOngoingCallsEnabled);
-  return bypass;
+  // iOS acknowledges startCall before the system processes the request.
+  // The observer can still be empty during a valid outgoing registration.
+  if (callingxStartRequested) return true;
+
+  // Older JS/native pairings may lack the tracking query. Keep the system
+  // path unless the per-call query explicitly confirms no registration.
+  let tracked: boolean | undefined;
+  safeNativeCall('isCallTracked', () => {
+    tracked = CallingxModule.isCallTracked?.(cid);
+  });
+  return tracked !== false;
 };
 
 /**
@@ -104,7 +114,8 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     // Fire-and-forget, once per join (before the first publish; the iOS engine gate makes the
     // order irrelevant). The default endpoint is the call-settings-derived `defaultDevice`,
     // overridden by the stored config's `deviceEndpointType` for the communicator role.
-    start: ({ isRingingTypeCall, cid, defaultDevice }) => {
+    start: (params) => {
+      const { cid, defaultDevice } = params;
       safeNativeCall('stopRingtone', () =>
         //stop the ringtone if it is playing before audio session setup
         StreamInCallManagerNativeModule.stopSound(),
@@ -119,12 +130,12 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
           : undefined;
       const device = deviceOverride ?? defaultDevice;
 
-      if (shouldBypassForCallingx({ isRingingTypeCall })) {
+      if (shouldBypassForCallingx(params)) {
         // The system call layer owns the session; callingx applies the default endpoint.
         safeNativeCall('start defaultAudioDevice (callingx)', () =>
           CallingxModule?.setDefaultAudioDeviceEndpointType(device),
         );
-        return;
+        return 'callingx';
       }
 
       const isTelecomManaged = isAndroidTelecomManaged({ cid });
@@ -149,8 +160,9 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
       const stereoOutput = config?.audioRole === 'listener';
       StreamInCallManagerNativeModule.setEnableStereoAudioOutput(stereoOutput);
       StreamInCallManagerNativeModule.start();
+      return 'sdk';
     },
-    stop: ({ isRingingTypeCall, shouldStopCallManager }) => {
+    stop: ({ shouldStopCallManager, audioSessionOwner }) => {
       // Clear the stored audio config so it doesn't carry into the next call.
       publicCallManager.stop();
 
@@ -164,10 +176,9 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         if (Platform.OS === 'ios') {
           StreamInCallManagerNativeModule.setRecordingAlwaysPreparedMode(false);
         }
-        if (shouldBypassForCallingx({ isRingingTypeCall })) {
-          return;
+        if (audioSessionOwner !== 'callingx') {
+          StreamInCallManagerNativeModule.stop();
         }
-        StreamInCallManagerNativeModule.stop();
       }
     },
     // iOS-only. Keep the AVAudioEngine mic-input (voice-processing) chain

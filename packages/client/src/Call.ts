@@ -360,7 +360,8 @@ export class Call {
   private hasJoinedOnce = false;
   private stopTracingPageLifecycle?: () => void;
   private deviceSettingsAppliedOnce = false;
-  private callManagerStarted = false;
+  private callingxStartRequested = false;
+  private audioSessionOwner?: 'sdk' | 'callingx';
   private leaveGeneration = 0;
   private leavesInProgress = 0;
   private credentials?: Credentials;
@@ -972,7 +973,8 @@ export class Call {
 
       globalThis.streamRNVideoSDK?.callManager.stop({
         isRingingTypeCall: this.ringing,
-        shouldStopCallManager: this.callManagerStarted,
+        shouldStopCallManager: this.audioSessionOwner !== undefined,
+        audioSessionOwner: this.audioSessionOwner,
       });
 
       this.camera.dispose();
@@ -980,7 +982,8 @@ export class Call {
       this.screenShare.dispose();
       this.speaker.dispose();
       this.deviceSettingsAppliedOnce = false;
-      this.callManagerStarted = false;
+      this.callingxStartRequested = false;
+      this.audioSessionOwner = undefined;
 
       const stopOnLeavePromises: Promise<void>[] = [];
       if (this.camera.stopOnLeave) {
@@ -1398,9 +1401,10 @@ export class Call {
           }
         }
 
+        let callingxJoinResult;
         if (callingX) {
           // for Android/iOS, we need to start the call in the callingx library as soon as possible
-          await callingX.joinCall(
+          callingxJoinResult = await callingX.joinCall(
             this,
             this.clientState.calls,
             supersededByLeave,
@@ -1416,6 +1420,7 @@ export class Call {
           this.logger.debug('Join superseded by leave; not registering');
           return;
         }
+        this.callingxStartRequested = callingxJoinResult === 'startRequested';
 
         this.clientEventReporter.registerCall(this.cid, {
           callType: this.type,
@@ -1804,14 +1809,17 @@ export class Call {
 
     // React Native: start the native call manager once per join, before the
     // first publish (fire-and-forget; on iOS the native engine gate makes the
-    // order with the publish irrelevant). leave() stops it (callManagerStarted).
-    if (!this.callManagerStarted && !supersededByLeave()) {
-      globalThis.streamRNVideoSDK?.callManager.start({
-        isRingingTypeCall: this.ringing,
-        cid: this.cid,
-        defaultDevice: getRNDefaultAudioDevice(this.state.settings),
-      });
-      this.callManagerStarted = true;
+    // order with the publish irrelevant). Keep the owner for leave().
+    const callManager = globalThis.streamRNVideoSDK?.callManager;
+    if (callManager && !this.audioSessionOwner && !supersededByLeave()) {
+      this.audioSessionOwner =
+        callManager.start({
+          isRingingTypeCall: this.ringing,
+          cid: this.cid,
+          defaultDevice: getRNDefaultAudioDevice(this.state.settings),
+          isOwnTracksLoopbackAllowed: this.allowOwnTracksLoopback,
+          callingxStartRequested: this.callingxStartRequested,
+        }) ?? 'sdk';
     }
 
     // device settings should be applied only once, we don't have to

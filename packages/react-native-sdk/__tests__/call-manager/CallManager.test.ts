@@ -17,6 +17,7 @@ const makeNativeManager = () => ({
   start: jest.fn(),
   stop: jest.fn(),
   stopSound: jest.fn(),
+  setRecordingAlwaysPreparedMode: jest.fn(),
   chooseAudioDeviceEndpoint: jest.fn(),
   getAudioDeviceStatus: jest.fn(),
   setForceSpeakerphoneOn: jest.fn(),
@@ -31,6 +32,9 @@ const makeCallingx = (overrides: Partial<any> = {}) => ({
   isOngoingCallsEnabled: false,
   hasRegisteredCall: jest.fn().mockReturnValue(true),
   isCallTracked: jest.fn().mockReturnValue(true),
+  displayIncomingCall: jest.fn().mockResolvedValue(undefined),
+  answerIncomingCall: jest.fn(),
+  endCallWithReason: jest.fn(),
   getRegisteredCallIds: jest.fn().mockReturnValue(['type:id']),
   getAvailableAudioEndpoints: jest.fn(),
   requestAudioEndpointChange: jest.fn(),
@@ -50,6 +54,7 @@ const loadCallManager = ({
   callingx: ReturnType<typeof makeCallingx> | undefined;
 }) => {
   let mod!: typeof import('../../src/modules/call-manager/CallManager');
+  let StreamVideoClient!: typeof import('@stream-io/video-client').StreamVideoClient;
   let publicCallManager!: import('../../src/modules/call-manager/CallManager').CallManager;
   let internalCallManager!: NonNullable<
     typeof globalThis.streamRNVideoSDK
@@ -57,6 +62,10 @@ const loadCallManager = ({
   jest.isolateModules(() => {
     jest.doMock('react-native', () => ({
       Platform: { OS: os, select: (o: any) => o[os] },
+      AppState: {
+        currentState: 'active',
+        addEventListener: jest.fn().mockReturnValue({ remove: jest.fn() }),
+      },
     }));
     jest.doMock('../../src/native/NativeStreamInCallManager', () => ({
       __esModule: true,
@@ -65,15 +74,11 @@ const loadCallManager = ({
     jest.doMock('../../src/utils/push/libs/callingx', () => ({
       getCallingxLibIfAvailable: () => callingx,
     }));
-    jest.doMock('../../src/utils/internal/callingx/callingx', () => ({
-      endCallingxCall: jest.fn(),
-      registerOutgoingCall: jest.fn(),
-      joinCallingxCall: jest.fn(),
-    }));
     jest.doMock('../../src/utils/internal/registerMediaEngine', () => ({
       registerCallMediaEngine: jest.fn(),
     }));
     mod = require('../../src/modules/call-manager/CallManager');
+    ({ StreamVideoClient } = require('@stream-io/video-client'));
     publicCallManager = require('../../src/modules/call-manager').callManager;
     const {
       registerSDKGlobals,
@@ -85,7 +90,7 @@ const loadCallManager = ({
     registerSDKGlobals();
     internalCallManager = globalThis.streamRNVideoSDK!.callManager;
   });
-  return { ...mod, publicCallManager, internalCallManager };
+  return { ...mod, publicCallManager, internalCallManager, StreamVideoClient };
 };
 
 const speakerSnapshot: Snapshot = {
@@ -438,6 +443,145 @@ describe('internal callManager.start on iOS', () => {
       expect(nativeManager.setAudioRole).not.toHaveBeenCalled();
       expect(nativeManager.setEnableStereoAudioOutput).not.toHaveBeenCalled();
       expect(nativeManager.start).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('iOS incoming call audio ownership', () => {
+  afterEach(() => {
+    jest.resetModules();
+    globalThis.streamRNVideoSDK = undefined;
+  });
+
+  const setupIncomingCall = (callingx: ReturnType<typeof makeCallingx>) => {
+    const nativeManager = makeNativeManager();
+    const { publicCallManager, StreamVideoClient } = loadCallManager({
+      os: 'ios',
+      nativeManager,
+      callingx,
+    });
+    const client = new StreamVideoClient({
+      apiKey: 'abc',
+      options: {
+        clientEventsReportingEnabled: false,
+        logOptions: { default: { level: 'error', sink: jest.fn() } },
+      },
+    });
+    const call = client.call('type', 'id');
+    const dispose = jest.fn();
+    // Run join and leave with an existing healthy SFU connection and fake media.
+    Object.assign(call, {
+      credentials: { ice_servers: [] },
+      lastStatsOptions: { reporting_interval_ms: 0 },
+      sfuClient: {
+        isHealthy: true,
+        sessionId: 'test-session',
+        leaveAndClose: jest.fn().mockResolvedValue(undefined),
+      },
+      mediaEnginePromise: Promise.resolve({ dispose }),
+    });
+    jest.spyOn(call, 'setup').mockResolvedValue(undefined);
+    jest
+      .spyOn(
+        call as unknown as { initPublisherAndSubscriber: () => Promise<void> },
+        'initPublisherAndSubscriber',
+      )
+      .mockResolvedValue(undefined);
+
+    return { call, nativeManager, publicCallManager, dispose };
+  };
+
+  it.each([false, true])(
+    'starts and stops SDK audio after display rejection (ongoing calls: %s)',
+    async (isOngoingCallsEnabled) => {
+      const callingx = makeCallingx({ isOngoingCallsEnabled });
+      const { call, nativeManager, publicCallManager, dispose } =
+        setupIncomingCall(callingx);
+      callingx.isCallTracked.mockImplementation(
+        (cid: string) => cid === 'type:other',
+      );
+      callingx.displayIncomingCall.mockRejectedValueOnce(new Error('rejected'));
+      publicCallManager.start({
+        audioRole: 'communicator',
+        deviceEndpointType: 'earpiece',
+      });
+
+      await call.join({ ring: true });
+
+      expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
+      expect(callingx.answerIncomingCall).not.toHaveBeenCalled();
+      expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
+      expect(nativeManager.start).toHaveBeenCalledTimes(1);
+      expect(callingx.isCallTracked).toHaveBeenCalledWith(call.cid);
+      expect(nativeManager.setAudioRole).toHaveBeenCalledWith('communicator');
+      expect(
+        nativeManager.setDefaultAudioDeviceEndpointType,
+      ).toHaveBeenCalledWith('earpiece');
+      expect(nativeManager.setEnableStereoAudioOutput).toHaveBeenCalledWith(
+        false,
+      );
+      expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
+
+      callingx.isCallTracked.mockReturnValue(true);
+      await call.leave();
+
+      expect(nativeManager.stop).toHaveBeenCalledTimes(1);
+      expect(publicCallManager.getStoredConfig()).toBeUndefined();
+      expect(nativeManager.setRecordingAlwaysPreparedMode).toHaveBeenCalledWith(
+        false,
+      );
+      expect(
+        nativeManager.setRecordingAlwaysPreparedMode.mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(dispose.mock.invocationCallOrder[0]!);
+    },
+  );
+
+  it.each(['resolved', 'rejected', 'legacy'] as const)(
+    'keeps system audio through leave for the %s display case',
+    async (scenario) => {
+      const tracking =
+        scenario === 'legacy' ? undefined : jest.fn().mockReturnValue(true);
+      const callingx = makeCallingx({ isCallTracked: tracking });
+      const { call, nativeManager, publicCallManager, dispose } =
+        setupIncomingCall(callingx);
+      if (scenario === 'rejected') {
+        callingx.displayIncomingCall.mockRejectedValueOnce(
+          new Error('rejected'),
+        );
+      }
+      publicCallManager.start({
+        audioRole: 'communicator',
+        deviceEndpointType: 'earpiece',
+      });
+
+      await call.join({ ring: true });
+
+      expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
+      expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledWith(
+        'earpiece',
+      );
+      expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
+      expect(nativeManager.start).not.toHaveBeenCalled();
+      expect(
+        nativeManager.setDefaultAudioDeviceEndpointType,
+      ).not.toHaveBeenCalled();
+
+      tracking?.mockReturnValue(false);
+      await call.leave();
+
+      expect(nativeManager.stop).not.toHaveBeenCalled();
+      expect(publicCallManager.getStoredConfig()).toBeUndefined();
+      expect(nativeManager.setRecordingAlwaysPreparedMode).toHaveBeenCalledWith(
+        false,
+      );
+      expect(
+        nativeManager.setRecordingAlwaysPreparedMode.mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(dispose.mock.invocationCallOrder[0]!);
     },
   );
 });

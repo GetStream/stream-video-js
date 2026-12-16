@@ -435,6 +435,8 @@ type StreamRNVideoSDKCallManagerRingingParams = {
 type StreamRNVideoSDKCallManagerStartParams =
   StreamRNVideoSDKCallManagerRingingParams & {
     cid: string;
+    isOwnTracksLoopbackAllowed?: boolean;
+    callingxStartRequested?: boolean;
     /**
      * The default audio output derived from the call settings
      * (`getRNDefaultAudioDevice`); the stored call manager config may override it.
@@ -445,6 +447,7 @@ type StreamRNVideoSDKCallManagerStartParams =
 type StreamRNVideoSDKCallManagerStopParams =
   StreamRNVideoSDKCallManagerRingingParams & {
     shouldStopCallManager: boolean;
+    audioSessionOwner?: 'sdk' | 'callingx';
   };
 
 type StreamRNVideoSDKEndCallReason =
@@ -482,7 +485,7 @@ type StreamRNVideoSDKCallingX = {
     call: Call,
     activeCalls: Call[],
     isCancelled?: () => boolean,
-  ) => Promise<void>;
+  ) => Promise<'startRequested' | void>;
   endCall: (
     call: Call,
     reason?: StreamRNVideoSDKEndCallReason,
@@ -523,12 +526,13 @@ export type StreamRNVideoSDKGlobals = {
      * Starts the in call manager (fire-and-forget), once per join before the
      * first publish. On iOS the native side gates the audio engine until the
      * audio session is active, so the publish order does not matter.
+     * Returns the audio session owner for the matching stop.
      */
     start({
       isRingingTypeCall,
       cid,
       defaultDevice,
-    }: StreamRNVideoSDKCallManagerStartParams): void;
+    }: StreamRNVideoSDKCallManagerStartParams): 'sdk' | 'callingx' | void;
 
     /**
      * Stops the in call manager.
@@ -536,6 +540,7 @@ export type StreamRNVideoSDKGlobals = {
     stop({
       isRingingTypeCall,
       shouldStopCallManager,
+      audioSessionOwner,
     }: StreamRNVideoSDKCallManagerStopParams): void;
 
     /**

@@ -2,6 +2,7 @@
  * Internal utils for callingx library usage from video-client.
  * See @./registerSDKGlobals.ts for more usage details.
  */
+import { Platform } from 'react-native';
 import type { EndCallReason } from '@stream-io/react-native-callingx';
 import { getCallingxLibIfAvailable } from '../../push/libs/callingx';
 import type {
@@ -117,7 +118,7 @@ export async function joinCallingxCall(
   call: Call,
   activeCalls: Call[],
   isCancelled?: () => boolean,
-) {
+): Promise<'startRequested' | void> {
   if (
     !CallingxModule ||
     !CallingxModule.isSetup ||
@@ -179,6 +180,7 @@ export async function joinCallingxCall(
       CallingxModule.answerIncomingCall(call.cid);
     } else {
       await CallingxModule.startCall(...callArgs);
+      if (Platform.OS === 'ios' && !isCancelled?.()) return 'startRequested';
     }
   } catch (error) {
     logger.error(
@@ -202,16 +204,13 @@ export async function joinCallingxCall(
 }
 
 export async function endCallingxCall(call: Call, reason?: EndCallReason) {
-  if (
-    !CallingxModule ||
-    !CallingxModule.isSetup ||
-    !CallingxModule.isCallTracked(call.cid)
-  ) {
+  if (!CallingxModule || !CallingxModule.isSetup) {
     return;
   }
 
   const logger = videoLoggerSystem.getLogger('callingx');
   try {
+    if (!CallingxModule.isCallTracked?.(call.cid)) return;
     logger.debug(`endCallingxCall: Ending call ${call.cid}`);
     CallingxModule.endCallWithReason(call.cid, reason ?? 'local');
   } catch (error) {
