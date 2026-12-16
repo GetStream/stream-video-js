@@ -490,7 +490,23 @@ import stream_react_native_webrtc
         callerName: String,
         hasVideo: Bool
     ) {
-        CallingxImpl.currentBackend().startCall(callId: callId, phoneNumber: phoneNumber, callerName: callerName, hasVideo: hasVideo)
+        startCall(callId: callId, phoneNumber: phoneNumber, callerName: callerName, hasVideo: hasVideo, resolve: nil)
+    }
+
+    @objc public func startCall(
+        callId: String,
+        phoneNumber: String,
+        callerName: String,
+        hasVideo: Bool,
+        resolve: RCTPromiseResolveBlock?
+    ) {
+        CallingxImpl.currentBackend().startCall(
+            callId: callId,
+            phoneNumber: phoneNumber,
+            callerName: callerName,
+            hasVideo: hasVideo,
+            completion: resolve.map { resolve in { accepted in resolve(accepted) } }
+        )
     }
     
     @objc public func updateDisplay(

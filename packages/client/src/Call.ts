@@ -691,7 +691,12 @@ export class Call {
     const ended_at = callSession?.ended_at;
     const created_by_id = this.state.createdBy?.id;
 
-    if (this.currentUserId && created_by_id === this.currentUserId) {
+    // An iOS join may already have settled the start request before setup runs.
+    if (
+      this.callingxOwnsSession === undefined &&
+      this.currentUserId &&
+      created_by_id === this.currentUserId
+    ) {
       globalThis.streamRNVideoSDK?.callingX?.registerOutgoingCall(this);
     }
     const rejected_by = callSession?.rejected_by;
@@ -1415,12 +1420,12 @@ export class Call {
           }
         }
 
+        this.callingxOwnsSession = callingxJoinResult;
         await this.setup();
         if (supersededByLeave()) {
           this.logger.debug('Join superseded by leave; not registering');
           return;
         }
-        this.callingxOwnsSession = callingxJoinResult;
 
         this.clientEventReporter.registerCall(this.cid, {
           callType: this.type,

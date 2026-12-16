@@ -139,8 +139,8 @@ export async function joinCallingxCall(
     return;
   }
 
-  let answerResult: boolean | void = undefined;
-  let usedAnswerResult = false;
+  let ownershipResult: boolean | void = undefined;
+  let usedResultBridge = false;
   try {
     logger.debug('joinCallingxCall: checking active calls');
     const activeCallsToLeave = activeCalls.filter(
@@ -183,22 +183,33 @@ export async function joinCallingxCall(
         CallingxModule.answerIncomingCall(call.cid);
         return;
       }
-      answerResult = false;
+      ownershipResult = false;
       if (CallingxModule.answerIncomingCallWithResult) {
-        usedAnswerResult = true;
-        answerResult = await CallingxModule.answerIncomingCallWithResult(
+        usedResultBridge = true;
+        ownershipResult = await CallingxModule.answerIncomingCallWithResult(
           call.cid,
         );
       } else {
         const legacyResult: unknown = await CallingxModule.answerIncomingCall(
           call.cid,
         );
-        answerResult = legacyResult === false ? false : undefined;
+        ownershipResult = legacyResult === false ? false : undefined;
       }
-      return answerResult;
+    } else if (Platform.OS === 'ios') {
+      ownershipResult = false;
+      if (CallingxModule.startCallWithResult) {
+        usedResultBridge = true;
+        ownershipResult = await CallingxModule.startCallWithResult(...callArgs);
+      } else {
+        const legacyResult: unknown = await CallingxModule.startCall(
+          ...callArgs,
+        );
+        ownershipResult = legacyResult === false ? false : undefined;
+      }
+      // Legacy iOS may still be processing the dispatch. Preserve its system audio path.
+      if (ownershipResult === undefined && !isCancelled?.()) return true;
     } else {
       await CallingxModule.startCall(...callArgs);
-      if (Platform.OS === 'ios' && !isCancelled?.()) return true;
     }
   } catch (error) {
     logger.error(
@@ -210,22 +221,22 @@ export async function joinCallingxCall(
     // may land while native is still bringing the call up, and by the time the
     // caller aborts, the call exists natively with nobody to end it. Ringing
     // calls have a lifecycle owner that would clean up; ordinary ones do not.
-    // iOS releases a rejected answer by UUID. Ending by cid after failure could
-    // end a replacement. A successful answer can still be absent from the observer.
-    if (isCancelled?.() && !(usedAnswerResult && answerResult === false)) {
+    // iOS releases a rejected request by UUID. Ending by cid after failure
+    // could end a replacement. An accepted request can still be absent from the observer.
+    if (isCancelled?.() && !(usedResultBridge && ownershipResult === false)) {
       logger.debug(
         `joinCallingxCall: ending ${call.cid}: join was cancelled while registering`,
       );
-      await endCallingxCall(call, 'canceled', answerResult === true);
+      await endCallingxCall(call, 'canceled', ownershipResult === true);
     }
   }
-  return answerResult;
+  return ownershipResult;
 }
 
 export async function endCallingxCall(
   call: Call,
   reason?: EndCallReason,
-  confirmedAnswer = false,
+  confirmedRegistration = false,
 ) {
   if (!CallingxModule || !CallingxModule.isSetup) {
     return;
@@ -233,7 +244,8 @@ export async function endCallingxCall(
 
   const logger = videoLoggerSystem.getLogger('callingx');
   try {
-    if (!confirmedAnswer && !CallingxModule.isCallTracked?.(call.cid)) return;
+    if (!confirmedRegistration && !CallingxModule.isCallTracked?.(call.cid))
+      return;
     logger.debug(`endCallingxCall: Ending call ${call.cid}`);
     CallingxModule.endCallWithReason(call.cid, reason ?? 'local');
   } catch (error) {

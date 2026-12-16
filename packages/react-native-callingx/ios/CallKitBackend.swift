@@ -211,8 +211,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
             if let error = error {
                 CallingxLog.core.errorPublic("[requestTransaction] Error requesting transaction (\(transaction.actions)): (\(error))")
 
-                // Reset per-call action-source flags for all actions in the failed transaction,
-                // and drop a call that failed to start or end.
+                // Reset per-call action-source flags and drop a call that failed to end.
                 for action in transaction.actions {
                     if let mutedAction = action as? CXSetMutedCallAction {
                         self?.pendingActionsQueue.sync {
@@ -222,26 +221,13 @@ final class CallKitBackend: NSObject, CallingxBackend {
                     if let callAction = action as? CXCallAction,
                        let call = self?.uuidStorage?.getCallByUUID(callAction.callUUID) {
                         call.resetAllSelfFlags()
-                        if action is CXStartCallAction || action is CXEndCallAction {
+                        if action is CXEndCallAction {
                             self?.uuidStorage?.removeCid(call.cid)
                         }
                     }
                 }
             } else {
                 CallingxLog.core.debugPublic("[requestTransaction] Requested transaction successfully")
-
-                if let startCallAction = transaction.actions.first as? CXStartCallAction {
-                    let callUpdate = CXCallUpdate()
-                    callUpdate.remoteHandle = startCallAction.handle
-                    callUpdate.hasVideo = startCallAction.isVideo
-                    callUpdate.localizedCallerName = startCallAction.contactIdentifier
-                    callUpdate.supportsDTMF = false
-                    callUpdate.supportsHolding = false
-                    callUpdate.supportsGrouping = false
-                    callUpdate.supportsUngrouping = false
-
-                    self?.provider.reportCall(with: startCallAction.callUUID, updated: callUpdate)
-                }
             }
         }
     }
@@ -348,21 +334,18 @@ final class CallKitBackend: NSObject, CallingxBackend {
         callId: String,
         phoneNumber: String,
         callerName: String,
-        hasVideo: Bool
+        hasVideo: Bool,
+        completion: ((Bool) -> Void)?
     ) {
         CallingxLog.core.debugPublic("[startCall] uuidString = \(callId), phoneNumber = \(phoneNumber)")
 
-        guard let storage = uuidStorage else { return }
-
-        if (storage.containsCid(callId)) {
-          CallingxLog.core.debugPublic("[startCall] Call \(callId) is already registered")
-          return
+        guard let storage = uuidStorage else {
+            completion?(false)
+            return
         }
+        guard let call = storage.beginStart(forCid: callId, completion: completion) else { return }
 
         provider.configuration = Settings.getProviderConfiguration()
-
-        let call = storage.getOrCreateCall(forCid: callId, isOutgoing: true)
-        call.markStartedConnecting() // outgoing: will be reported via reportOutgoingCall(startedConnectingAt:)
 
         let handleTypeString = Settings.getSettings()["handleType"] as? String
         let handleType: CXHandle.HandleType = Settings.getHandleType(handleTypeString ?? "generic")
@@ -371,8 +354,21 @@ final class CallKitBackend: NSObject, CallingxBackend {
         startCallAction.isVideo = hasVideo
         startCallAction.contactIdentifier = callerName
 
-        let transaction = CXTransaction(action: startCallAction)
-        requestTransaction(transaction)
+        callController.request(CXTransaction(action: startCallAction)) { error in
+            if let error {
+                CallingxLog.core.errorPublic("[startCall] Error requesting start: \(error)")
+            }
+            guard storage.completeStart(uuid: call.uuid, accepted: error == nil) else { return }
+            let callUpdate = CXCallUpdate()
+            callUpdate.remoteHandle = startCallAction.handle
+            callUpdate.hasVideo = startCallAction.isVideo
+            callUpdate.localizedCallerName = startCallAction.contactIdentifier
+            callUpdate.supportsDTMF = false
+            callUpdate.supportsHolding = false
+            callUpdate.supportsGrouping = false
+            callUpdate.supportsUngrouping = false
+            self.provider.reportCall(with: call.uuid, updated: callUpdate)
+        }
     }
 
     func updateDisplay(

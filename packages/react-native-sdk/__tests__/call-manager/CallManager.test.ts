@@ -34,6 +34,7 @@ const makeCallingx = (overrides: Partial<any> = {}) => ({
   isCallTracked: jest.fn().mockReturnValue(true),
   displayIncomingCall: jest.fn().mockResolvedValue(undefined),
   answerIncomingCall: jest.fn(),
+  startCall: jest.fn().mockResolvedValue(undefined),
   endCallWithReason: jest.fn(),
   getRegisteredCallIds: jest.fn().mockReturnValue(['type:id']),
   getAvailableAudioEndpoints: jest.fn(),
@@ -457,13 +458,13 @@ describe('internal callManager.start on iOS', () => {
   );
 });
 
-describe('iOS incoming call audio ownership', () => {
+describe('iOS call audio ownership', () => {
   afterEach(() => {
     jest.resetModules();
     globalThis.streamRNVideoSDK = undefined;
   });
 
-  const setupIncomingCall = (callingx: ReturnType<typeof makeCallingx>) => {
+  const setupCall = (callingx: ReturnType<typeof makeCallingx> | undefined) => {
     const nativeManager = makeNativeManager();
     const {
       publicCallManager,
@@ -517,7 +518,7 @@ describe('iOS incoming call audio ownership', () => {
     async (isOngoingCallsEnabled) => {
       const callingx = makeCallingx({ isOngoingCallsEnabled });
       const { call, nativeManager, publicCallManager, dispose } =
-        setupIncomingCall(callingx);
+        setupCall(callingx);
       callingx.isCallTracked.mockImplementation(
         (cid: string) => cid === 'type:other',
       );
@@ -565,7 +566,7 @@ describe('iOS incoming call audio ownership', () => {
         scenario === 'legacy' ? undefined : jest.fn().mockReturnValue(true);
       const callingx = makeCallingx({ isCallTracked: tracking });
       const { call, nativeManager, publicCallManager, dispose } =
-        setupIncomingCall(callingx);
+        setupCall(callingx);
       if (scenario === 'rejected') {
         callingx.displayIncomingCall.mockRejectedValueOnce(
           new Error('rejected'),
@@ -620,7 +621,7 @@ describe('iOS incoming call audio ownership', () => {
           ? { answerIncomingCallWithResult: answer }
           : { answerIncomingCall: answer },
       );
-      const { call, nativeManager } = setupIncomingCall(callingx);
+      const { call, nativeManager } = setupCall(callingx);
 
       await call.join({ ring: true });
 
@@ -649,7 +650,7 @@ describe('iOS incoming call audio ownership', () => {
     });
     const callingx = makeCallingx({ answerIncomingCallWithResult: answer });
     callingx.isCallTracked.mockReturnValue(false);
-    const { call, nativeManager } = setupIncomingCall(callingx);
+    const { call, nativeManager } = setupCall(callingx);
 
     const joining = call.join({ ring: true });
     await Promise.race([requested, joining]);
@@ -675,7 +676,7 @@ describe('iOS incoming call audio ownership', () => {
     const callingx = makeCallingx({ answerIncomingCallWithResult: answer });
     callingx.isCallTracked.mockReturnValue(false);
     const { call, client, nativeManager, processCallFromPushInBackground } =
-      setupIncomingCall(callingx);
+      setupCall(callingx);
     jest.spyOn(client, 'onRingingCall').mockResolvedValue(call);
     const join = call.join;
     jest.spyOn(call, 'join').mockImplementation(() => join({ ring: true }));
@@ -694,4 +695,130 @@ describe('iOS incoming call audio ownership', () => {
     await call.leave();
     expect(nativeManager.stop).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { ring: false, ongoing: true, outcome: 'false' },
+    { ring: true, ongoing: false, outcome: 'throw' },
+    { ring: true, ongoing: true, outcome: 'reject' },
+  ])(
+    'starts SDK audio after $outcome (ring: $ring, ongoing: $ongoing)',
+    async ({ ring, ongoing, outcome }) => {
+      const start = jest.fn(() => {
+        if (outcome === 'throw') throw new Error('start failed');
+        if (outcome === 'reject') return Promise.reject(new Error('rejected'));
+        return false;
+      });
+      const callingx = makeCallingx({
+        isOngoingCallsEnabled: ongoing,
+        startCallWithResult: start,
+      });
+      callingx.isCallTracked.mockImplementation(
+        (cid: string) => cid === 'type:other',
+      );
+      const { call, nativeManager } = setupCall(callingx);
+      jest.spyOn(call, 'currentUserId', 'get').mockReturnValue('caller');
+      jest
+        .spyOn(call.state, 'createdBy', 'get')
+        .mockReturnValue({ id: 'caller' } as typeof call.state.createdBy);
+      jest.mocked(call.setup).mockRestore();
+      const earlyRegistration = jest.spyOn(
+        globalThis.streamRNVideoSDK!.callingX!,
+        'registerOutgoingCall',
+      );
+
+      await call.join({ ring });
+
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledWith(call.cid, call.cid, 'Call', false);
+      expect(earlyRegistration).not.toHaveBeenCalled();
+      expect(callingx.startCall).not.toHaveBeenCalled();
+      expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
+      expect(nativeManager.start).toHaveBeenCalledTimes(1);
+      await call.leave({ reject: false });
+      expect(nativeManager.stop).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([false, true])(
+    'keeps system audio for an accepted start before tracking catches up (ring: %s)',
+    async (ring) => {
+      let accept!: (value: boolean) => void;
+      let requestStarted!: () => void;
+      const requested = new Promise<void>((resolve) => {
+        requestStarted = resolve;
+      });
+      const result = new Promise<boolean>((resolve) => {
+        accept = resolve;
+      });
+      const start = jest.fn(() => {
+        requestStarted();
+        return result;
+      });
+      const callingx = makeCallingx({
+        isOngoingCallsEnabled: !ring,
+        startCallWithResult: start,
+      });
+      callingx.isCallTracked.mockReturnValue(false);
+      const { call, nativeManager } = setupCall(callingx);
+      if (ring) {
+        jest.spyOn(call, 'currentUserId', 'get').mockReturnValue('caller');
+        jest.spyOn(call.state, 'createdBy', 'get').mockReturnValue({
+          id: 'caller',
+        } as typeof call.state.createdBy);
+        jest.mocked(call.setup).mockRestore();
+        // When the ringing flag changes, the installed effects dispatch the
+        // early start. The result-aware join then waits on that native request.
+        await call.setup();
+      }
+
+      const joining = call.join({ ring });
+      await Promise.race([requested, joining]);
+      expect(callingx.startCall).toHaveBeenCalledTimes(ring ? 1 : 0);
+      if (ring) {
+        expect(callingx.startCall.mock.invocationCallOrder[0]).toBeLessThan(
+          start.mock.invocationCallOrder[0]!,
+        );
+      }
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(nativeManager.start).not.toHaveBeenCalled();
+      expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
+
+      accept(true);
+      await joining;
+      expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(nativeManager.start).not.toHaveBeenCalled();
+      callingx.isCallTracked.mockReturnValue(true);
+      await call.leave({ reject: false });
+      expect(nativeManager.stop).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['absent', 'disabled', 'legacy'] as const)(
+    'joins an ongoing call with %s integration',
+    async (scenario) => {
+      const callingx =
+        scenario === 'absent'
+          ? undefined
+          : makeCallingx({
+              isOngoingCallsEnabled: scenario === 'legacy',
+              isCallTracked: undefined,
+            });
+      const { call, nativeManager } = setupCall(callingx);
+
+      await call.join();
+
+      const usesLegacy = scenario === 'legacy';
+      if (callingx) {
+        expect(callingx.startCall).toHaveBeenCalledTimes(usesLegacy ? 1 : 0);
+        expect(
+          callingx.setDefaultAudioDeviceEndpointType,
+        ).toHaveBeenCalledTimes(usesLegacy ? 1 : 0);
+      }
+      expect(nativeManager.start).toHaveBeenCalledTimes(usesLegacy ? 0 : 1);
+      await call.leave();
+      expect(nativeManager.stop).toHaveBeenCalledTimes(usesLegacy ? 0 : 1);
+    },
+  );
 });

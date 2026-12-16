@@ -60,8 +60,7 @@ const shouldBypassForCallingx = ({
   ) {
     return false;
   }
-  // An incoming answer result can be available before the observer catches up.
-  // Outgoing starts still acknowledge dispatch before the system processes them.
+  // The system request can settle before the observer catches up.
   if (typeof callingxOwnsSession === 'boolean') return callingxOwnsSession;
 
   // Older JS/native pairings may lack the tracking query. Keep the system

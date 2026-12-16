@@ -119,6 +119,17 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         impl.startCall(callId, phoneNumber, callerName, hasVideo, displayOptions, promise)
     }
 
+    override fun startCallWithResult(
+            callId: String,
+            phoneNumber: String,
+            callerName: String,
+            hasVideo: Boolean,
+            promise: Promise
+    ) {
+        // Only iOS exposes a system audio ownership result.
+        promise.resolve(false)
+    }
+
     override fun updateDisplay(
             callId: String,
             phoneNumber: String,

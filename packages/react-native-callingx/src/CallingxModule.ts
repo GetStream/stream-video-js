@@ -278,6 +278,21 @@ class CallingxModule implements ICallingxModule {
     );
   };
 
+  /** @internal */
+  startCallWithResult = async (
+    ...args: Parameters<CallingxModule['startCall']>
+  ): Promise<boolean | void> => {
+    if (this.isTerminating) {
+      throw new Error('Callingx client is terminating');
+    }
+    if (Platform.OS === 'ios' && NativeCallingModule.startCallWithResult) {
+      return NativeCallingModule.startCallWithResult(...args);
+    }
+    // Legacy iOS acknowledges dispatch without reporting the request outcome.
+    const result: unknown = await this.startCall(...args);
+    if (result === false) return false;
+  };
+
   updateDisplay = (
     callId: string,
     phoneNumber: string,

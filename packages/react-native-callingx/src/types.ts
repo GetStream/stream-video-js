@@ -120,6 +120,11 @@ export interface ICallingxModule {
     hasVideo: boolean,
   ): Promise<void>;
 
+  /** @internal */
+  startCallWithResult?(
+    ...args: Parameters<ICallingxModule['startCall']>
+  ): Promise<boolean | void>;
+
   /**
    * Set the current call active. This method is used to set the current call active.
    * This method is used to activate the call that was registered with {@link startCall}.

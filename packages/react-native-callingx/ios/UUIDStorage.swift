@@ -6,6 +6,7 @@ import Foundation
     /// Reverse lookup: lowercased UUID string -> CallingxCall
     private var callsByUUID: [String: CallingxCall] = [:]
     private var answerRequests: [UUID: [(Bool) -> Void]] = [:]
+    private var startRequests: [UUID: [(Bool) -> Void]] = [:]
     private let queue = DispatchQueue(label: "com.stream.uuidstorage", attributes: [])
 
     /// UUIDs of the system's live calls, supplied by the backend (`CallingxBackend.liveCallUUIDs()`).
@@ -41,14 +42,18 @@ import Foundation
                 return existing
             }
 
-            let uuid = UUID()
-            let call = CallingxCall(uuid: uuid, cid: cid, isOutgoing: isOutgoing)
-            let uuidString = uuid.uuidString.lowercased()
-            callsByCid[cid] = call
-            callsByUUID[uuidString] = call
+            let call = createCall(forCid: cid, isOutgoing: isOutgoing)
             CallingxLog.uuid.debugPublic("getOrCreateCall: created \(call)")
             return call
         }
+    }
+
+    /// Called with the storage queue held.
+    private func createCall(forCid cid: String, isOutgoing: Bool) -> CallingxCall {
+        let call = CallingxCall(uuid: UUID(), cid: cid, isOutgoing: isOutgoing)
+        callsByCid[cid] = call
+        callsByUUID[call.uuid.uuidString.lowercased()] = call
+        return call
     }
 
     /// Returns the call for the given cid, or nil if not found.
@@ -114,7 +119,9 @@ import Foundation
         let (call, completions) = queue.sync { () -> (CallingxCall?, [(Bool) -> Void]) in
             guard let call = callsByCid[cid], uuid == nil || call.uuid == uuid else { return (nil, []) }
             removeRegistration(call)
-            return (call, answerRequests.removeValue(forKey: call.uuid) ?? [])
+            let answers = answerRequests.removeValue(forKey: call.uuid) ?? []
+            let starts = startRequests.removeValue(forKey: call.uuid) ?? []
+            return (call, answers + starts)
         }
         completions.forEach { $0(false) }
         return call
@@ -131,14 +138,55 @@ import Foundation
     public func removeAllObjects() {
         let completions = queue.sync {
             let count = callsByCid.count
-            let completions = answerRequests.values.flatMap { $0 }
+            let completions = answerRequests.values.flatMap { $0 } + startRequests.values.flatMap { $0 }
             answerRequests.removeAll()
+            startRequests.removeAll()
             callsByCid.removeAll()
             callsByUUID.removeAll()
             CallingxLog.uuid.debugPublic("removeAllObjects: cleared \(count) entries")
             return completions
         }
         completions.forEach { $0(false) }
+    }
+
+    // MARK: - Outgoing start requests
+
+    @nonobjc
+    func beginStart(forCid cid: String, completion: ((Bool) -> Void)?) -> CallingxCall? {
+        let live = liveCallUUIDsProvider?() ?? []
+        let (newCall, result) = queue.sync { () -> (CallingxCall?, Bool?) in
+            if let call = callsByCid[cid] {
+                guard !call.hasEnded else { return (nil, false) }
+                if startRequests[call.uuid] != nil {
+                    if let completion { startRequests[call.uuid]?.append(completion) }
+                    return (nil, nil)
+                }
+                // A settled outgoing request may still be missing from the observer.
+                return (nil, (call.isOutgoing && call.hasStartedConnecting) || live.contains(call.uuid))
+            }
+
+            let call = createCall(forCid: cid, isOutgoing: true)
+            call.markStartedConnecting()
+            startRequests[call.uuid] = completion.map { [$0] } ?? []
+            return (call, nil)
+        }
+        if let result { completion?(result) }
+        return newCall
+    }
+
+    @nonobjc @discardableResult
+    func completeStart(uuid: UUID, accepted: Bool) -> Bool {
+        let (completions, succeeded) = queue.sync { () -> ([(Bool) -> Void], Bool) in
+            guard let completions = startRequests.removeValue(forKey: uuid),
+                  let call = callsByUUID[uuid.uuidString.lowercased()] else { return ([], false) }
+            if !accepted {
+                call.markEnded()
+                removeRegistration(call)
+            }
+            return (completions, accepted && !call.hasEnded)
+        }
+        completions.forEach { $0(succeeded) }
+        return succeeded
     }
 
     // MARK: - Incoming answer requests

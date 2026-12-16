@@ -146,6 +146,13 @@ export interface Spec extends TurboModule {
     },
   ): Promise<void>;
 
+  startCallWithResult(
+    callId: string,
+    phoneNumber: string,
+    callerName: string,
+    hasVideo: boolean,
+  ): Promise<boolean>;
+
   updateDisplay(
     callId: string,
     phoneNumber: string,

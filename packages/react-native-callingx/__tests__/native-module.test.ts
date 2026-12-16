@@ -192,6 +192,46 @@ describe('answerIncomingCallWithResult', () => {
   });
 });
 
+describe('startCallWithResult', () => {
+  const args = ['call-1', '+1', 'Alice', true] as const;
+
+  test('reports the iOS request outcome and preserves the public dispatch method', async () => {
+    platform.OS = 'ios';
+    const start = jest
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    getEnforcing.mockReturnValue({
+      ...nativeModule,
+      startCallWithResult: start,
+    } as typeof nativeModule);
+    const module = load();
+
+    await expect(module.startCall(...args)).resolves.toBeUndefined();
+    expect(start).not.toHaveBeenCalled();
+    await expect(module.startCallWithResult(...args)).resolves.toBe(true);
+    await expect(module.startCallWithResult(...args)).resolves.toBe(false);
+    expect(start).toHaveBeenCalledWith(...args);
+    expect(nativeModule.startCall).toHaveBeenCalledTimes(1);
+
+    const error = new Error('request rejected');
+    start.mockRejectedValueOnce(error);
+    await expect(module.startCallWithResult(...args)).rejects.toThrow(error);
+  });
+
+  test('accepts legacy iOS dispatch acknowledgments without an ownership result', async () => {
+    platform.OS = 'ios';
+    const module = load();
+    const start = nativeModule.startCall as jest.Mock<Promise<boolean | void>>;
+    start.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await expect(module.startCallWithResult(...args)).resolves.toBeUndefined();
+    await expect(module.startCallWithResult(...args)).resolves.toBe(false);
+    await expect(module.startCallWithResult(...args)).resolves.toBeUndefined();
+    expect(start).toHaveBeenCalledWith(...args, { displayTitle: 'Alice' });
+  });
+});
+
 test('addEventListener subscribes once and removes after the last listener', () => {
   const module = load();
   const first = module.addEventListener('answerCall', jest.fn());

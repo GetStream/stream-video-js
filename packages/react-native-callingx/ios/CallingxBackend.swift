@@ -51,7 +51,7 @@ protocol CallingxBackend: AnyObject {
     func setCurrentCallActive(_ callId: String) -> Bool
     func setMutedCall(_ callId: String, isMuted: Bool) -> Bool
     func setOnHoldCall(_ callId: String, isOnHold: Bool) -> Bool
-    func startCall(callId: String, phoneNumber: String, callerName: String, hasVideo: Bool)
+    func startCall(callId: String, phoneNumber: String, callerName: String, hasVideo: Bool, completion: ((Bool) -> Void)?)
     func updateDisplay(callId: String, phoneNumber: String, callerName: String) -> Bool
     func fulfillAnswerCallAction(_ callId: String, didFail: Bool)
     func fulfillEndCallAction(_ callId: String, didFail: Bool)

@@ -401,7 +401,7 @@ final class LiveCommunicationKitBackend: CallingxBackend {
 
     // MARK: - Call Management
     /// Performs a conversation action through the manager. On failure, resets the call's
-    /// action-source flags (the delegate never ran for it) and drops a call that failed to start or end.
+    /// action-source flags (the delegate never ran for it) and drops a call that failed to end.
     private func performConversationAction(_ action: ConversationAction) {
         guard let manager = conversationManager else {
             CallingxLog.core.errorPublic("[performConversationAction] no conversation manager")
@@ -422,7 +422,7 @@ final class LiveCommunicationKitBackend: CallingxBackend {
                 }
                 if let call = self?.uuidStorage?.getCallByUUID(action.conversationUUID) {
                     call.resetAllSelfFlags()
-                    if action is StartConversationAction || action is EndConversationAction {
+                    if action is EndConversationAction {
                         self?.uuidStorage?.removeCid(call.cid)
                         self?.applyPendingConversationManagerConfiguration()
                     }
@@ -534,22 +534,24 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         callId: String,
         phoneNumber: String,
         callerName: String,
-        hasVideo: Bool
+        hasVideo: Bool,
+        completion: ((Bool) -> Void)?
     ) {
         CallingxLog.core.debugPublic("[startCall] callId = \(callId), phoneNumber = \(phoneNumber)")
 
-        guard let storage = uuidStorage else { return }
-
-        if storage.containsCid(callId) {
-            CallingxLog.core.debugPublic("[startCall] Call \(callId) is already registered")
+        guard let storage = uuidStorage else {
+            completion?(false)
             return
         }
 
         // Pick up configuration changes; deferred while a call is tracked.
         applyConversationManagerConfiguration()
 
-        let call = storage.getOrCreateCall(forCid: callId, isOutgoing: true)
-        call.markStartedConnecting() // outgoing: reported as .conversationStartedConnecting in the delegate
+        guard let call = storage.beginStart(forCid: callId, completion: completion) else { return }
+        guard let manager = conversationManager else {
+            storage.completeStart(uuid: call.uuid, accepted: false)
+            return
+        }
 
         let callHandle = makeRemoteHandle(
             handleType: Settings.getSettings()["handleType"] as? String,
@@ -559,11 +561,25 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         pendingActionsQueue.sync {
             outgoingCallPhoneNumbers[call.uuid] = phoneNumber
         }
-        performConversationAction(StartConversationAction(
+        let action = StartConversationAction(
             conversationUUID: call.uuid,
             handles: [callHandle],
             isVideo: hasVideo
-        ))
+        )
+        Task {
+            do {
+                try await manager.perform([action])
+                storage.completeStart(uuid: call.uuid, accepted: true)
+            } catch {
+                CallingxLog.core.errorPublic("[startCall] Error requesting start: \(error)")
+                pendingActionsQueue.sync {
+                    _ = pendingOutgoingConversationReports.removeValue(forKey: call.uuid)
+                    _ = outgoingCallPhoneNumbers.removeValue(forKey: call.uuid)
+                }
+                storage.completeStart(uuid: call.uuid, accepted: false)
+                applyPendingConversationManagerConfiguration()
+            }
+        }
     }
 
     func updateDisplay(

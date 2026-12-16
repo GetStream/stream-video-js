@@ -194,6 +194,19 @@
   resolve(@YES);
 }
 
+- (void)startCallWithResult:(NSString *)callId
+                phoneNumber:(NSString *)phoneNumber
+                 callerName:(NSString *)callerName
+                   hasVideo:(BOOL)hasVideo
+                    resolve:(RCTPromiseResolveBlock)resolve
+                     reject:(RCTPromiseRejectBlock)reject {
+  [_moduleImpl startCallWithCallId:callId
+                     phoneNumber:phoneNumber
+                      callerName:callerName
+                        hasVideo:hasVideo
+                         resolve:resolve];
+}
+
 - (NSNumber *)answerIncomingCall:(NSString *)callId {
   return @([_moduleImpl answerIncomingCall:callId]);
 }
