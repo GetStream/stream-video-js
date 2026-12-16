@@ -38,6 +38,10 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     private let busyTonePlayer = BusyTonePlayer()
     /// Broadcast screen-share audio receiver.
     private var screenAudioCapture: ScreenAudioCapture?
+    private let screenShareAudioLock = NSLock()
+    private let screenShareAudioSource = NSObject()
+    private var isScreenShareAudioMixing = false
+    private var isScreenShareAudioInvalidated = false
 
     @objc public override init() {
         super.init()
@@ -55,6 +59,10 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
         clearScreenshareEventObserver()
         clearDeviceStateObservers()
         busyTonePlayer.invalidate()
+        screenShareAudioLock.withLock {
+            isScreenShareAudioInvalidated = true
+            stopScreenShareAudioMixing()
+        }
     }
 
     // MARK: - Screen share (Darwin broadcast notifications)
@@ -316,6 +324,14 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
         resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
+        screenShareAudioLock.withLock {
+            guard !isScreenShareAudioInvalidated, !isScreenShareAudioMixing else { return }
+            startScreenShareAudioMixing()
+        }
+        resolve(nil)
+    }
+
+    private func startScreenShareAudioMixing() {
         let webRTCModule = webRTCModuleProvider?()
         let options = WebRTCModuleOptions.sharedInstance()
         let mixer = webRTCModule?.audioDeviceModule?.screenShareAudioMixer
@@ -342,7 +358,10 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
             capture.start()
         }
 
-        resolve(nil)
+        isScreenShareAudioMixing = true
+        if mixer != nil, options.audioProcessingModule is RTCDefaultAudioProcessingModule {
+            notifyCallingxScreenShareAudioMixing(true)
+        }
     }
 
     @objc(stopScreenShareAudioMixing:reject:)
@@ -350,6 +369,15 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
         resolve: @escaping RCTPromiseResolveBlock,
         reject: @escaping RCTPromiseRejectBlock
     ) {
+        screenShareAudioLock.withLock {
+            stopScreenShareAudioMixing()
+        }
+        resolve(nil)
+    }
+
+    private func stopScreenShareAudioMixing() {
+        guard isScreenShareAudioMixing else { return }
+        isScreenShareAudioMixing = false
         let webRTCModule = webRTCModuleProvider?()
         let options = WebRTCModuleOptions.sharedInstance()
 
@@ -367,7 +395,14 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
             apm.capturePostProcessingDelegate = nil
         }
 
-        resolve(nil)
+        notifyCallingxScreenShareAudioMixing(false)
+    }
+
+    private func notifyCallingxScreenShareAudioMixing(_ enabled: Bool) {
+        let selector = NSSelectorFromString("setScreenShareAudioMixing:source:")
+        guard let bridge = NSClassFromString("Callingx.CallingxSessionOwnership") as? NSObject.Type,
+              bridge.responds(to: selector) else { return }
+        _ = (bridge as AnyObject).perform(selector, with: NSNumber(value: enabled), with: screenShareAudioSource)
     }
 
     // MARK: - Track recording
