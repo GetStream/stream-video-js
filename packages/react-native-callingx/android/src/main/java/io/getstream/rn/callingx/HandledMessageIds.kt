@@ -28,6 +28,18 @@ internal class HandledMessageIds(private val maxSize: Int = DEFAULT_MAX_SIZE) {
     }
   }
 
+  /**
+   * Forgets [messageId], so a later copy of the same push is handled again. For releasing an id that
+   * [markHandled] reserved when the work it guarded could not be done and should be retried. No-op
+   * for a null id or one that isn't recorded.
+   */
+  fun remove(messageId: String?) {
+    if (messageId == null) return
+    synchronized(ids) {
+      ids.remove(messageId)
+    }
+  }
+
   companion object {
     const val DEFAULT_MAX_SIZE = 10
   }

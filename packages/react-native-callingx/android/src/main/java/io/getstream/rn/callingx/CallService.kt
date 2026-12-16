@@ -90,7 +90,16 @@ class CallService : Service() {
          */
         @Volatile internal var isRunning: Boolean = false
 
-        fun startIncomingCallFromPush(context: Context, data: Map<String, String>) {
+        /**
+         * Starts the incoming-call foreground service for a ring push.
+         *
+         * Returns `false` only when the foreground-service start was attempted and threw, so the
+         * caller can release the push's message id and let a later copy of the same push retry.
+         * Returns `true` otherwise: the call was started, or it was deliberately not started
+         * (notifications can't be posted, a call is already up with rejectCallWhenBusy, or no call
+         * id), where a later copy would reach the same outcome and shouldn't retry.
+         */
+        fun startIncomingCallFromPush(context: Context, data: Map<String, String>): Boolean {
             debugLog(TAG, "[service] startIncomingCallFromPush: Starting incoming call from push")
 
             // Check if we are allowed to post call notifications (moved from JS layer).
@@ -105,7 +114,7 @@ class CallService : Service() {
                         TAG,
                         "[service] startIncomingCallFromPush: Cannot post notifications, skipping incoming call"
                 )
-                return
+                return true
             }
 
             val shouldRejectCallWhenBusy = SettingsStore.shouldRejectCallWhenBusy(context)
@@ -114,7 +123,7 @@ class CallService : Service() {
                         TAG,
                         "[service] startIncomingCallFromPush: Registered call found and rejectCallWhenBusy is enabled, skipping incoming call"
                 )
-                return
+                return true
             }
 
             val callCid = data["call_cid"]
@@ -123,7 +132,7 @@ class CallService : Service() {
                         TAG,
                         "[service] startIncomingCallFromPush: Call CID is null or empty, skipping"
                 )
-                return
+                return true
             }
 
             val createdName = data["created_by_display_name"].orEmpty()
@@ -155,7 +164,9 @@ class CallService : Service() {
                         e
                 )
                 CallRegistrationStore.removeTrackedCall(callCid)
+                return false
             }
+            return true
         }
     }
 

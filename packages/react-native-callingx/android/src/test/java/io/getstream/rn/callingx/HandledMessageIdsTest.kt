@@ -65,6 +65,37 @@ class HandledMessageIdsTest {
   }
 
   @Test
+  fun `a removed message is handled again`() {
+    val ids = HandledMessageIds()
+    ids.markHandled("0:1")
+
+    ids.remove("0:1")
+
+    assertTrue(ids.markHandled("0:1"))
+  }
+
+  @Test
+  fun `removing a message that was never handled does nothing`() {
+    val ids = HandledMessageIds()
+
+    ids.remove("0:1")
+
+    // Nothing was recorded, so the message still counts as new.
+    assertTrue(ids.markHandled("0:1"))
+  }
+
+  @Test
+  fun `removing a null id does nothing`() {
+    val ids = HandledMessageIds()
+    ids.markHandled("0:1")
+
+    ids.remove(null)
+
+    // 0:1 is left untouched.
+    assertFalse(ids.markHandled("0:1"))
+  }
+
+  @Test
   fun `the same message passed in from many threads at once is handled once`() {
     val ids = HandledMessageIds()
     val threads = 8

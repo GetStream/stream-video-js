@@ -103,7 +103,14 @@ object StreamMessagingHelper {
         return
     }
 
-    CallService.startIncomingCallFromPush(context.applicationContext, data)
+    // The id was reserved above, before starting, so a duplicate that arrives while startup is in
+    // progress is rejected. If the foreground-service start throws, release it so a later copy of
+    // the same push can retry — the call never showed, so that copy is the first real ring, not a
+    // duplicate. A deliberate skip (notifications off, already busy) keeps the id, so a duplicate of
+    // it stays skipped.
+    if (!CallService.startIncomingCallFromPush(context.applicationContext, data)) {
+      handledMessageIds.remove(remoteMessage.messageId)
+    }
   }
 
   /**
