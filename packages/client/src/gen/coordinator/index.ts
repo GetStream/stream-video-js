@@ -56,6 +56,20 @@ export interface APIError {
   unrecoverable?: boolean;
 }
 /**
+ * AcceptCallRequest is the payload for accepting a call.
+ * @export
+ * @interface AcceptCallRequest
+ */
+export interface AcceptCallRequest {
+  /**
+   * The ring this accept answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. When it names no pending ring of the call that rang the user, the newest such ring is accepted
+   * @type {string}
+   * @memberof AcceptCallRequest
+   */
+  ring_id?: string;
+}
+
+/**
  * AcceptCallResponse is the payload for accepting a call.
  * @export
  * @interface AcceptCallResponse
@@ -2095,6 +2109,12 @@ export interface CallRingEvent {
    * @memberof CallRingEvent
    */
   members: Array<MemberResponse>;
+  /**
+   * Identifies this ring of the call session
+   * @type {string}
+   * @memberof CallRingEvent
+   */
+  ring_id?: string;
   /**
    * Call session ID
    * @type {string}
@@ -5423,6 +5443,12 @@ export interface GetOrCreateCallResponse {
    * @memberof GetOrCreateCallResponse
    */
   own_capabilities: Array<OwnCapability>;
+  /**
+   * The ring this request sent, when it had ring: true and a ring went out. Send it back as ring_id on join, accept and reject
+   * @type {string}
+   * @memberof GetOrCreateCallResponse
+   */
+  ring_id?: string;
 }
 /**
  *
@@ -6113,6 +6139,12 @@ export interface JoinCallRequest {
    */
   ring?: boolean;
   /**
+   * The ring this join answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. Recorded against that ring; ignored when it names no ring of this call that rang the user
+   * @type {string}
+   * @memberof JoinCallRequest
+   */
+  ring_id?: string;
+  /**
    *
    * @type {boolean}
    * @memberof JoinCallRequest
@@ -6167,6 +6199,12 @@ export interface JoinCallResponse {
    * @memberof JoinCallResponse
    */
   own_capabilities: Array<OwnCapability>;
+  /**
+   * The ring this join sent, when the request had ring: true and a ring went out. Send it back as ring_id on join, accept and reject
+   * @type {string}
+   * @memberof JoinCallResponse
+   */
+  ring_id?: string;
   /**
    *
    * @type {StatsOptions}
@@ -8546,6 +8584,12 @@ export interface RejectCallRequest {
    * @memberof RejectCallRequest
    */
   reason?: string;
+  /**
+   * The ring this reject answers, from the ring_id of the call.ring event or of the ring, get-or-create or join response. When it names no pending ring of the call that rang the user, the newest such ring is rejected
+   * @type {string}
+   * @memberof RejectCallRequest
+   */
+  ring_id?: string;
 }
 /**
  *
@@ -8897,6 +8941,12 @@ export interface RingCallResponse {
    * @memberof RingCallResponse
    */
   members_ids: Array<string>;
+  /**
+   * The ring this call created, for correlating the accept, reject and missed outcomes that follow
+   * @type {string}
+   * @memberof RingCallResponse
+   */
+  ring_id?: string;
 }
 /**
  *
