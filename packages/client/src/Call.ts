@@ -292,6 +292,11 @@ export class Call {
   private readonly dispatcher = new Dispatcher();
 
   private clientPublishOptions?: ClientPublishOptions;
+  /**
+   * The transcode intent set with {@link setTranscodeModeEnabled}; undefined until
+   * the app calls it, so a `transcode` passed to {@link join} is kept.
+   */
+  private transcodeMode?: boolean;
   private currentPublishOptions?: PublishOption[];
   private statsReportingIntervalInMs: number = 2000;
   private statsReporter?: StatsReporter;
@@ -1350,6 +1355,13 @@ export class Call {
       // live call is refused without tearing that call down.
       if ([CallingState.JOINED, CallingState.JOINING].includes(callingState)) {
         throw new Error(`Illegal State: call.join() shall be called only once`);
+      }
+
+      // The transcode intent is fixed for this join here, in the join data
+      // that every rejoin and migration of this call sends again, so a later
+      // setTranscodeModeEnabled() can't change it mid-call.
+      if (this.transcodeMode !== undefined) {
+        data.transcode = this.transcodeMode;
       }
 
       // snapshot before the first await: a leave() landing at any point from
@@ -3173,6 +3185,45 @@ export class Call {
     }
     this.tracer.trace('updatePublishOptions', options);
     this.clientPublishOptions = { ...this.clientPublishOptions, ...options };
+  };
+
+  /**
+   * Declares the intent to join in WebRTC transcode (broadcaster) mode.
+   *
+   * In this mode the client publishes a single high-quality video layer, and a
+   * server-side transcoder builds the quality ladder from it. Viewers receive
+   * the transcoder's ladder in the publisher's place, under the publisher's
+   * own user; the publisher sees itself as usual and never its transcoder.
+   *
+   * This is only an intent, sent as `transcode` in the coordinator join
+   * request. The backend grants the mode only when the call's
+   * `settings.transcoding.mode` is `available` and the user has the
+   * `transcode-call` capability. `auto-on` grants it without the intent and
+   * `disabled` refuses it. It is never granted on an end-to-end encrypted
+   * call. When it is granted, the SFU's publish options pin the publisher to
+   * one spatial and one temporal layer; the client needs no other change.
+   *
+   * Call it before {@link join}. The value is fixed when `join()` starts and
+   * kept for every rejoin and migration of that join; a change after that
+   * applies at the next `join()`.
+   *
+   * @internal
+   * @param enabled whether to ask for transcode mode.
+   */
+  setTranscodeModeEnabled = (enabled: boolean) => {
+    const { callingState } = this.state;
+    if (
+      callingState !== CallingState.UNKNOWN &&
+      callingState !== CallingState.IDLE &&
+      callingState !== CallingState.RINGING &&
+      callingState !== CallingState.LEFT
+    ) {
+      this.logger.warn(
+        'setTranscodeModeEnabled() during a call applies at the next join(); this call keeps the mode it joined with',
+      );
+    }
+    this.tracer.trace('setTranscodeModeEnabled', enabled);
+    this.transcodeMode = enabled;
   };
 
   /**
