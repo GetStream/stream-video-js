@@ -187,13 +187,25 @@ export const servicesThatGotTheRingPush = (lines: string[]) => {
 };
 
 /**
- * Asserts that the app's own service, not callingx's, got the `call.ring` push, exactly once. Run
- * after {@link assertRingPushHandledOnce}, which waits for the push.
+ * Asserts that the app's own service, not callingx's, got the `call.ring` push, exactly once.
+ *
+ * The app's own service delivers the push through its own `onMessageReceived`, a path separate from
+ * callingx's receiver. That callback can log after the receiver has already handled the push, so
+ * this waits for the service callback to show up before counting, instead of reading the count once:
+ * the receiver being done doesn't mean the service callback has run yet.
  */
-export const assertAppMessagingServiceGotTheRingPush = (logs: {
+export const assertAppMessagingServiceGotTheRingPush = async (logs: {
   lines: string[];
 }) => {
-  const got = servicesThatGotTheRingPush(logs.lines);
+  const deadline = Date.now() + 10_000;
+  let got = servicesThatGotTheRingPush(logs.lines);
+  while (got.appService < 1 && Date.now() < deadline) {
+    await sleep(500);
+    got = servicesThatGotTheRingPush(logs.lines);
+  }
+  // A wrong delivery to callingx's service, or a second copy, would show up right after.
+  await sleep(2_000);
+  got = servicesThatGotTheRingPush(logs.lines);
   if (got.appService !== 1 || got.streamService !== 0) {
     throw new Error(
       `Expected only the app's own messaging service to get the ring push. ` +
