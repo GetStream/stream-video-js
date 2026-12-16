@@ -1203,23 +1203,32 @@ describe('AudioSessionDiagnosticsTracer', () => {
     );
   });
 
-  it('does not trace a session timeout when callingx owns the session', async () => {
-    adm.getEngineState.mockResolvedValue({
-      ...healthyEngine,
-      sessionActive: false,
-    });
-    iosCallManager.getAudioSessionState.mockReturnValue({
-      ...sessionState,
-      callingxOwnsSession: true,
-    });
-    const call = makeCall();
-    call.status$.next('disabled');
-    call.callingState$.next(CallingState.JOINED);
-    mockUseCall.mockReturnValue(call);
-    render(<AudioSessionDiagnosticsTracer />);
-    await advance(10000);
+  it.each(['inactive', 'active', 'interrupted', 'activated'])(
+    'checks a callingx session once without taking over audio (%s)',
+    async (scenario) => {
+      const callingx = mockCallingx();
+      iosCallManager.getAudioSessionState.mockReturnValue({
+        ...sessionState,
+        callingxOwnsSession: true,
+        isActive: scenario === 'active',
+      });
+      const call = makeCall();
+      call.status$.next('disabled');
+      call.callingState$.next(CallingState.JOINED);
+      mockUseCall.mockReturnValue(call);
+      render(<AudioSessionDiagnosticsTracer />);
+      if (scenario === 'interrupted') interruptionListener({ phase: 'began' });
+      if (scenario === 'activated') callingx.didActivateAudioSession?.();
+      await advance(20000);
 
-    expect(tracesOf(call, 'audio.session.timeout')).toEqual([]);
-    expect(adm.getEngineState).not.toHaveBeenCalled();
-  });
+      expect(tracesOf(call, 'audio.session.timeout')).toEqual(
+        scenario === 'inactive'
+          ? [{ category: 'PlayAndRecord', callingxOwnsSession: true }]
+          : [],
+      );
+      expect(iosCallManager.reactivateAudioSession).not.toHaveBeenCalled();
+      expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
+      expect(call.rejoinForAudioEngineRecovery).not.toHaveBeenCalled();
+    },
+  );
 });

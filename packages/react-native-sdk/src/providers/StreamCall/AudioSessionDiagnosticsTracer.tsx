@@ -78,7 +78,7 @@ const isMicPermissionGranted = async () => {
  * measurable.
  *
  * It also traces the ADM engine errors (the actual failure reasons), and an
- * `audio.session.timeout` when the SDK-owned audio session is still inactive
+ * `audio.session.timeout` when the audio session is still inactive
  * {@link SESSION_TIMEOUT_MS} after joining.
  */
 export const AudioSessionDiagnosticsTracer = () => {
@@ -428,11 +428,21 @@ export const AudioSessionDiagnosticsTracer = () => {
 
     // same name as the stream-video-swift trace; trace only, a rejoin would
     // not activate a session that iOS refuses to activate
+    let sawActivation = false;
     const checkSessionActive = async () => {
       if (call.state.callingState !== CallingState.JOINED) return;
-      // CallKit activates a callingx-owned session, possibly much later
       try {
-        if (callManager.ios.getAudioSessionState().callingxOwnsSession) return;
+        const session = callManager.ios.getAudioSessionState();
+        if (session.callingxOwnsSession) {
+          // Activation can arrive late. Observe only, never take over from iOS.
+          if (!sawActivation && !interrupted && session.isActive === false) {
+            call.tracer.trace('audio.session.timeout', {
+              category: session.category,
+              callingxOwnsSession: true,
+            });
+          }
+          return;
+        }
       } catch (error: unknown) {
         logger.warn('failed to read the audio session state', error);
       }
@@ -510,6 +520,7 @@ export const AudioSessionDiagnosticsTracer = () => {
             'didActivateAudioSession',
             // delayed so the activation-driven engine start can run first
             () => {
+              sawActivation = true;
               interrupted = false;
               onReleaseSignal();
               scheduleCheck('audioSessionActivated', 1000);
