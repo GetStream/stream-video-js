@@ -39,25 +39,14 @@ do not need to configure anything for ringing.
 
 **FCM token updates.** Android delivers `onNewToken` only to the single winning
 `FirebaseMessagingService`. If your app has its own FCM service (such as
-`expo-notifications` or `@react-native-firebase/messaging`), that service wins,
-so Stream's own service never sees the rotated token. To keep tokens in sync the
-plugin auto-detects that service and generates a small subclass of it,
-`StreamVideoMessagingService`, that forwards the token to Stream and still calls
-`super` so your own handling runs. The generated subclass only overrides
-`onNewToken` — ring is handled by `StreamMessagingReceiver`, as described above,
-so it never touches `onMessageReceived`.
+`expo-notifications` or `@react-native-firebase/messaging`), that service wins
+over Stream's `StreamMessagingService` (priority `-107`). You still do not need
+to configure anything: the SDK registers the current FCM token with Stream when
+the user connects and again every time the app returns to the foreground, so a
+rotated token reaches Stream without any native code.
 
-You usually do not configure anything:
-
-- **Your app has no other FCM service** — Stream's `StreamMessagingService`
-  (priority `-107`) is the only one, wins, and forwards the token automatically.
-- **`expo-notifications` or `@react-native-firebase/messaging` is installed** —
-  the plugin auto-detects it and generates the token-forwarding subclass for you.
-
-Use the `androidMessagingServiceBaseClass` plugin option to point at a specific
-`FirebaseMessagingService` (a fully-qualified class name), or set it to `null`
-to opt out of the generated subclass entirely. If you opt out and your own
-service wins, forward the token yourself with one line:
+To send a rotated token to Stream the moment it changes, forward it from your
+own service's `onNewToken`:
 
 ```kotlin
 override fun onNewToken(token: String) {
@@ -65,9 +54,6 @@ override fun onNewToken(token: String) {
   // ... plus your own SDKs
 }
 ```
-
-The SDK also re-registers the current token on every app start, so even without
-that line tokens still sync — just delayed to the next start.
 
 ### iOS
 

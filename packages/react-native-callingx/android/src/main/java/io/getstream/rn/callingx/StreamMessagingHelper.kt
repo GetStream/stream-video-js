@@ -19,7 +19,8 @@ import io.getstream.rn.callingx.utils.SettingsStore
  *
  * Token updates only reach the winning service. [StreamMessagingService] is declared at priority
  * `-107`, so when your app has its own service, forward the token from it for immediate updates
- * (the SDK also registers the current token on every start):
+ * (the SDK also registers the current token when the user connects and whenever the app returns to
+ * the foreground):
  * ```
  * class AppMessagingService : FirebaseMessagingService() {
  *   override fun onNewToken(token: String) {

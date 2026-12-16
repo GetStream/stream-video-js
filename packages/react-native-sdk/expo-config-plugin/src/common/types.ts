@@ -27,38 +27,5 @@ export type ConfigProps =
        * `res/raw` with normalized names; reference them by name from the hook.
        */
       androidCallSounds?: string | string[];
-      /**
-       * Controls the Android FCM messaging-service that the plugin generates to
-       * forward rotated FCM tokens to Stream.
-       *
-       * Incoming `call.ring` pushes do NOT depend on this option: they are
-       * handled by `StreamMessagingReceiver` (declared in the
-       * `react-native-callingx` library manifest, which merges into your app),
-       * which receives the push through the `com.google.android.c2dm.intent.RECEIVE`
-       * broadcast that reaches every receiver whichever `FirebaseMessagingService`
-       * wins. The generated service only overrides `onNewToken` (to forward the
-       * token), never `onMessageReceived`.
-       *
-       * Android delivers `onNewToken` only to the single winning
-       * `FirebaseMessagingService`. If the app has its own FCM service (such as
-       * `expo-notifications` or `@react-native-firebase/messaging`), the plugin
-       * generates a subclass of it, makes that subclass the single
-       * `MESSAGING_EVENT` handler, and the subclass forwards the token to Stream
-       * while still calling `super` so the app's own handling runs.
-       *
-       * - **omitted** — auto-detect: if `expo-notifications` or
-       *   `@react-native-firebase/messaging` is installed, the plugin generates a
-       *   token-forwarding subclass of its service
-       *   (`expo.modules.notifications.service.ExpoFirebaseMessagingService` is
-       *   preferred if both are present); if neither is installed, nothing is
-       *   generated and Stream's own `StreamMessagingService` (priority `-107`)
-       *   forwards the token.
-       * - **`null`** — opt out: no generated service, even when a known FCM
-       *   service is installed.
-       * - **a fully-qualified class name** (package + class) — generate a subclass
-       *   of that specific `FirebaseMessagingService`, e.g.
-       *   `"io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService"`.
-       */
-      androidMessagingServiceBaseClass?: string | null;
     }
   | undefined;
