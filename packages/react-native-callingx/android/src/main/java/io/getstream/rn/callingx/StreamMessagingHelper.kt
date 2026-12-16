@@ -108,7 +108,7 @@ object StreamMessagingHelper {
     // the same push can retry — the call never showed, so that copy is the first real ring, not a
     // duplicate. A deliberate skip (notifications off, already busy) keeps the id, so a duplicate of
     // it stays skipped.
-    if (!CallService.startIncomingCallFromPush(context.applicationContext, data)) {
+    if (CallService.startIncomingCallFromPush(context.applicationContext, data) == PushStartResult.FAILED) {
       handledMessageIds.remove(remoteMessage.messageId)
     }
   }
