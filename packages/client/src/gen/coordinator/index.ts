@@ -2613,6 +2613,12 @@ export interface CallSettingsRequest {
   thumbnails?: ThumbnailsSettingsRequest;
   /**
    *
+   * @type {TranscodingSettingsRequest}
+   * @memberof CallSettingsRequest
+   */
+  transcoding?: TranscodingSettingsRequest;
+  /**
+   *
    * @type {TranscriptionSettingsRequest}
    * @memberof CallSettingsRequest
    */
@@ -2726,6 +2732,12 @@ export interface CallSettingsResponse {
    * @memberof CallSettingsResponse
    */
   thumbnails: ThumbnailsSettingsResponse;
+  /**
+   *
+   * @type {TranscodingSettingsResponse}
+   * @memberof CallSettingsResponse
+   */
+  transcoding: TranscodingSettingsResponse;
   /**
    *
    * @type {TranscriptionSettingsResponse}
@@ -6145,6 +6157,12 @@ export interface JoinCallRequest {
    */
   ring_id?: string;
   /**
+   * whether the client intends to publish a single high-quality layer for server-side transcoding; only honoured when the call's transcoding mode is available
+   * @type {boolean}
+   * @memberof JoinCallRequest
+   */
+  transcode?: boolean;
+  /**
    *
    * @type {boolean}
    * @memberof JoinCallRequest
@@ -6788,6 +6806,7 @@ export const OwnCapability = {
   STOP_RAW_RECORD_CALL: 'stop-raw-record-call',
   STOP_RECORD_CALL: 'stop-record-call',
   STOP_TRANSCRIPTION_CALL: 'stop-transcription-call',
+  TRANSCODE_CALL: 'transcode-call',
   UPDATE_CALL: 'update-call',
   UPDATE_CALL_MEMBER: 'update-call-member',
   UPDATE_CALL_PERMISSIONS: 'update-call-permissions',
@@ -10401,6 +10420,58 @@ export interface TrackStatsResponse {
    */
   track_type: string;
 }
+/**
+ *
+ * @export
+ * @interface TranscodingSettingsRequest
+ */
+export interface TranscodingSettingsRequest {
+  /**
+   * Server-side WebRTC transcoding mode. One of: available, disabled, auto-on
+   * @type {string}
+   * @memberof TranscodingSettingsRequest
+   */
+  mode?: TranscodingSettingsRequestModeEnum;
+}
+
+/**
+ * @export
+ */
+export const TranscodingSettingsRequestModeEnum = {
+  AVAILABLE: 'available',
+  DISABLED: 'disabled',
+  AUTO_ON: 'auto-on',
+} as const;
+
+export type TranscodingSettingsRequestModeEnum =
+  (typeof TranscodingSettingsRequestModeEnum)[keyof typeof TranscodingSettingsRequestModeEnum];
+
+/**
+ * TranscodingSettings is the payload for server-side WebRTC transcoding settings
+ * @export
+ * @interface TranscodingSettingsResponse
+ */
+export interface TranscodingSettingsResponse {
+  /**
+   * the resolved server-side WebRTC transcoding mode for the call
+   * @type {string}
+   * @memberof TranscodingSettingsResponse
+   */
+  mode: TranscodingSettingsResponseModeEnum;
+}
+
+/**
+ * @export
+ */
+export const TranscodingSettingsResponseModeEnum = {
+  AVAILABLE: 'available',
+  DISABLED: 'disabled',
+  AUTO_ON: 'auto-on',
+} as const;
+
+export type TranscodingSettingsResponseModeEnum =
+  (typeof TranscodingSettingsResponseModeEnum)[keyof typeof TranscodingSettingsResponseModeEnum];
+
 /**
  *
  * @export
