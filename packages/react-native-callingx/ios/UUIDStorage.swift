@@ -5,6 +5,7 @@ import Foundation
     private var callsByCid: [String: CallingxCall] = [:]
     /// Reverse lookup: lowercased UUID string -> CallingxCall
     private var callsByUUID: [String: CallingxCall] = [:]
+    private var answerRequests: [UUID: [(Bool) -> Void]] = [:]
     private let queue = DispatchQueue(label: "com.stream.uuidstorage", attributes: [])
 
     /// UUIDs of the system's live calls, supplied by the backend (`CallingxBackend.liveCallUUIDs()`).
@@ -105,25 +106,98 @@ import Foundation
     }
 
     public func removeCid(_ cid: String) {
-        queue.sync {
-            if let call = callsByCid[cid] {
-                let uuidString = call.uuid.uuidString.lowercased()
-                callsByUUID.removeValue(forKey: uuidString)
-                callsByCid.removeValue(forKey: cid)
-                CallingxLog.uuid.debugPublic("removeCid: removed cid \(cid) with UUID \(uuidString)")
-            } else {
-                CallingxLog.uuid.debugPublic("removeCid: no UUID found for cid \(cid)")
-            }
+        removeCall(forCid: cid, matching: nil)
+    }
+
+    @nonobjc @discardableResult
+    func removeCall(forCid cid: String, matching uuid: UUID?) -> CallingxCall? {
+        let (call, completions) = queue.sync { () -> (CallingxCall?, [(Bool) -> Void]) in
+            guard let call = callsByCid[cid], uuid == nil || call.uuid == uuid else { return (nil, []) }
+            removeRegistration(call)
+            return (call, answerRequests.removeValue(forKey: call.uuid) ?? [])
         }
+        completions.forEach { $0(false) }
+        return call
+    }
+
+    /// Called with the storage queue held.
+    private func removeRegistration(_ call: CallingxCall) {
+        let uuidString = call.uuid.uuidString.lowercased()
+        callsByUUID.removeValue(forKey: uuidString)
+        callsByCid.removeValue(forKey: call.cid)
+        CallingxLog.uuid.debugPublic("removeCid: removed cid \(call.cid) with UUID \(uuidString)")
     }
 
     public func removeAllObjects() {
-        queue.sync {
+        let completions = queue.sync {
             let count = callsByCid.count
+            let completions = answerRequests.values.flatMap { $0 }
+            answerRequests.removeAll()
             callsByCid.removeAll()
             callsByUUID.removeAll()
             CallingxLog.uuid.debugPublic("removeAllObjects: cleared \(count) entries")
+            return completions
         }
+        completions.forEach { $0(false) }
+    }
+
+    // MARK: - Incoming answer requests
+
+    @nonobjc
+    func beginAnswer(uuid: UUID, actionID: UUID, completion: ((Bool) -> Void)?) -> Bool {
+        let (shouldRequest, result) = queue.sync { () -> (Bool, Bool?) in
+            guard let call = callsByUUID[uuid.uuidString.lowercased()], !call.hasEnded else {
+                return (false, false)
+            }
+            if call.isConnected { return (false, true) }
+            if answerRequests[uuid] != nil {
+                if let completion { answerRequests[uuid]?.append(completion) }
+                return (false, nil)
+            }
+            if call.isAnswered { return (false, true) }
+
+            call.appAnswerActionID = actionID
+            call.markSelfAnswered()
+            call.markStartedConnecting()
+            answerRequests[uuid] = completion.map { [$0] } ?? []
+            return (true, nil)
+        }
+        if let result { completion?(result) }
+        return shouldRequest
+    }
+
+    @nonobjc
+    func markAnswerPerformed(uuid: UUID, actionID: UUID) -> (CallingxCall, Bool)? {
+        return queue.sync {
+            guard let call = callsByUUID[uuid.uuidString.lowercased()], !call.hasEnded else { return nil }
+            let appInitiated = call.appAnswerActionID == actionID
+            if appInitiated {
+                call.appAnswerActionID = nil
+                call.resetSelfAnswered()
+            }
+            // This must precede the JS event, which may start a join while the system
+            // action is still waiting for fulfillment.
+            call.markConnected()
+            return (call, appInitiated)
+        }
+    }
+
+    @nonobjc
+    func completeAnswer(uuid: UUID, accepted: Bool, reportEnded: (UUID) -> Void) {
+        let (completions, succeeded, shouldReportEnded) = queue.sync { () -> ([(Bool) -> Void], Bool, Bool) in
+            guard let completions = answerRequests.removeValue(forKey: uuid),
+                  let call = callsByUUID[uuid.uuidString.lowercased()] else { return ([], false, false) }
+            if call.hasEnded { return (completions, false, false) }
+            // A system answer may have performed while the app's request was pending.
+            if accepted || call.isConnected { return (completions, true, false) }
+
+            call.markEnded()
+            call.resetSelfAnswered()
+            removeRegistration(call)
+            return (completions, false, true)
+        }
+        if shouldReportEnded { reportEnded(uuid) }
+        completions.forEach { $0(succeeded) }
     }
 
     public func count() -> Int {

@@ -813,7 +813,7 @@ describe('Call lifecycle wiring', () => {
         cid: call.cid,
         defaultDevice: 'speaker',
         isOwnTracksLoopbackAllowed: false,
-        callingxStartRequested: false,
+        callingxOwnsSession: undefined,
       });
       expect(configure).toHaveBeenCalledWith(expect.anything(), {
         publish: true,

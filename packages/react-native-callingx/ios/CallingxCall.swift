@@ -15,6 +15,8 @@ import Foundation
 
     /// Whether answerIncomingCall was initiated from the app (vs system UI)
     public private(set) var isSelfAnswered: Bool = false
+    // UUIDStorage serializes app answer requests and matches their delegate actions by ID.
+    var appAnswerActionID: UUID?
     /// Whether endCall was initiated from the app (vs system UI)
     public private(set) var isSelfEnded: Bool = false
     // Mute action-source attribution is tracked per-action by UUID in `CallingxImpl`

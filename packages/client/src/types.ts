@@ -436,7 +436,7 @@ type StreamRNVideoSDKCallManagerStartParams =
   StreamRNVideoSDKCallManagerRingingParams & {
     cid: string;
     isOwnTracksLoopbackAllowed?: boolean;
-    callingxStartRequested?: boolean;
+    callingxOwnsSession?: boolean | void;
     /**
      * The default audio output derived from the call settings
      * (`getRNDefaultAudioDevice`); the stored call manager config may override it.
@@ -476,6 +476,9 @@ type StreamRNVideoSDKCallingX = {
   /** Releases native calling resources after this client's calls have left. */
   terminateClient?: () => Promise<void>;
   /**
+   * An iOS ownership result can override a lagging system observer. When the
+   * bridge has no result, the call manager checks tracking at start.
+   *
    * @param isCancelled - polled around the bridge's waits: registration is
    *   skipped, or undone, when it returns true. Supplied by the join attempt
    *   because the call's own state cannot distinguish a fresh join starting
@@ -485,7 +488,7 @@ type StreamRNVideoSDKCallingX = {
     call: Call,
     activeCalls: Call[],
     isCancelled?: () => boolean,
-  ) => Promise<'startRequested' | void>;
+  ) => Promise<boolean | void>;
   endCall: (
     call: Call,
     reason?: StreamRNVideoSDKEndCallReason,

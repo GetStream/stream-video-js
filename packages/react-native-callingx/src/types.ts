@@ -110,6 +110,9 @@ export interface ICallingxModule {
    */
   answerIncomingCall(callId: string): void;
 
+  /** @internal */
+  answerIncomingCallWithResult?(callId: string): Promise<boolean | void>;
+
   startCall(
     callId: string,
     phoneNumber: string,

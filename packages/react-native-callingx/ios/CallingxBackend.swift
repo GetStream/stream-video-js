@@ -46,7 +46,7 @@ protocol CallingxBackend: AnyObject {
 
     // MARK: - Call management
 
-    func answerIncomingCall(_ callId: String) -> Bool
+    func answerIncomingCall(_ callId: String, completion: ((Bool) -> Void)?) -> Bool
     func endCall(_ callId: String) -> Bool
     func setCurrentCallActive(_ callId: String) -> Bool
     func setMutedCall(_ callId: String, isMuted: Bool) -> Bool

@@ -55,6 +55,7 @@ const loadCallManager = ({
 }) => {
   let mod!: typeof import('../../src/modules/call-manager/CallManager');
   let StreamVideoClient!: typeof import('@stream-io/video-client').StreamVideoClient;
+  let processCallFromPushInBackground!: typeof import('../../src/utils/push/internal/utils').processCallFromPushInBackground;
   let publicCallManager!: import('../../src/modules/call-manager/CallManager').CallManager;
   let internalCallManager!: NonNullable<
     typeof globalThis.streamRNVideoSDK
@@ -79,6 +80,9 @@ const loadCallManager = ({
     }));
     mod = require('../../src/modules/call-manager/CallManager');
     ({ StreamVideoClient } = require('@stream-io/video-client'));
+    ({
+      processCallFromPushInBackground,
+    } = require('../../src/utils/push/internal/utils'));
     publicCallManager = require('../../src/modules/call-manager').callManager;
     const {
       registerSDKGlobals,
@@ -90,7 +94,13 @@ const loadCallManager = ({
     registerSDKGlobals();
     internalCallManager = globalThis.streamRNVideoSDK!.callManager;
   });
-  return { ...mod, publicCallManager, internalCallManager, StreamVideoClient };
+  return {
+    ...mod,
+    publicCallManager,
+    internalCallManager,
+    StreamVideoClient,
+    processCallFromPushInBackground,
+  };
 };
 
 const speakerSnapshot: Snapshot = {
@@ -455,7 +465,11 @@ describe('iOS incoming call audio ownership', () => {
 
   const setupIncomingCall = (callingx: ReturnType<typeof makeCallingx>) => {
     const nativeManager = makeNativeManager();
-    const { publicCallManager, StreamVideoClient } = loadCallManager({
+    const {
+      publicCallManager,
+      StreamVideoClient,
+      processCallFromPushInBackground,
+    } = loadCallManager({
       os: 'ios',
       nativeManager,
       callingx,
@@ -488,7 +502,14 @@ describe('iOS incoming call audio ownership', () => {
       )
       .mockResolvedValue(undefined);
 
-    return { call, nativeManager, publicCallManager, dispose };
+    return {
+      call,
+      client,
+      nativeManager,
+      publicCallManager,
+      dispose,
+      processCallFromPushInBackground,
+    };
   };
 
   it.each([false, true])(
@@ -584,4 +605,93 @@ describe('iOS incoming call audio ownership', () => {
       ).toBeLessThan(dispose.mock.invocationCallOrder[0]!);
     },
   );
+
+  it.each(['false', 'throw', 'reject'] as const)(
+    'starts and stops SDK audio after an incoming answer returns %s',
+    async (failure) => {
+      const answer = jest.fn(() => {
+        if (failure === 'throw') throw new Error('answer failed');
+        if (failure === 'reject')
+          return Promise.reject(new Error('answer rejected'));
+        return false;
+      });
+      const callingx = makeCallingx(
+        failure === 'reject'
+          ? { answerIncomingCallWithResult: answer }
+          : { answerIncomingCall: answer },
+      );
+      const { call, nativeManager } = setupIncomingCall(callingx);
+
+      await call.join({ ring: true });
+
+      expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
+      expect(answer).toHaveBeenCalledWith(call.cid);
+      expect(nativeManager.start).toHaveBeenCalledTimes(1);
+      expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
+
+      await call.leave();
+
+      expect(nativeManager.stop).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('waits for the app answer request and keeps system audio while tracking catches up', async () => {
+    let acceptRequest!: (accepted: boolean) => void;
+    let requestStarted!: () => void;
+    const requested = new Promise<void>((resolve) => {
+      requestStarted = resolve;
+    });
+    const answer = jest.fn(() => {
+      requestStarted();
+      return new Promise<boolean>((resolve) => {
+        acceptRequest = resolve;
+      });
+    });
+    const callingx = makeCallingx({ answerIncomingCallWithResult: answer });
+    callingx.isCallTracked.mockReturnValue(false);
+    const { call, nativeManager } = setupIncomingCall(callingx);
+
+    const joining = call.join({ ring: true });
+    await Promise.race([requested, joining]);
+    expect(answer).toHaveBeenCalledWith(call.cid);
+    expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
+    expect(nativeManager.start).not.toHaveBeenCalled();
+    acceptRequest(true);
+    await joining;
+
+    expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(1);
+    expect(nativeManager.start).not.toHaveBeenCalled();
+    callingx.isCallTracked.mockReturnValue(true);
+    await call.leave();
+    expect(nativeManager.stop).not.toHaveBeenCalled();
+  });
+
+  it('joins a system push answer while the observer is still empty', async () => {
+    const fulfilled = jest.fn();
+    const answer = jest.fn(async () => {
+      expect(fulfilled).toHaveBeenCalledWith(false);
+      return true;
+    });
+    const callingx = makeCallingx({ answerIncomingCallWithResult: answer });
+    callingx.isCallTracked.mockReturnValue(false);
+    const { call, client, nativeManager, processCallFromPushInBackground } =
+      setupIncomingCall(callingx);
+    jest.spyOn(client, 'onRingingCall').mockResolvedValue(call);
+    const join = call.join;
+    jest.spyOn(call, 'join').mockImplementation(() => join({ ring: true }));
+
+    await processCallFromPushInBackground(
+      { createStreamVideoClient: async () => client },
+      call.cid,
+      'accept',
+      fulfilled,
+    );
+
+    expect(fulfilled).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith(call.cid);
+    expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(1);
+    expect(nativeManager.start).not.toHaveBeenCalled();
+    await call.leave();
+    expect(nativeManager.stop).not.toHaveBeenCalled();
+  });
 });

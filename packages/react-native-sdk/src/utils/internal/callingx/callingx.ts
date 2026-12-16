@@ -118,7 +118,7 @@ export async function joinCallingxCall(
   call: Call,
   activeCalls: Call[],
   isCancelled?: () => boolean,
-): Promise<'startRequested' | void> {
+): Promise<boolean | void> {
   if (
     !CallingxModule ||
     !CallingxModule.isSetup ||
@@ -139,6 +139,8 @@ export async function joinCallingxCall(
     return;
   }
 
+  let answerResult: boolean | void = undefined;
+  let usedAnswerResult = false;
   try {
     logger.debug('joinCallingxCall: checking active calls');
     const activeCallsToLeave = activeCalls.filter(
@@ -177,10 +179,26 @@ export async function joinCallingxCall(
       // never answer a call that was hung up while the OS was displaying it -
       // the cleanup below ends the registration instead
       if (isCancelled?.()) return;
-      CallingxModule.answerIncomingCall(call.cid);
+      if (Platform.OS !== 'ios') {
+        CallingxModule.answerIncomingCall(call.cid);
+        return;
+      }
+      answerResult = false;
+      if (CallingxModule.answerIncomingCallWithResult) {
+        usedAnswerResult = true;
+        answerResult = await CallingxModule.answerIncomingCallWithResult(
+          call.cid,
+        );
+      } else {
+        const legacyResult: unknown = await CallingxModule.answerIncomingCall(
+          call.cid,
+        );
+        answerResult = legacyResult === false ? false : undefined;
+      }
+      return answerResult;
     } else {
       await CallingxModule.startCall(...callArgs);
-      if (Platform.OS === 'ios' && !isCancelled?.()) return 'startRequested';
+      if (Platform.OS === 'ios' && !isCancelled?.()) return true;
     }
   } catch (error) {
     logger.error(
@@ -192,25 +210,30 @@ export async function joinCallingxCall(
     // may land while native is still bringing the call up, and by the time the
     // caller aborts, the call exists natively with nobody to end it. Ringing
     // calls have a lifecycle owner that would clean up; ordinary ones do not.
-    // Nothing was registered when the check above already skipped it, and
-    // `endCallingxCall` no-ops for an untracked cid, so this is safe either way.
-    if (isCancelled?.()) {
+    // iOS releases a rejected answer by UUID. Ending by cid after failure could
+    // end a replacement. A successful answer can still be absent from the observer.
+    if (isCancelled?.() && !(usedAnswerResult && answerResult === false)) {
       logger.debug(
         `joinCallingxCall: ending ${call.cid}: join was cancelled while registering`,
       );
-      await endCallingxCall(call, 'canceled');
+      await endCallingxCall(call, 'canceled', answerResult === true);
     }
   }
+  return answerResult;
 }
 
-export async function endCallingxCall(call: Call, reason?: EndCallReason) {
+export async function endCallingxCall(
+  call: Call,
+  reason?: EndCallReason,
+  confirmedAnswer = false,
+) {
   if (!CallingxModule || !CallingxModule.isSetup) {
     return;
   }
 
   const logger = videoLoggerSystem.getLogger('callingx');
   try {
-    if (!CallingxModule.isCallTracked?.(call.cid)) return;
+    if (!confirmedAnswer && !CallingxModule.isCallTracked?.(call.cid)) return;
     logger.debug(`endCallingxCall: Ending call ${call.cid}`);
     CallingxModule.endCallWithReason(call.cid, reason ?? 'local');
   } catch (error) {

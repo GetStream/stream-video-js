@@ -198,6 +198,12 @@
   return @([_moduleImpl answerIncomingCall:callId]);
 }
 
+- (void)answerIncomingCallWithResult:(NSString *)callId
+                            resolve:(RCTPromiseResolveBlock)resolve
+                             reject:(RCTPromiseRejectBlock)reject {
+  [_moduleImpl answerIncomingCallWithResult:callId resolve:resolve];
+}
+
 - (NSNumber *)setCurrentCallActive:(NSString *)callId {
   return @([_moduleImpl setCurrentCallActive:callId]);
 }

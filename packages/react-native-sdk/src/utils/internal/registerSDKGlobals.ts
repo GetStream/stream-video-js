@@ -50,7 +50,7 @@ const shouldBypassForCallingx = ({
   isRingingTypeCall,
   cid,
   isOwnTracksLoopbackAllowed,
-  callingxStartRequested,
+  callingxOwnsSession,
 }: Parameters<StreamRNVideoSDKGlobals['callManager']['start']>[0]): boolean => {
   if (
     Platform.OS !== 'ios' ||
@@ -60,9 +60,9 @@ const shouldBypassForCallingx = ({
   ) {
     return false;
   }
-  // iOS acknowledges startCall before the system processes the request.
-  // The observer can still be empty during a valid outgoing registration.
-  if (callingxStartRequested) return true;
+  // An incoming answer result can be available before the observer catches up.
+  // Outgoing starts still acknowledge dispatch before the system processes them.
+  if (typeof callingxOwnsSession === 'boolean') return callingxOwnsSession;
 
   // Older JS/native pairings may lack the tracking query. Keep the system
   // path unless the per-call query explicitly confirms no registration.

@@ -149,6 +149,49 @@ describe('getAvailableAudioEndpoints', () => {
   });
 });
 
+describe('answerIncomingCallWithResult', () => {
+  test('uses the iOS request result without changing the synchronous answer', async () => {
+    platform.OS = 'ios';
+    const answer = jest.fn().mockResolvedValue(false);
+    getEnforcing.mockReturnValue({
+      ...nativeModule,
+      answerIncomingCallWithResult: answer,
+    } as typeof nativeModule);
+    const module = load();
+
+    expect(module.answerIncomingCall('call-1')).toBeUndefined();
+    await expect(module.answerIncomingCallWithResult('call-1')).resolves.toBe(
+      false,
+    );
+    expect(nativeModule.answerIncomingCall).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith('call-1');
+
+    const error = new Error('request rejected');
+    answer.mockRejectedValueOnce(error);
+    await expect(module.answerIncomingCallWithResult('call-1')).rejects.toThrow(
+      error,
+    );
+  });
+
+  test('forwards false and leaves other legacy outcomes unspecified', async () => {
+    platform.OS = 'ios';
+    const module = load();
+    const answer = nativeModule.answerIncomingCall as jest.Mock<boolean | void>;
+    answer.mockReturnValueOnce(false).mockReturnValueOnce(undefined);
+
+    await expect(module.answerIncomingCallWithResult('call-1')).resolves.toBe(
+      false,
+    );
+    await expect(
+      module.answerIncomingCallWithResult('call-1'),
+    ).resolves.toBeUndefined();
+    await expect(
+      module.answerIncomingCallWithResult('call-1'),
+    ).resolves.toBeUndefined();
+    expect(answer).toHaveBeenCalledTimes(3);
+  });
+});
+
 test('addEventListener subscribes once and removes after the last listener', () => {
   const module = load();
   const first = module.addEventListener('answerCall', jest.fn());

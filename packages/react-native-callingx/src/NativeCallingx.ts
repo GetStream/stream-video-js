@@ -134,6 +134,8 @@ export interface Spec extends TurboModule {
   //use when need to answer an incoming call withing app UI
   answerIncomingCall(callId: string): boolean;
 
+  answerIncomingCallWithResult(callId: string): Promise<boolean>;
+
   startCall(
     callId: string,
     phoneNumber: string,

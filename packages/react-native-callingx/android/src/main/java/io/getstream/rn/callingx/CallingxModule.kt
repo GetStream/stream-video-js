@@ -104,6 +104,10 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         return true
     }
 
+    override fun answerIncomingCallWithResult(callId: String, promise: Promise) {
+        promise.resolve(answerIncomingCall(callId))
+    }
+
     override fun startCall(
             callId: String,
             phoneNumber: String,

@@ -360,7 +360,7 @@ export class Call {
   private hasJoinedOnce = false;
   private stopTracingPageLifecycle?: () => void;
   private deviceSettingsAppliedOnce = false;
-  private callingxStartRequested = false;
+  private callingxOwnsSession: boolean | void = undefined;
   private audioSessionOwner?: 'sdk' | 'callingx';
   private leaveGeneration = 0;
   private leavesInProgress = 0;
@@ -982,7 +982,7 @@ export class Call {
       this.screenShare.dispose();
       this.speaker.dispose();
       this.deviceSettingsAppliedOnce = false;
-      this.callingxStartRequested = false;
+      this.callingxOwnsSession = undefined;
       this.audioSessionOwner = undefined;
 
       const stopOnLeavePromises: Promise<void>[] = [];
@@ -1420,7 +1420,7 @@ export class Call {
           this.logger.debug('Join superseded by leave; not registering');
           return;
         }
-        this.callingxStartRequested = callingxJoinResult === 'startRequested';
+        this.callingxOwnsSession = callingxJoinResult;
 
         this.clientEventReporter.registerCall(this.cid, {
           callType: this.type,
@@ -1818,7 +1818,7 @@ export class Call {
           cid: this.cid,
           defaultDevice: getRNDefaultAudioDevice(this.state.settings),
           isOwnTracksLoopbackAllowed: this.allowOwnTracksLoopback,
-          callingxStartRequested: this.callingxStartRequested,
+          callingxOwnsSession: this.callingxOwnsSession,
         }) ?? 'sdk';
     }
 

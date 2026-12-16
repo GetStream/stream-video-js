@@ -429,7 +429,13 @@ import stream_react_native_webrtc
         
     // MARK: - Call Management
     @objc public func answerIncomingCall(_ callId: String) -> Bool {
-        return CallingxImpl.currentBackend().answerIncomingCall(callId)
+        return CallingxImpl.currentBackend().answerIncomingCall(callId, completion: nil)
+    }
+
+    @objc public func answerIncomingCallWithResult(_ callId: String, resolve: @escaping RCTPromiseResolveBlock) {
+        _ = CallingxImpl.currentBackend().answerIncomingCall(callId) { accepted in
+            resolve(accepted)
+        }
     }
     
     @objc public func displayIncomingCall(

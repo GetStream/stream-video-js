@@ -149,10 +149,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
                 self.scheduleUnansweredCallTimeout(callId: callId, uuid: uuid)
                 resolve?(true)
             } else {
-                // Only drop our entry if it still belongs to this report (cid not re-used).
-                if self.uuidStorage?.getUUID(forCid: callId) == uuid {
-                    self.uuidStorage?.removeCid(callId)
-                }
+                self.uuidStorage?.removeCall(forCid: callId, matching: uuid)
                 reject?("DISPLAY_INCOMING_CALL_ERROR", error?.localizedDescription, error)
             }
 
@@ -174,7 +171,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
         let endedReason = CXCallEndedReason(rawValue: reason) ?? .failed
 
         provider.reportCall(with: call.uuid, endedAt: call.endedAt ?? Date(), reason: endedReason)
-        uuidStorage?.removeCid(callId)
+        uuidStorage?.removeCall(forCid: callId, matching: call.uuid)
     }
 
     /// Native backstop: ends an incoming call still unanswered after `displayCallTimeout`, even
@@ -249,28 +246,25 @@ final class CallKitBackend: NSObject, CallingxBackend {
         }
     }
 
-    func answerIncomingCall(_ callId: String) -> Bool {
+    func answerIncomingCall(_ callId: String, completion: ((Bool) -> Void)?) -> Bool {
         CallingxLog.core.debugPublic("[answerIncomingCall] callId = \(callId)")
 
-        guard let call = uuidStorage?.getCall(forCid: callId) else {
+        guard let storage = uuidStorage, let uuid = storage.getUUID(forCid: callId) else {
             CallingxLog.core.debugPublic("[answerIncomingCall] callId not found")
+            completion?(false)
             return false
         }
 
-        // Guard: already answered or ended — prevent duplicate CXAnswerCallAction transactions
-        if call.isAnswered || call.hasEnded {
-            CallingxLog.core.debugPublic("[answerIncomingCall] callId already answered/ended, skipping")
-            return true
+        let action = CXAnswerCallAction(call: uuid)
+        guard storage.beginAnswer(uuid: uuid, actionID: action.uuid, completion: completion) else { return true }
+        callController.request(CXTransaction(action: action)) { error in
+            if let error {
+                CallingxLog.core.errorPublic("[answerIncomingCall] Error requesting answer: \(error)")
+            }
+            storage.completeAnswer(uuid: uuid, accepted: error == nil) { uuid in
+                self.provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+            }
         }
-
-        call.markSelfAnswered()
-        call.markStartedConnecting() // internal state: incoming call is now connecting
-
-        let answerCallAction = CXAnswerCallAction(call: call.uuid)
-        let transaction = CXTransaction()
-        transaction.addAction(answerCallAction)
-
-        requestTransaction(transaction)
         return true
     }
 
@@ -427,10 +421,9 @@ final class CallKitBackend: NSObject, CallingxBackend {
     /// answer was deferred) and drops it, unless the cid was re-used. Runs on `pendingActionsQueue`
     /// (fulfill and timeout), so it must not sync on that queue.
     private func removeFailedAnswerCall(_ callId: String, uuid: UUID) {
-        guard let call = uuidStorage?.getCall(forCid: callId), call.uuid == uuid else { return }
+        guard let call = uuidStorage?.removeCall(forCid: callId, matching: uuid) else { return }
         CallingxLog.core.debugPublic("[removeFailedAnswerCall] callId = \(callId)")
         call.markEnded()
-        uuidStorage?.removeCid(callId)
     }
 
     func fulfillEndCallAction(_ callId: String, didFail: Bool) {
@@ -515,13 +508,13 @@ extension CallKitBackend: CXProviderDelegate {
     }
 
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
-        guard let call = uuidStorage?.getCallByUUID(action.callUUID) else {
+        guard let (call, appInitiated) = uuidStorage?.markAnswerPerformed(uuid: action.callUUID, actionID: action.uuid) else {
             CallingxLog.core.debugPublic("[CXProviderDelegate][provider:performAnswerCallAction] callId not found")
             action.fail()
             return
         }
 
-        CallingxLog.core.debugPublic("[CXProviderDelegate][provider:performAnswerCallAction] isSelfAnswered: \(call.isSelfAnswered)")
+        CallingxLog.core.debugPublic("[CXProviderDelegate][provider:performAnswerCallAction] appInitiated: \(appInitiated)")
         // Claim audio-session ownership BEFORE applySystemCallConfigurationSync:
         // it can synchronously fire didDisable / willEnable
         // through the ADM engine hooks, which gate on this flag.
@@ -532,16 +525,7 @@ extension CallKitBackend: CXProviderDelegate {
         setDesiredEngineAvailability(.none)
         AudioSessionManager.shared.applySystemCallConfigurationSync()
 
-        let source = call.isSelfAnswered ? "app" : "sys"
-        sendEvent(CallingxEvents.performAnswerCallAction, body: [
-            "callId": call.cid,
-            "source": source
-        ])
-
-        call.resetSelfAnswered()
-        call.markConnected() // incoming: call is now connected
-
-        if source == "app" {
+        if appInitiated {
             // App initiated this answer — no need to wait for JS, fulfill immediately
             action.fulfill()
         } else {
@@ -554,13 +538,18 @@ extension CallKitBackend: CXProviderDelegate {
             // Answer timeout = call never connected
             let timeout = DispatchTime.now() + DispatchTimeInterval.seconds(pendingActionTimeoutSeconds)
             pendingActionsQueue.asyncAfter(deadline: timeout) { [weak self] in
-                if let pending = self?.pendingAnswerActions.removeValue(forKey: cid) {
+                if let pending = self?.pendingAnswerActions[cid], pending.action.uuid == action.uuid {
+                    self?.pendingAnswerActions.removeValue(forKey: cid)
                     CallingxLog.core.debugPublic("[CXProviderDelegate][provider:performAnswerCallAction] answer timeout for callId: \(cid)")
                     self?.removeFailedAnswerCall(cid, uuid: pending.action.callUUID)
                     pending.action.fail()
                 }
             }
         }
+        sendEvent(CallingxEvents.performAnswerCallAction, body: [
+            "callId": call.cid,
+            "source": appInitiated ? "app" : "sys"
+        ])
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
@@ -582,7 +571,7 @@ extension CallKitBackend: CXProviderDelegate {
 
         call.resetSelfEnded()
         call.markEnded()
-        uuidStorage?.removeCid(call.cid)
+        uuidStorage?.removeCall(forCid: call.cid, matching: call.uuid)
         // Forget this call's mute intent so its stale value can't be read as an echo next call.
         pendingActionsQueue.sync { lastAppRequestedMute = nil }
 

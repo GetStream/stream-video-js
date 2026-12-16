@@ -240,6 +240,22 @@ class CallingxModule implements ICallingxModule {
     NativeCallingModule.answerIncomingCall(callId);
   };
 
+  /** @internal */
+  answerIncomingCallWithResult = async (
+    callId: string,
+  ): Promise<boolean | void> => {
+    if (
+      Platform.OS === 'ios' &&
+      NativeCallingModule.answerIncomingCallWithResult
+    ) {
+      return NativeCallingModule.answerIncomingCallWithResult(callId);
+    }
+    // Older builds acknowledge dispatch without reporting the request outcome.
+    if ((await NativeCallingModule.answerIncomingCall(callId)) === false) {
+      return false;
+    }
+  };
+
   //registers call with the telecom stack
   startCall = (
     callId: string,
