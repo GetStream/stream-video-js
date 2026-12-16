@@ -31,6 +31,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     @objc public var viewRegistryProvider: (() -> RCTViewRegistry?)?
     /// The module registry is assigned to the adapter after init, so WebRTCModule is resolved lazily.
     @objc public var webRTCModuleProvider: (() -> WebRTCModule?)?
+    @objc public var screenShareAudioMixingHandler: ((Bool, NSObject) -> Void)?
 
     private let notificationCenter = CFNotificationCenterGetDarwinNotifyCenter()
     private var hasScreenshareObserver = false
@@ -360,7 +361,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
 
         isScreenShareAudioMixing = true
         if mixer != nil, options.audioProcessingModule is RTCDefaultAudioProcessingModule {
-            notifyCallingxScreenShareAudioMixing(true)
+            notifyScreenShareAudioMixing(true)
         }
     }
 
@@ -395,10 +396,11 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
             apm.capturePostProcessingDelegate = nil
         }
 
-        notifyCallingxScreenShareAudioMixing(false)
+        notifyScreenShareAudioMixing(false)
     }
 
-    private func notifyCallingxScreenShareAudioMixing(_ enabled: Bool) {
+    private func notifyScreenShareAudioMixing(_ enabled: Bool) {
+        screenShareAudioMixingHandler?(enabled, screenShareAudioSource)
         let selector = NSSelectorFromString("setScreenShareAudioMixing:source:")
         guard let bridge = NSClassFromString("Callingx.CallingxSessionOwnership") as? NSObject.Type,
               bridge.responds(to: selector) else { return }

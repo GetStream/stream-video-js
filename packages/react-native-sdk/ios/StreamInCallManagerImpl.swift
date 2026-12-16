@@ -75,6 +75,7 @@ private enum AudioDeviceId {
         /// The user's explicit output pick, or `nil` to use the category default.
         /// Re-applied on every engine rebuild so the pick survives interruptions.
         var selectedOutput: OutputRouting?
+        var audioSessionPolicy = CallAudioSessionPolicy()
         /// Between `start()` and `stop()` (a live non-CallKit call): the idempotency guard of
         /// `start()` and of the pre-start setters, and the willEnable hook is a no-op outside it
         /// (lobby tracks, stray default-factory ADMs). Set in `start()` before the engine gate
@@ -271,38 +272,20 @@ private enum AudioDeviceId {
         let category: AVAudioSession.Category
         let mode: AVAudioSession.Mode
         let options: AVAudioSession.CategoryOptions
-        let wantsPlayAndRecord = isRecordingEnabled
-            || micPermissionGranted()
-            || currentCategory == AVAudioSession.Category.playAndRecord.rawValue
-
-        if inputs.callAudioRole == .listener {
-            // High quality audio playback, microphone disabled.
-            // .spokenAudio + .mixWithOthers: listener flow is passive spoken-audio
-            // playback, so let other apps' audio coexist (music keeps playing under it)
-            // and let the system handle ducking semantics for spoken content.
+        switch inputs.audioSessionPolicy.configuration(
+            isListener: inputs.callAudioRole == .listener,
+            isRecordingEnabled: isRecordingEnabled,
+            micPermissionGranted: micPermissionGranted(),
+            isAlreadyPlayAndRecord: currentCategory == AVAudioSession.Category.playAndRecord.rawValue
+        ) {
+        case .playback:
+            // Pure-output playback keeps remote audio audible for listeners and communicators
+            // awaiting mic permission. A later recording enable upgrades communicators to
+            // .playAndRecord before VPIO starts and makes the receiver route available.
             category = .playback
             mode = .spokenAudio
             options = [.mixWithOthers]
-            // TODO: for stereo we should disallow BluetoothHFP and allow only allowBluetoothA2DP
-            // note: this is the behaviour of iOS native SDK, but fails here with (OSStatus error -50.)
-            // options = self.enableStereo ? [.allowBluetoothA2DP] : []
-        } else if !wantsPlayAndRecord {
-            // Communicator without mic permission (denied or not yet asked) and nothing
-            // recording yet: an output-only engine under .playAndRecord/.voiceChat (VPIO)
-            // can render no remote audio. With the mic permission we keep the input chain
-            // prepared (always-prepared mode) to avoid that; without it we can't, so use a
-            // pure-output, no-VPIO .playback session to keep remote audio audible.
-            // Not self-healing on its own: a later recording enable (mic published after
-            // the grant) runs the willEnable hook with isRecordingEnabled=true, which
-            // upgrades to .playAndRecord before the engine starts. Once in .playAndRecord we
-            // stay there: the speaker-only fallback enables with isRecordingEnabled=false and
-            // must not downgrade the session mid-call.
-            // Known gap: .playback can't route to the receiver (earpiece) — that route
-            // only exists under .playAndRecord.
-            category = .playback
-            mode = .spokenAudio
-            options = [.mixWithOthers]
-        } else {
+        case .playAndRecord(let mixWithOthers):
             // XCode 16 and older don't expose .allowBluetoothHFP
             // https://forums.swift.org/t/xcode-26-avaudiosession-categoryoptions-allowbluetooth-deprecated/80956
             #if compiler(>=6.2) // For Xcode 26.0+
@@ -319,7 +302,14 @@ private enum AudioDeviceId {
                 // then we always can't use defaultToSpeaker
                 mustSetDefaultToSpeaker = false
             }
-            options = mustSetDefaultToSpeaker ? [bluetoothOption, .defaultToSpeaker, .mixWithOthers] : [bluetoothOption, .mixWithOthers]
+            var recordingOptions: AVAudioSession.CategoryOptions = [bluetoothOption]
+            if mustSetDefaultToSpeaker {
+                recordingOptions.insert(.defaultToSpeaker)
+            }
+            if mixWithOthers {
+                recordingOptions.insert(.mixWithOthers)
+            }
+            options = recordingOptions
         }
 
         let rtcConfig = RTCAudioSessionConfiguration.webRTC()
@@ -378,13 +368,12 @@ private enum AudioDeviceId {
             return 0
         }
 
-        let inputs = configInputsSnapshot()
-        guard inputs.isStarted else {
-            log("engineWillEnable: skipped, call manager not started")
-            return 0
-        }
         do {
-            let (rtcConfig, routingError) = try AudioSessionConfigLock.run { session in
+            let applied = try AudioSessionConfigLock.run { session -> (RTCAudioSessionConfiguration, Error?)? in
+                // Read the inputs after acquiring the session lock so a concurrent mixer update
+                // or teardown cannot be overwritten by an older engine configuration.
+                let inputs = configInputsSnapshot()
+                guard inputs.isStarted, !Self.callingxOwnsSession() else { return nil }
                 let rtcConfig = makeAudioConfiguration(
                     inputs: inputs,
                     routing: inputs.selectedOutput,
@@ -408,6 +397,7 @@ private enum AudioDeviceId {
                 }
                 return (rtcConfig, routingError)
             }
+            guard let (rtcConfig, routingError) = applied else { return 0 }
             log("engineWillEnable: applied category=\(rtcConfig.category) mode=\(rtcConfig.mode) playout=\(isPlayoutEnabled) recording=\(isRecordingEnabled)")
             let extra: [String: Any] = routingError.map {
                 ["routingError": String(String(describing: $0).prefix(200))]
@@ -490,6 +480,20 @@ private enum AudioDeviceId {
 
     private func deactivateSessionIfNeeded(source: String) {
         AudioSessionConfigLock.run { session in
+            var inputs = configInputsSnapshot()
+            let wasStarted = inputs.isStarted
+            inputs.isStarted = false
+            let wasMixing = inputs.audioSessionPolicy.endCall()
+            updateConfigInputs {
+                $0.isStarted = false
+                $0.audioSessionPolicy = inputs.audioSessionPolicy
+            }
+            if wasMixing {
+                refreshScreenShareAudioConfiguration(inputs: inputs, session: session)
+            }
+            if wasStarted {
+                clearOutputRouting(session)
+            }
             guard weActivatedSession else { return }
             // RTCAudioSession decrements its activation count even when deactivation fails.
             weActivatedSession = false
@@ -502,17 +506,49 @@ private enum AudioDeviceId {
         }
     }
 
-    private func clearOutputRouting() {
+    @objc(setScreenShareAudioMixing:source:)
+    public func setScreenShareAudioMixing(_ enabled: Bool, source: NSObject) {
+        audioSessionQueue.async { [self] in
+            AudioSessionConfigLock.run { session in
+                var inputs = configInputsSnapshot()
+                guard inputs.isStarted, inputs.callAudioRole == .communicator,
+                      !enabled || !Self.callingxOwnsSession(),
+                      inputs.audioSessionPolicy.setScreenShareAudioMixing(enabled, source: source) else { return }
+                updateConfigInputs { $0.audioSessionPolicy = inputs.audioSessionPolicy }
+                refreshScreenShareAudioConfiguration(inputs: inputs, session: session)
+            }
+        }
+    }
+
+    /// Called with the session lock held. Save recording options even during interruptions.
+    private func refreshScreenShareAudioConfiguration(inputs: ConfigInputs, session: RTCAudioSession) {
+        guard !Self.callingxOwnsSession(), session.category == AVAudioSession.Category.playAndRecord.rawValue else { return }
+        let rtcConfig = makeAudioConfiguration(
+            inputs: inputs,
+            routing: inputs.selectedOutput,
+            isRecordingEnabled: false,
+            currentCategory: session.category
+        )
+        guard weActivatedSession, session.isActive, session.categoryOptions != rtcConfig.categoryOptions else { return }
+        do {
+            try session.setConfiguration(rtcConfig)
+            if inputs.isStarted, let selectedOutput = inputs.selectedOutput {
+                try applyOutputRouting(selectedOutput)
+            }
+        } catch {
+            log("Screen-share audio configuration error: \(String(describing: error))")
+        }
+    }
+
+    private func clearOutputRouting(_ session: RTCAudioSession) {
         if Self.callingxOwnsSession() {
             return
         }
-        AudioSessionConfigLock.run { session in
-            do {
-                try session.overrideOutputAudioPort(.none)
-                try AVAudioSession.sharedInstance().setPreferredInput(nil)
-            } catch {
-                log("clearOutputRouting error: \(String(describing: error))")
-            }
+        do {
+            try session.overrideOutputAudioPort(.none)
+            try AVAudioSession.sharedInstance().setPreferredInput(nil)
+        } catch {
+            log("clearOutputRouting error: \(String(describing: error))")
         }
     }
 
@@ -642,12 +678,9 @@ private enum AudioDeviceId {
             // with a callingx call that took ownership mid-call, this also re-opens callingx's gate.
             let adm = getAudioDeviceModule()
             adm?.reset()
-            clearOutputRouting()
             // After the engine stopped: the only place our activation is released.
             deactivateSessionIfNeeded(source: "stop")
-            // After reset(): later willEnable edges (lobby tracks) must not configure the session,
-            // and the next call's ADM is born gated again (didCreateModule hook).
-            isStarted = false
+            // The next call's ADM is born gated again (didCreateModule hook).
             isSessionActivated = false
             // Cancel any pending debounced stereo refresh
             stereoRefreshWorkItem?.cancel()
