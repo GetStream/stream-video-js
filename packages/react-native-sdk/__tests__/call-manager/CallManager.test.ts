@@ -212,6 +212,7 @@ describe('CallManager Android Telecom branch', () => {
       nativeManager,
       callingx,
     });
+    const traceFallback = jest.fn();
     publicCallManager.start({
       audioRole: 'communicator',
       deviceEndpointType: 'earpiece',
@@ -220,6 +221,7 @@ describe('CallManager Android Telecom branch', () => {
       isRingingTypeCall: false,
       cid: 'type:id',
       defaultDevice: 'speaker',
+      traceCallingxFallback: traceFallback,
     });
 
     // the stored override wins over the settings-derived default, sent once, to callingx only
@@ -233,6 +235,7 @@ describe('CallManager Android Telecom branch', () => {
     expect(nativeManager.setTelecomManagedMode).toHaveBeenCalledWith(true);
     expect(nativeManager.setAudioRole).toHaveBeenCalledWith('communicator');
     expect(nativeManager.start).toHaveBeenCalled();
+    expect(traceFallback).not.toHaveBeenCalled();
   });
 
   it('start() disables telecom-managed mode for non-telecom (classic) calls', () => {
@@ -530,6 +533,13 @@ describe('iOS call audio ownership', () => {
 
       await call.join({ ring: true });
 
+      const fallbackTraces = call.tracer
+        .take()
+        .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback');
+      expect(fallbackTraces.map(([, , data]) => data)).toEqual([
+        { reason: 'untracked' },
+      ]);
+
       expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
       expect(callingx.answerIncomingCall).not.toHaveBeenCalled();
       expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
@@ -578,6 +588,12 @@ describe('iOS call audio ownership', () => {
       });
 
       await call.join({ ring: true });
+
+      expect(
+        call.tracer
+          .take()
+          .snapshot.filter(([tag]) => tag === 'ios.audioSession.fallback'),
+      ).toEqual([]);
 
       expect(callingx.displayIncomingCall).toHaveBeenCalledTimes(1);
       expect(callingx.setDefaultAudioDeviceEndpointType).toHaveBeenCalledTimes(

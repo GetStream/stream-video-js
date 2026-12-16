@@ -1824,6 +1824,10 @@ export class Call {
           defaultDevice: getRNDefaultAudioDevice(this.state.settings),
           isOwnTracksLoopbackAllowed: this.allowOwnTracksLoopback,
           callingxOwnsSession: this.callingxOwnsSession,
+          traceCallingxFallback: () =>
+            this.tracer.trace('ios.audioSession.fallback', {
+              reason: 'untracked',
+            }),
         }) ?? 'sdk';
     }
 

@@ -437,6 +437,7 @@ type StreamRNVideoSDKCallManagerStartParams =
     cid: string;
     isOwnTracksLoopbackAllowed?: boolean;
     callingxOwnsSession?: boolean | void;
+    traceCallingxFallback?: () => void;
     /**
      * The default audio output derived from the call settings
      * (`getRNDefaultAudioDevice`); the stored call manager config may override it.

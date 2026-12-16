@@ -814,6 +814,7 @@ describe('Call lifecycle wiring', () => {
         defaultDevice: 'speaker',
         isOwnTracksLoopbackAllowed: false,
         callingxOwnsSession: undefined,
+        traceCallingxFallback: expect.any(Function),
       });
       expect(configure).toHaveBeenCalledWith(expect.anything(), {
         publish: true,
