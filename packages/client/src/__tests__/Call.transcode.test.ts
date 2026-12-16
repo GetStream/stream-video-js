@@ -78,11 +78,11 @@ describe('Call transcode mode', () => {
 
   it('sends the intent set before join()', async () => {
     const enabled = createCall();
-    enabled.setTranscodeMode(true);
+    enabled.setTranscodeModeEnabled(true);
     expect((await joinRequestOf(enabled))?.transcode).toBe(true);
 
     const disabled = createCall();
-    disabled.setTranscodeMode(false);
+    disabled.setTranscodeModeEnabled(false);
     expect((await joinRequestOf(disabled))?.transcode).toBe(false);
   });
 
@@ -95,7 +95,7 @@ describe('Call transcode mode', () => {
 
   it('lets the setter win over a transcode passed to join()', async () => {
     const call = createCall();
-    call.setTranscodeMode(false);
+    call.setTranscodeModeEnabled(false);
     expect((await joinRequestOf(call, { transcode: true }))?.transcode).toBe(
       false,
     );
@@ -104,20 +104,20 @@ describe('Call transcode mode', () => {
   it('does not warn before join', () => {
     const call = createCall();
     const warn = vi.spyOn(call['logger'], 'warn');
-    call.setTranscodeMode(true);
+    call.setTranscodeModeEnabled(true);
     expect(warn).not.toHaveBeenCalled();
   });
 
   it('warns during a call and keeps the mode the call joined with until the next join()', async () => {
     const call = createCall();
-    call.setTranscodeMode(true);
+    call.setTranscodeModeEnabled(true);
     expect((await joinRequestOf(call))?.transcode).toBe(true);
     expect(call['joinCallData']).toMatchObject({ transcode: true });
 
     // the app changes its mind while the call is up
     call.state.setCallingState(CallingState.JOINED);
     const warn = vi.spyOn(call['logger'], 'warn');
-    call.setTranscodeMode(false);
+    call.setTranscodeModeEnabled(false);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('applies at the next join()'),
     );

@@ -94,7 +94,7 @@ export const applyQueryConfigParams = async (
     call.setE2EEManager(e2ee);
   }
 
-  if (transcodeMode) call.setTranscodeMode(true);
+  if (transcodeMode) call.setTranscodeModeEnabled(true);
 
   call.updatePublishOptions({
     dangerouslyForceCodec: forceCodec,

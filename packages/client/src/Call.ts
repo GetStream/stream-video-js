@@ -293,7 +293,7 @@ export class Call {
 
   private clientPublishOptions?: ClientPublishOptions;
   /**
-   * The transcode intent set with {@link setTranscodeMode}; undefined until
+   * The transcode intent set with {@link setTranscodeModeEnabled}; undefined until
    * the app calls it, so a `transcode` passed to {@link join} is kept.
    */
   private transcodeMode?: boolean;
@@ -1359,7 +1359,7 @@ export class Call {
 
       // The transcode intent is fixed for this join here, in the join data
       // that every rejoin and migration of this call sends again, so a later
-      // setTranscodeMode() can't change it mid-call.
+      // setTranscodeModeEnabled() can't change it mid-call.
       if (this.transcodeMode !== undefined) {
         data.transcode = this.transcodeMode;
       }
@@ -3210,7 +3210,7 @@ export class Call {
    * @internal
    * @param enabled whether to ask for transcode mode.
    */
-  setTranscodeMode = (enabled: boolean) => {
+  setTranscodeModeEnabled = (enabled: boolean) => {
     const { callingState } = this.state;
     if (
       callingState !== CallingState.UNKNOWN &&
@@ -3219,10 +3219,10 @@ export class Call {
       callingState !== CallingState.LEFT
     ) {
       this.logger.warn(
-        'setTranscodeMode() during a call applies at the next join(); this call keeps the mode it joined with',
+        'setTranscodeModeEnabled() during a call applies at the next join(); this call keeps the mode it joined with',
       );
     }
-    this.tracer.trace('setTranscodeMode', enabled);
+    this.tracer.trace('setTranscodeModeEnabled', enabled);
     this.transcodeMode = enabled;
   };
 
