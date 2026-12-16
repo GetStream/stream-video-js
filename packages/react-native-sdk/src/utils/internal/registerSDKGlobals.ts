@@ -54,23 +54,23 @@ const shouldBypassForCallingx = ({
   }
 
   const join = call && iosJoins.get(call);
-  let ownsAudio = join?.ownsAudio;
-  if (ownsAudio === undefined) {
+  let result = join?.endReason ? 'untracked' : join?.result;
+  if (!result) {
     if (
       !CallingxModule.isSetup ||
       (!isRingingTypeCall && !CallingxModule.isOngoingCallsEnabled)
     ) {
       return false;
     }
+    result = 'registered';
     safeNativeCall('isCallTracked', () => {
-      ownsAudio = CallingxModule.isCallTracked?.(cid);
+      if (CallingxModule.isCallTracked?.(cid) === false) result = 'untracked';
     });
-    if (join) join.ownsAudio = ownsAudio !== false;
   }
-  if (ownsAudio === false) {
-    call?.tracer.trace('ios.audioSession.fallback', { reason: 'untracked' });
-  }
-  return ownsAudio !== false;
+  if (join) join.result = result;
+  if (result === 'registered') return true;
+  call?.tracer.trace('ios.audioSession.fallback', { reason: result });
+  return false;
 };
 
 /**
@@ -177,7 +177,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         if (Platform.OS === 'ios') {
           StreamInCallManagerNativeModule.setRecordingAlwaysPreparedMode(false);
         }
-        if (!join?.ownsAudio) {
+        if (join?.result !== 'registered') {
           StreamInCallManagerNativeModule.stop();
         }
       }

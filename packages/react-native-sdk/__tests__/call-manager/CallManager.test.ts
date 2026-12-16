@@ -469,25 +469,7 @@ describe('iOS call audio ownership', () => {
     globalThis.streamRNVideoSDK = undefined;
   });
 
-  const setupCall = (callingx: ReturnType<typeof makeCallingx> | undefined) => {
-    const nativeManager = makeNativeManager();
-    const {
-      publicCallManager,
-      StreamVideoClient,
-      processCallFromPushInBackground,
-    } = loadCallManager({
-      os: 'ios',
-      nativeManager,
-      callingx,
-    });
-    const client = new StreamVideoClient({
-      apiKey: 'abc',
-      options: {
-        clientEventsReportingEnabled: false,
-        logOptions: { default: { level: 'error', sink: jest.fn() } },
-      },
-    });
-    const call = client.call('type', 'id');
+  const prepareMedia = (call: import('@stream-io/video-client').Call) => {
     const dispose = jest.fn();
     // Run join and leave with an existing healthy SFU connection and fake media.
     const setupMedia = () => {
@@ -510,7 +492,29 @@ describe('iOS call audio ownership', () => {
         'initPublisherAndSubscriber',
       )
       .mockResolvedValue(undefined);
+    return { dispose, setupMedia };
+  };
 
+  const setupCall = (callingx: ReturnType<typeof makeCallingx> | undefined) => {
+    const nativeManager = makeNativeManager();
+    const {
+      publicCallManager,
+      StreamVideoClient,
+      processCallFromPushInBackground,
+    } = loadCallManager({
+      os: 'ios',
+      nativeManager,
+      callingx,
+    });
+    const client = new StreamVideoClient({
+      apiKey: 'abc',
+      options: {
+        clientEventsReportingEnabled: false,
+        logOptions: { default: { level: 'error', sink: jest.fn() } },
+      },
+    });
+    const call = client.call('type', 'id');
+    const { dispose, setupMedia } = prepareMedia(call);
     const fallbacks = () =>
       call.tracer
         .take()
@@ -591,7 +595,9 @@ describe('iOS call audio ownership', () => {
         expect(callingx.isCallTracked).not.toHaveBeenCalled();
       }
       expect(answer).toHaveBeenCalledTimes(fallback || legacy ? 0 : 1);
-      expect(fallbacks()).toEqual(fallback ? [{ reason: 'untracked' }] : []);
+      expect(fallbacks()).toEqual(
+        fallback ? [{ reason: 'displayRejected' }] : [],
+      );
       expect(nativeManager.stopSound).toHaveBeenCalledTimes(1);
       expect(nativeManager.start).toHaveBeenCalledTimes(fallback ? 1 : 0);
       const owner = fallback ? nativeManager : callingx;
@@ -636,10 +642,11 @@ describe('iOS call audio ownership', () => {
       const callingx = makeCallingx({
         registerIOSCall: jest.fn().mockResolvedValue({ answer, end }),
       });
-      const { call, nativeManager } = setupCall(callingx);
+      const { call, nativeManager, fallbacks } = setupCall(callingx);
 
       await call.join({ ring: true });
 
+      expect(fallbacks()).toEqual([{ reason: 'answerRejected' }]);
       expect(answer).toHaveBeenCalledTimes(1);
       expect(nativeManager.start).toHaveBeenCalledTimes(1);
       expect(callingx.setDefaultAudioDeviceEndpointType).not.toHaveBeenCalled();
@@ -727,9 +734,10 @@ describe('iOS call audio ownership', () => {
       callingx.isCallTracked.mockImplementation(
         (cid: string) => cid === 'type:other',
       );
-      const { call, nativeManager, asCaller } = setupCall(callingx);
+      const { call, nativeManager, asCaller, fallbacks } = setupCall(callingx);
       asCaller();
       await call.join({ ring });
+      expect(fallbacks()).toEqual([{ reason: 'startRejected' }]);
 
       expect(start).toHaveBeenCalledTimes(1);
       expect(start).toHaveBeenCalledWith(
@@ -856,6 +864,77 @@ describe('iOS call audio ownership', () => {
     },
   );
 
+  it('closes a cancelled start before a replacement can reuse its pending UUID', async () => {
+    const first = pendingRequest<{ end: jest.Mock }>();
+    const endFirst = jest.fn();
+    const endNext = jest.fn();
+    // Native coalesces starts for the same cid until the first registration ends.
+    const registerIOSCall = jest.fn(() =>
+      endFirst.mock.calls.length
+        ? Promise.resolve({ end: endNext })
+        : first.request(),
+    );
+    const callingx = makeCallingx({
+      isOngoingCallsEnabled: true,
+      registerIOSCall,
+    });
+    const { call, client, nativeManager } = setupCall(callingx);
+    const joining = call.join();
+    await first.requested;
+    await call.leave();
+
+    const next = client.call(call.type, call.id);
+    prepareMedia(next);
+    const rejoining = next.join();
+    expect(registerIOSCall).toHaveBeenCalledTimes(1);
+    first.release({ end: endFirst });
+    await Promise.all([joining, rejoining]);
+
+    expect(endFirst.mock.calls).toEqual([['canceled']]);
+    expect(registerIOSCall).toHaveBeenCalledTimes(2);
+    expect(nativeManager.start).not.toHaveBeenCalled();
+    expect(endNext).not.toHaveBeenCalled();
+    await next.leave();
+    expect(endNext.mock.calls).toEqual([['local']]);
+  });
+
+  it('skips a cancelled queued join without blocking a different cid', async () => {
+    const first = pendingRequest<{ end: jest.Mock }>();
+    const end = jest.fn();
+    const registerIOSCall = jest
+      .fn()
+      .mockImplementationOnce(first.request)
+      .mockResolvedValue({ end });
+    const callingx = makeCallingx({
+      isOngoingCallsEnabled: true,
+      registerIOSCall,
+    });
+    const { call, client } = setupCall(callingx);
+    const joining = call.join();
+    await first.requested;
+
+    const queued = client.call(call.type, call.id);
+    const waiting = queued.join();
+    await queued.leave();
+    await call.leave();
+    const other = client.call(call.type, 'other');
+    prepareMedia(other);
+    await other.join();
+    expect(registerIOSCall.mock.calls.map(([cid]) => cid)).toEqual([
+      call.cid,
+      other.cid,
+    ]);
+
+    const endFirst = jest.fn();
+    first.release({ end: endFirst });
+    await Promise.all([joining, waiting]);
+    expect(endFirst.mock.calls).toEqual([['canceled']]);
+    expect(registerIOSCall).toHaveBeenCalledTimes(2);
+    expect(callingx.endCallWithReason).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+    await other.leave();
+  });
+
   it('leaves a replacement untouched after a rejected outgoing registration', async () => {
     const callingx = makeCallingx({
       isOngoingCallsEnabled: true,
@@ -892,7 +971,7 @@ describe('iOS call audio ownership', () => {
     setupMedia();
     await call.join();
     expect(nativeManager.start).toHaveBeenCalledTimes(1);
-    expect(fallbacks()).toEqual([{ reason: 'untracked' }]);
+    expect(fallbacks()).toEqual([{ reason: 'startRejected' }]);
     await call.leave();
 
     expect(registerIOSCall).toHaveBeenCalledTimes(2);
