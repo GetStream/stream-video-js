@@ -4,7 +4,9 @@ struct CallAudioSessionPolicyTests {
         testRecordingReconfiguration()
         testPlaybackAndPermissionUpgrade()
         testTeardownAndNewCall()
-        print("3 iOS audio session policy tests passed")
+        testStartAndStopDuringInterruption()
+        testInterruptedShareCancelledBeforeResume()
+        print("5 iOS audio session policy tests passed")
     }
 
     private static func testRecordingReconfiguration() {
@@ -49,6 +51,29 @@ struct CallAudioSessionPolicyTests {
         precondition(policy.setScreenShareAudioMixing(true, source: nextShare))
         precondition(!policy.setScreenShareAudioMixing(false, source: firstShare))
         precondition(configuration(policy, recording: true) == .playAndRecord(mixWithOthers: true))
+    }
+
+    private static func testStartAndStopDuringInterruption() {
+        var policy = CallAudioSessionPolicy()
+        let share = Share()
+        precondition(policy.setScreenShareAudioMixing(true, source: share))
+        precondition(policy.mixingUpdate(sessionActive: false, currentlyMixing: false) == nil)
+        precondition(policy.mixingUpdate(sessionActive: true, currentlyMixing: false) == true)
+        precondition(policy.mixingUpdate(sessionActive: true, currentlyMixing: true) == nil)
+
+        precondition(policy.setScreenShareAudioMixing(false, source: share))
+        precondition(policy.mixingUpdate(sessionActive: false, currentlyMixing: true) == nil)
+        precondition(policy.mixingUpdate(sessionActive: true, currentlyMixing: true) == false)
+        precondition(policy.mixingUpdate(sessionActive: true, currentlyMixing: false) == nil)
+    }
+
+    private static func testInterruptedShareCancelledBeforeResume() {
+        var policy = CallAudioSessionPolicy()
+        let share = Share()
+        precondition(policy.setScreenShareAudioMixing(true, source: share))
+        precondition(policy.mixingUpdate(sessionActive: false, currentlyMixing: false) == nil)
+        precondition(policy.setScreenShareAudioMixing(false, source: share))
+        precondition(policy.mixingUpdate(sessionActive: true, currentlyMixing: false) == nil)
     }
 
     private static func configuration(

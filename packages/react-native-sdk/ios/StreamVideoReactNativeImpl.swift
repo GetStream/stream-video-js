@@ -402,7 +402,7 @@ private let broadcastNotificationCallback: CFNotificationCallback = { _, observe
     private func notifyScreenShareAudioMixing(_ enabled: Bool) {
         screenShareAudioMixingHandler?(enabled, screenShareAudioSource)
         let selector = NSSelectorFromString("setScreenShareAudioMixing:source:")
-        guard let bridge = NSClassFromString("Callingx.CallingxSessionOwnership") as? NSObject.Type,
+        guard let bridge = StreamInCallManagerImpl.callingxSessionOwnership,
               bridge.responds(to: selector) else { return }
         _ = (bridge as AnyObject).perform(selector, with: NSNumber(value: enabled), with: screenShareAudioSource)
     }

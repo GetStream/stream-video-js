@@ -157,14 +157,23 @@ enum DefaultAudioDevice {
                 let rtcConfig = makeConfiguration(
                     device: currentDevice,
                     isRecordingEnabled: isRecordingEnabled,
-                    currentCategory: session.category
+                    currentCategory: session.category,
+                    routeOptions: screenShareAudioUpdate ? session.categoryOptions : nil
                 )
                 let changed = session.category != rtcConfig.category
                     || session.mode != rtcConfig.mode
                     || session.categoryOptions != rtcConfig.categoryOptions
                 // During an interruption, save the configuration for the next activation.
                 if (changed || !skipIfUnchanged) && (!screenShareAudioUpdate || session.isActive) {
+                    // The SDK speaker picker sets the built-in mic and a temporary speaker
+                    // override. Changing category options can drop that override.
+                    let keepSpeaker = screenShareAudioUpdate
+                        && AVAudioSession.sharedInstance().preferredInput?.portType == .builtInMic
+                        && session.currentRoute.outputs.first?.portType == .builtInSpeaker
                     try session.setConfiguration(rtcConfig)
+                    if keepSpeaker {
+                        try session.overrideOutputAudioPort(.speaker)
+                    }
                 }
                 return (rtcConfig, changed)
             }
@@ -182,7 +191,8 @@ enum DefaultAudioDevice {
     private func makeConfiguration(
         device: DefaultAudioDevice,
         isRecordingEnabled: Bool,
-        currentCategory: String
+        currentCategory: String,
+        routeOptions: AVAudioSession.CategoryOptions?
     ) -> RTCAudioSessionConfiguration {
         // Same rule as StreamInCallManager: .playAndRecord when the engine records, the mic
         // permission is granted, or the session is already .playAndRecord.
@@ -216,12 +226,16 @@ enum DefaultAudioDevice {
                 let bluetoothOption: AVAudioSession.CategoryOptions = .allowBluetooth
             #endif
 
-            var categoryOptions: AVAudioSession.CategoryOptions = [bluetoothOption, .allowBluetoothA2DP]
+            // The SDK picker may have changed the route since the call started.
+            // A share toggle must only change mixing, never restore the join-time default.
+            var categoryOptions: AVAudioSession.CategoryOptions = routeOptions ?? [bluetoothOption, .allowBluetoothA2DP]
+            if routeOptions == nil, device == .speaker {
+                categoryOptions.insert(.defaultToSpeaker)
+            }
             if screenShareAudioSource != nil {
                 categoryOptions.insert(.mixWithOthers)
-            }
-            if device == .speaker {
-                categoryOptions.insert(.defaultToSpeaker)
+            } else {
+                categoryOptions.remove(.mixWithOthers)
             }
 
             rtcConfig.category = AVAudioSession.Category.playAndRecord.rawValue

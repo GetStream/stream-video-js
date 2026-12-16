@@ -7251,7 +7251,7 @@ __metadata:
     typescript: "npm:^6.0.3"
   peerDependencies:
     "@stream-io/react-native-webrtc": ^156.0.0
-    "@stream-io/video-react-native-sdk": ">=2.0.0-beta.7"
+    "@stream-io/video-react-native-sdk": ">=2.0.0-beta.8"
     react: "*"
     react-native: ">=0.79.0"
   languageName: unknown
@@ -7679,7 +7679,7 @@ __metadata:
   peerDependencies:
     "@react-native-community/netinfo": ">=9.0.0"
     "@stream-io/noise-cancellation-react-native": ">=1.0.0-beta.1"
-    "@stream-io/react-native-callingx": ">=1.0.0-beta.3"
+    "@stream-io/react-native-callingx": ">=1.0.0-beta.6"
     "@stream-io/react-native-webrtc": ^156.0.0
     "@stream-io/video-filters-react-native": ">=1.0.0-beta.1"
     expo: ">=53.0.0"

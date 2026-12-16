@@ -8,6 +8,12 @@ struct CallAudioSessionPolicy {
 
     var isScreenShareAudioMixing: Bool { screenShareAudioSource != nil }
 
+    /// Return the desired mixing state only when the live session needs a change.
+    func mixingUpdate(sessionActive: Bool, currentlyMixing: Bool) -> Bool? {
+        guard sessionActive, currentlyMixing != isScreenShareAudioMixing else { return nil }
+        return isScreenShareAudioMixing
+    }
+
     mutating func setScreenShareAudioMixing(_ enabled: Bool, source: AnyObject) -> Bool {
         if enabled {
             guard screenShareAudioSource !== source else { return false }

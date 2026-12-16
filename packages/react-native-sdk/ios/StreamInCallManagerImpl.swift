@@ -72,7 +72,7 @@ private enum AudioDeviceId {
     private struct ConfigInputs {
         var callAudioRole: CallAudioRole = .communicator
         var defaultAudioDevice: DefaultAudioDevice = .speaker
-        /// The user's explicit output pick, or `nil` to use the category default.
+        /// The latest picker or speaker override, or `nil` to use the category default.
         /// Re-applied on every engine rebuild so the pick survives interruptions.
         var selectedOutput: OutputRouting?
         var audioSessionPolicy = CallAudioSessionPolicy()
@@ -455,7 +455,9 @@ private enum AudioDeviceId {
             }
             do {
                 let (activated, isActive) = try AudioSessionConfigLock.run { session in
-                    (try activateSessionIfNeeded(session).activated, session.isActive)
+                    let activated = try activateSessionIfNeeded(session).activated
+                    refreshScreenShareAudioConfiguration(inputs: configInputsSnapshot(), session: session)
+                    return (activated, session.isActive)
                 }
                 log("reactivateAudioSession: activated=\(activated) isActive=\(isActive)")
                 if isActive {
@@ -520,24 +522,40 @@ private enum AudioDeviceId {
         }
     }
 
-    /// Called with the session lock held. Save recording options even during interruptions.
+    /// Called with the session lock held. During interruptions the policy keeps the latest
+    /// request until the session is active again, even when the engine skips willEnable.
     private func refreshScreenShareAudioConfiguration(inputs: ConfigInputs, session: RTCAudioSession) {
-        guard !Self.callingxOwnsSession(), session.category == AVAudioSession.Category.playAndRecord.rawValue else { return }
-        let rtcConfig = makeAudioConfiguration(
-            inputs: inputs,
-            routing: inputs.selectedOutput,
-            isRecordingEnabled: false,
-            currentCategory: session.category
-        )
-        guard weActivatedSession, session.isActive, session.categoryOptions != rtcConfig.categoryOptions else { return }
+        guard weActivatedSession, !Self.callingxOwnsSession(),
+              session.category == AVAudioSession.Category.playAndRecord.rawValue,
+              let enabled = inputs.audioSessionPolicy.mixingUpdate(
+                  sessionActive: session.isActive,
+                  currentlyMixing: session.categoryOptions.contains(.mixWithOthers)
+              ) else { return }
+        var options = session.categoryOptions
+        if enabled {
+            options.insert(.mixWithOthers)
+        } else {
+            options.remove(.mixWithOthers)
+        }
         do {
-            try session.setConfiguration(rtcConfig)
+            try applyCategoryOptions(options, session: session)
             if inputs.isStarted, let selectedOutput = inputs.selectedOutput {
                 try applyOutputRouting(selectedOutput)
             }
         } catch {
             log("Screen-share audio configuration error: \(String(describing: error))")
         }
+    }
+
+    /// Update a live session under AudioSessionConfigLock without replacing its owner's
+    /// category, mode or unrelated options with the SDK's defaults.
+    private func applyCategoryOptions(_ options: AVAudioSession.CategoryOptions, session: RTCAudioSession) throws {
+        let config = RTCAudioSessionConfiguration.webRTC()
+        config.category = session.category
+        config.mode = session.mode
+        config.categoryOptions = options
+        RTCAudioSessionConfiguration.setWebRTC(config)
+        try session.setConfiguration(config)
     }
 
     private func clearOutputRouting(_ session: RTCAudioSession) {
@@ -552,13 +570,11 @@ private enum AudioDeviceId {
         }
     }
 
-    /// Runtime KVC lookup of `CallingxSessionOwnership.callingxOwnsSession`.
-    /// `@stream-io/react-native-callingx` is an optional peer dep, so a direct
-    /// Swift `import` is not safe
+    /// Callingx is an optional peer, resolved once for both ownership and mixer updates.
+    static let callingxSessionOwnership = NSClassFromString("Callingx.CallingxSessionOwnership") as? NSObject.Type
+
     private static func callingxOwnsSession() -> Bool {
-        guard let cls = NSClassFromString("Callingx.CallingxSessionOwnership") else {
-            return false
-        }
+        guard let cls = callingxSessionOwnership else { return false }
         return ((cls as AnyObject).value(forKey: "callingxOwnsSession") as? Bool) ?? false
     }
 
@@ -725,6 +741,11 @@ private enum AudioDeviceId {
                         try session.overrideOutputAudioPort(.none)
                         try AVAudioSession.sharedInstance().setPreferredInput(nil)
                     }
+                    // A mixer update must restore the latest successful route, not
+                    // an earlier device pick. SDK-owned calls clear this on stop.
+                    if isStarted, !Self.callingxOwnsSession() {
+                        selectedOutput = enable ? .speaker : nil
+                    }
                 } catch {
                     self.log("Error setting speakerphone: \(error)")
                 }
@@ -760,15 +781,22 @@ private enum AudioDeviceId {
             let inputs = configInputsSnapshot()
             AudioSessionConfigLock.run { session in
                 do {
-                    // Reconfigure first so the live category matches the pick (e.g. the earpiece
-                    // drops `.defaultToSpeaker`, otherwise overrideOutputAudioPort(.none) would
-                    // resolve back to the speaker). Then drive the route.
-                    try session.setConfiguration(makeAudioConfiguration(
-                        inputs: inputs,
-                        routing: routing,
-                        isRecordingEnabled: false,
-                        currentCategory: session.category
-                    ))
+                    if Self.callingxOwnsSession() {
+                        // Callingx owns mixing and Bluetooth options. Only an earpiece
+                        // pick requires a category change before driving the route.
+                        if case .input(let uid) = routing, isBuiltInMicUid(uid),
+                           session.categoryOptions.contains(.defaultToSpeaker) {
+                            let options = session.categoryOptions.subtracting(.defaultToSpeaker)
+                            try applyCategoryOptions(options, session: session)
+                        }
+                    } else {
+                        try session.setConfiguration(makeAudioConfiguration(
+                            inputs: inputs,
+                            routing: routing,
+                            isRecordingEnabled: false,
+                            currentCategory: session.category
+                        ))
+                    }
                     try applyOutputRouting(routing)
                     selectedOutput = routing
                 } catch {
@@ -1129,8 +1157,12 @@ private enum AudioDeviceId {
             let reactivated: Bool
             do {
                 reactivated = try AudioSessionConfigLock.run { session in
-                    guard weActivatedSession, !session.isActive else { return false }
-                    return try activateSessionIfNeeded(session).reactivated
+                    guard weActivatedSession else { return false }
+                    let repaired = try activateSessionIfNeeded(session).reactivated
+                    // WebRTC may already have reactivated the session without applying
+                    // a share toggle made during the interruption.
+                    refreshScreenShareAudioConfiguration(inputs: configInputsSnapshot(), session: session)
+                    return repaired
                 }
             } catch {
                 log("interruptionEnded reactivate error: \(String(describing: error))")
