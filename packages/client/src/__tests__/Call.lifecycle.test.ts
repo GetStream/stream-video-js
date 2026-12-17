@@ -426,18 +426,19 @@ describe('Call lifecycle wiring', () => {
     pending.resolve();
 
     await expect(joinTask).resolves.toBeUndefined();
-    if (phase === 'media factory' || phase === 'location hint') {
+    if (phase === 'location hint') {
       expect(request).not.toHaveBeenCalled();
     }
-    if (
-      phase === 'coordinator request' ||
-      phase === 'media factory' ||
-      phase === 'location hint'
-    ) {
+    if (phase === 'coordinator request' || phase === 'location hint') {
       expect(createSfu).not.toHaveBeenCalled();
       expect(updateState).not.toHaveBeenCalled();
       expect(accept).not.toHaveBeenCalled();
       expect(registerCall).not.toHaveBeenCalled();
+    }
+    // the media factory comes after the coordinator join, before the SFU
+    if (phase === 'media factory') {
+      expect(request).toHaveBeenCalled();
+      expect(createSfu).not.toHaveBeenCalled();
     }
     if (phase === 'acceptance') expect(registerCall).not.toHaveBeenCalled();
     expect(joinSfu).toHaveBeenCalledTimes(
@@ -1049,5 +1050,66 @@ describe('Call lifecycle wiring', () => {
     await call.leave();
     await expect(call.join()).resolves.toBeUndefined();
     expect(doJoin).toHaveBeenCalledTimes(1);
+  });
+
+  describe('microphone release (the iOS silent audio element)', () => {
+    const setup = () => {
+      const onReleased = vi.spyOn(
+        call.dynascaleManager!,
+        'onMicrophoneReleased',
+      );
+      call['registerEffects']();
+      const { state } = call.microphone;
+      state.setPendingStatus('enabled');
+      state.setMediaStream(new MediaStream(), undefined);
+      return { onReleased, state };
+    };
+
+    it('reports a mute', () => {
+      const { onReleased, state } = setup();
+
+      // disable(): the pending status changes first, then the stream is cleared
+      state.setPendingStatus('disabled');
+      expect(onReleased).not.toHaveBeenCalled();
+      state.setMediaStream(undefined, undefined);
+
+      expect(onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a restart', () => {
+      const { onReleased, state } = setup();
+
+      // applySettingsToStream(): the stream is replaced, the mic stays enabled
+      state.setMediaStream(undefined, undefined);
+      state.setMediaStream(new MediaStream(), undefined);
+
+      expect(onReleased).not.toHaveBeenCalled();
+    });
+
+    it('reports a restart whose new stream fails to start', () => {
+      const { onReleased, state } = setup();
+
+      state.setMediaStream(undefined, undefined);
+      expect(onReleased).not.toHaveBeenCalled();
+      state.setPendingStatus('disabled');
+
+      expect(onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports each release once', () => {
+      const { onReleased, state } = setup();
+      state.setPendingStatus('disabled');
+      state.setMediaStream(undefined, undefined);
+      state.setPendingStatus(undefined);
+      state.setPendingStatus('disabled');
+      expect(onReleased).toHaveBeenCalledTimes(1);
+
+      state.setPendingStatus('enabled');
+      state.setMediaStream(new MediaStream(), undefined);
+      state.setPendingStatus('disabled');
+      state.setMediaStream(undefined, undefined);
+
+      expect(onReleased).toHaveBeenCalledTimes(2);
+    });
   });
 });

@@ -155,11 +155,38 @@ describe('Call ring id', () => {
       expect(call.ringId).toBe('ring-from-push');
     });
 
-    it('keeps a known ring id when a source carries none', async () => {
+    it('clears it on a newer ring event without a ring id', async () => {
+      const { accept } = mockRequests(call);
       await call.updateFromRingingEvent(ringEvent(call, 'ring-1'));
       await call.updateFromRingingEvent(ringEvent(call));
+      expect(call.ringId).toBeUndefined();
+      // an older ring's id is never sent for the newer ring
+      await call.accept();
+      expect(accept).toHaveBeenCalledWith();
+    });
+
+    it('clears it on setRingId() with no ring id', () => {
+      call.setRingId('ring-1');
       call.setRingId(undefined);
+      expect(call.ringId).toBeUndefined();
+      call.setRingId('ring-2');
       call.setRingId('');
+      expect(call.ringId).toBeUndefined();
+    });
+
+    it('keeps it when a response carries none', async () => {
+      call.setRingId('ring-1');
+      vi.spyOn(call.api, 'ring').mockResolvedValue(
+        fromPartial<RingCallResponse>({ members_ids: [] }),
+      );
+      vi.spyOn(call.api, 'getOrCreate').mockResolvedValue(callResponse(call));
+      const { join } = mockRequests(call);
+      join.mockResolvedValue(callResponse(call));
+
+      await call.ring();
+      await call.getOrCreate({ ring: true });
+      await call.doJoinRequest({ ring: true });
+
       expect(call.ringId).toBe('ring-1');
     });
 
@@ -304,6 +331,42 @@ describe('Call ring id', () => {
       expect(rejectCall).toHaveBeenCalledWith(expect.anything(), {
         reason: 'busy',
         ring_id: 'ring-busy',
+      });
+    });
+
+    it('sends no older ring id when the rejected ring carries none', async () => {
+      const client = new StreamVideoClient({
+        apiKey: 'abc',
+        options: { rejectCallWhenBusy: true },
+      });
+      client.state.setConnectedUser(fromPartial({ id: ME }));
+      const ongoing = fromPartial<Call>({
+        cid: 'default:ongoing',
+        ringing: true,
+        state: { callingState: CallingState.JOINED },
+      });
+      const [type, id] = CallRingPayload.call_cid.split(':');
+      const stored = new Call({
+        type,
+        id,
+        streamClient: client.streamClient,
+        videoApi: client['api'],
+        clientEventReporter: new ClientEventReporter({
+          streamClient: client.streamClient,
+          enabled: false,
+        }),
+        clientState: client.state,
+      });
+      stored.setRingId('ring-earlier');
+      client.state.setCalls([ongoing, stored]);
+      const rejectCall = vi
+        .spyOn(VideoApi.prototype, 'rejectCall')
+        .mockResolvedValue(fromPartial({ duration: '1ms' }));
+
+      await client['initCallFromEvent']({ ...CallRingPayload });
+
+      expect(rejectCall).toHaveBeenCalledWith(expect.anything(), {
+        reason: 'busy',
       });
     });
 
