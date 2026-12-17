@@ -15,9 +15,9 @@ export abstract class AudioDeviceManager<
   /**
    * Sets the audio bitrate profile and stereo mode.
    *
-   * If the device is on and capturing it with the new profile fails, the
-   * device stays off and the error is thrown. On React Native Android, the
-   * previous profile is also put back, so turning the device on again uses it.
+   * If the mic is on and capturing it with the new profile fails, the
+   * mic stays off and the error is thrown. On React Native Android, the
+   * previous profile is also put back, so turning the mic on again uses it.
    *
    * On React Native Android, music mode cannot work while the call is handled
    * by Android Telecom (the system calling service), because Telecom keeps the
