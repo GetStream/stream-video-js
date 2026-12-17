@@ -442,8 +442,9 @@ type StreamRNVideoSDKCallManagerStartParams =
     defaultDevice: AudioSettingsRequest['default_device'];
     /**
      * Whether the microphone profile picked for this call is music
-     * (`MUSIC_HIGH_QUALITY`). Android sends it to native code every time, so a
-     * music request left behind by an earlier call cannot carry over.
+     * (`MUSIC_HIGH_QUALITY`). Android sends it to native code before `start()`, so
+     * the call opens in the right audio mode, even with the mic off. See
+     * `NativeStreamInCallManager.setMicrophoneMusicMode`.
      */
     musicMode?: boolean;
   };
@@ -561,7 +562,8 @@ export type StreamRNVideoSDKGlobals = {
      * Android only; undefined elsewhere. Switches the call's microphone between
      * voice and music capture (the recording source and the phone's echo and
      * noise filters) without rebuilding the call's audio. Call it right before
-     * capturing a new microphone track.
+     * capturing a new microphone track. `start()` also sends the mode once at
+     * join; `NativeStreamInCallManager.setMicrophoneMusicMode` explains why.
      */
     setMicrophoneMusicMode?(enabled: boolean): Promise<void>;
 
