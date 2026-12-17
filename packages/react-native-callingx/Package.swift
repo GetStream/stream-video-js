@@ -10,7 +10,7 @@ let packageName = "Callingx"
 
 let interfacesTargetName = "CallingxInterfaces"
 let objcTargetName = "CallingxObjC"
-let objcSources = ["Callingx.mm", "CallingxModule.mm"]
+let objcSources = ["Callingx.mm", "CallingxModule.mm", "VoipPushHandler.m"]
 
 let webrtc = Target.Dependency.product(
   name: "stream_react_native_webrtc",
