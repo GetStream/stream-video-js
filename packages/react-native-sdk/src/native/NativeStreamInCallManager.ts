@@ -19,13 +19,11 @@ export interface Spec extends TurboModule {
 
   /**
    * Android only. Switches the live call ADM between voice and music capture:
-   * the `AudioRecord` source and the hardware AEC/NS. Takes effect without
-   * recreating the ADM.
+   * the `AudioRecord` source, the hardware AEC/NS and the phone's audio mode.
+   * Takes effect without recreating the ADM. Does nothing when a running call
+   * is already in that mode. Listeners keep the hardware AEC/NS off in both modes.
    */
-  setMicrophoneMusicMode(
-    music: boolean,
-    bypassVoiceProcessing: boolean,
-  ): Promise<void>;
+  setMicrophoneMusicMode(music: boolean): Promise<void>;
 
   /** iOS only. The `AudioEngineMuteMode` value. */
   setMuteMode(mode: number): void;

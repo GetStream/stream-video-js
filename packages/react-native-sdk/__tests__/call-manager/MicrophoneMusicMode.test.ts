@@ -1,74 +1,153 @@
-import { Platform } from 'react-native';
-import { getCallMediaEngineProvider } from '@stream-io/video-client';
-import { CallFactory } from '@stream-io/react-native-webrtc';
-import { callManager } from '../../src/modules/call-manager';
-import NativeManager from '../../src/native/NativeStreamInCallManager';
-import { registerCallMediaEngine } from '../../src/utils/internal/registerMediaEngine';
+/**
+ * Tests for the microphone music mode on the internal call manager hook
+ * (`globalThis.streamRNVideoSDK.callManager`): the profile sent when the call
+ * starts its audio, and the mid-call switch.
+ */
 
-jest.mock('@stream-io/react-native-webrtc', () => ({
-  CallFactory: { create: jest.fn() },
-}));
-jest.mock('../../src/modules/call-manager', () => ({
-  callManager: { getStoredConfig: jest.fn() },
-}));
+const makeNativeManager = () => ({
+  setTelecomManagedMode: jest.fn(),
+  setAudioRole: jest.fn(),
+  setDefaultAudioDeviceEndpointType: jest.fn(),
+  setEnableStereoAudioOutput: jest.fn(),
+  setMicrophoneMusicMode: jest.fn().mockResolvedValue(undefined),
+  start: jest.fn(),
+  stop: jest.fn(),
+  stopSound: jest.fn(),
+});
 
-describe('call media engine microphone music mode', () => {
-  const setMusicMode = jest.mocked(NativeManager.setMicrophoneMusicMode);
-  const originalOS = Platform.OS;
-
-  beforeEach(() => {
-    jest.resetAllMocks();
-    jest.mocked(CallFactory.create).mockImplementation(
-      async () =>
-        ({
-          dispose: jest.fn().mockResolvedValue(true),
-        }) as unknown as CallFactory,
-    );
-    setMusicMode.mockResolvedValue(undefined);
-    Platform.OS = 'android';
-    registerCallMediaEngine();
+/** Registers the SDK globals with the given platform and mocked native modules. */
+const loadCallManagerHook = ({
+  os,
+  nativeManager,
+  callTrackedByTelecom = false,
+}: {
+  os: 'android' | 'ios';
+  nativeManager: ReturnType<typeof makeNativeManager>;
+  callTrackedByTelecom?: boolean;
+}) => {
+  let hook!: NonNullable<typeof globalThis.streamRNVideoSDK>['callManager'];
+  jest.isolateModules(() => {
+    jest.doMock('react-native', () => ({
+      Platform: { OS: os, select: (o: any) => o[os] },
+      PermissionsAndroid: { PERMISSIONS: {} },
+    }));
+    jest.doMock('../../src/native/NativeStreamInCallManager', () => ({
+      __esModule: true,
+      default: nativeManager,
+    }));
+    jest.doMock('../../src/utils/push/libs/callingx', () => ({
+      getCallingxLibIfAvailable: () => ({
+        isSetup: true,
+        isTelecomBacked: true,
+        isOngoingCallsEnabled: false,
+        isCallTracked: () => callTrackedByTelecom,
+        setDefaultAudioDeviceEndpointType: jest.fn(),
+      }),
+    }));
+    jest.doMock('../../src/utils/internal/callingx/callingx', () => ({
+      endCallingxCall: jest.fn(),
+      registerOutgoingCall: jest.fn(),
+      joinCallingxCall: jest.fn(),
+    }));
+    jest.doMock('../../src/utils/internal/registerMediaEngine', () => ({
+      registerCallMediaEngine: jest.fn(),
+    }));
+    const {
+      registerSDKGlobals,
+    } = require('../../src/utils/internal/registerSDKGlobals');
+    delete (globalThis as { streamRNVideoSDK?: unknown }).streamRNVideoSDK;
+    registerSDKGlobals();
+    hook = globalThis.streamRNVideoSDK!.callManager;
   });
+  return hook;
+};
+
+const startParams = {
+  isRingingTypeCall: false,
+  cid: 'livestream:1',
+  defaultDevice: 'speaker' as const,
+};
+
+describe('call manager microphone music mode', () => {
   afterEach(() => {
-    Platform.OS = originalOS;
+    jest.resetModules();
+    delete (globalThis as { streamRNVideoSDK?: unknown }).streamRNVideoSDK;
   });
 
-  it('reaches native code only when the mode changes', async () => {
-    const engine = await getCallMediaEngineProvider()();
-    await engine.setMicrophoneMusicMode!(false);
-    expect(setMusicMode).not.toHaveBeenCalled();
+  it('sends the music profile to native code before start() on Android', () => {
+    const nativeManager = makeNativeManager();
+    const hook = loadCallManagerHook({ os: 'android', nativeManager });
 
-    await engine.setMicrophoneMusicMode!(true);
-    await engine.setMicrophoneMusicMode!(true);
-    expect(setMusicMode).toHaveBeenCalledTimes(1);
-    expect(setMusicMode).toHaveBeenLastCalledWith(true, true);
+    hook.start({ ...startParams, musicMode: true });
 
-    await engine.setMicrophoneMusicMode!(false);
-    expect(setMusicMode).toHaveBeenLastCalledWith(false, false);
+    expect(nativeManager.setMicrophoneMusicMode).toHaveBeenCalledWith(true);
+    expect(
+      nativeManager.setMicrophoneMusicMode.mock.invocationCallOrder[0],
+    ).toBeLessThan(nativeManager.start.mock.invocationCallOrder[0]);
   });
 
-  it('keeps the hardware effects off in voice mode for the listener role', async () => {
-    jest
-      .mocked(callManager.getStoredConfig)
-      .mockReturnValue({ audioRole: 'listener' });
-    const engine = await getCallMediaEngineProvider()();
-    await engine.setMicrophoneMusicMode!(true);
-    await engine.setMicrophoneMusicMode!(false);
-    expect(setMusicMode).toHaveBeenLastCalledWith(false, true);
+  it('sends voice at start too, so an old music request is replaced', () => {
+    const nativeManager = makeNativeManager();
+    const hook = loadCallManagerHook({ os: 'android', nativeManager });
+
+    hook.start(startParams);
+
+    expect(nativeManager.setMicrophoneMusicMode).toHaveBeenCalledWith(false);
   });
 
-  it('retries a switch that native code refused', async () => {
-    const engine = await getCallMediaEngineProvider()();
-    setMusicMode.mockRejectedValueOnce(new Error('refused'));
-    await expect(engine.setMicrophoneMusicMode!(true)).rejects.toThrow(
-      'refused',
+  it('still starts the call audio when the switch at start fails', async () => {
+    const nativeManager = makeNativeManager();
+    nativeManager.setMicrophoneMusicMode.mockRejectedValueOnce(
+      new Error('no audio module'),
     );
-    await engine.setMicrophoneMusicMode!(true);
-    expect(setMusicMode).toHaveBeenCalledTimes(2);
+    const hook = loadCallManagerHook({ os: 'android', nativeManager });
+
+    hook.start({ ...startParams, musicMode: true });
+    await Promise.resolve();
+
+    expect(nativeManager.start).toHaveBeenCalledTimes(1);
   });
 
-  it('cannot switch the capture on iOS', async () => {
-    Platform.OS = 'ios';
-    const engine = await getCallMediaEngineProvider()();
-    expect(engine.setMicrophoneMusicMode).toBeUndefined();
+  it('does not send the profile on iOS', () => {
+    const nativeManager = makeNativeManager();
+    const hook = loadCallManagerHook({ os: 'ios', nativeManager });
+
+    hook.start({ ...startParams, musicMode: true });
+
+    expect(nativeManager.setMicrophoneMusicMode).not.toHaveBeenCalled();
+  });
+
+  it('switches mid-call through native code on Android', async () => {
+    const nativeManager = makeNativeManager();
+    const hook = loadCallManagerHook({ os: 'android', nativeManager });
+
+    await hook.setMicrophoneMusicMode!(true);
+
+    expect(nativeManager.setMicrophoneMusicMode).toHaveBeenCalledWith(true);
+  });
+
+  it('cannot switch mid-call on iOS', () => {
+    const hook = loadCallManagerHook({
+      os: 'ios',
+      nativeManager: makeNativeManager(),
+    });
+
+    expect(hook.setMicrophoneMusicMode).toBeUndefined();
+  });
+
+  it('cannot switch mid-call when Telecom manages the call', () => {
+    const managed = loadCallManagerHook({
+      os: 'android',
+      nativeManager: makeNativeManager(),
+      callTrackedByTelecom: true,
+    });
+    expect(managed.canSwitchMicrophoneMusicMode!('livestream:1')).toBe(false);
+
+    jest.resetModules();
+    const own = loadCallManagerHook({
+      os: 'android',
+      nativeManager: makeNativeManager(),
+    });
+    expect(own.canSwitchMicrophoneMusicMode!('livestream:1')).toBe(true);
   });
 });

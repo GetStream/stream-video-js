@@ -1191,9 +1191,9 @@ describe('MicrophoneManager', () => {
             settings: { audio: { hifi_audio_enabled: true } },
           }),
         );
-        vi.mocked(call.ensureMediaFactory).mockResolvedValue({
-          dispose: vi.fn(),
-          setMicrophoneMusicMode,
+        // the hook the React Native SDK installs on Android
+        vi.stubGlobal('streamRNVideoSDK', {
+          callManager: { setMicrophoneMusicMode },
         });
       });
       afterEach(() => vi.unstubAllGlobals());
@@ -1213,6 +1213,7 @@ describe('MicrophoneManager', () => {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
+          highpassFilter: false,
         });
         expect(publish).toHaveBeenLastCalledWith(
           manager.state.mediaStream,
@@ -1221,10 +1222,20 @@ describe('MicrophoneManager', () => {
         );
       });
 
-      it('still rejects mid-call when the engine cannot switch the capture', async () => {
-        vi.mocked(call.ensureMediaFactory).mockResolvedValue({
-          dispose: vi.fn(),
-        });
+      it('turns the low-cut filter back to the default when leaving music', async () => {
+        await manager.enable();
+        await manager.setAudioBitrateProfile(music);
+        vi.mocked(getAudioStream).mockClear();
+
+        await manager.setAudioBitrateProfile(voice);
+
+        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
+          'highpassFilter',
+        );
+      });
+
+      it('still rejects mid-call when native code cannot switch the capture (iOS)', async () => {
+        vi.stubGlobal('streamRNVideoSDK', { callManager: {} });
 
         await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
           'must be called before joining',
@@ -1232,6 +1243,20 @@ describe('MicrophoneManager', () => {
         expect(manager.state.audioBitrateProfile).toBe(
           AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
         );
+      });
+
+      it('rejects mid-call when Telecom owns the call audio', async () => {
+        vi.stubGlobal('streamRNVideoSDK', {
+          callManager: {
+            setMicrophoneMusicMode,
+            canSwitchMicrophoneMusicMode: () => false,
+          },
+        });
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'must be called before joining',
+        );
+        expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
       });
 
       it('applies a profile chosen while muted on the next capture', async () => {

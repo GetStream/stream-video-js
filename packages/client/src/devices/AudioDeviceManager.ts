@@ -24,6 +24,13 @@ export abstract class AudioDeviceManager<
    *
    * If the device is on and capturing it again fails, the previous profile
    * is restored and the device restarted with it before the error is thrown.
+   *
+   * On React Native Android, music mode cannot work while the call is handled
+   * by Android Telecom (the system calling service), because Telecom keeps the
+   * phone in call mode with its call filters. Changing the profile during such
+   * a call throws. Ringing calls always use Telecom. Other calls use it only
+   * when `enableOngoingCalls` is on, so set `enableOngoingCalls: false` for calls
+   * that use music mode, such as a livestream joined from a lobby.
    */
   async setAudioBitrateProfile(profile: AudioBitrateProfile) {
     if (!this.call.state.settings?.audio.hifi_audio_enabled) {
@@ -32,39 +39,38 @@ export abstract class AudioDeviceManager<
     if (
       isReactNative() &&
       this.call.hasMediaEngine &&
-      !(await this.canSwitchProfileDuringCall())
+      !this.canSwitchProfileDuringCall()
     ) {
       throw new Error(
         'setAudioBitrateProfile must be called before joining the call.',
       );
     }
-    // the profile to go back to if this change fails
-    const previous = this.state.audioBitrateProfile;
-    // whether the microphone was on, so a failed change can turn it on again
-    const wasEnabled = this.enabled;
     // this call's ticket number (see profileChangeId)
     const changeId = ++this.profileChangeId;
+    if (!this.enabled) {
+      // nothing is capturing, so the profile is used at the next capture
+      this.applyProfile(profile);
+      return;
+    }
+    const previous = this.state.audioBitrateProfile;
+    await this.switchWithRollback(
+      () => this.applyProfile(profile),
+      () => this.applyProfile(previous),
+      // undo only if no newer profile change started after this one
+      () => changeId === this.profileChangeId,
+    );
+  }
+
+  private applyProfile(profile: AudioBitrateProfile) {
     this.doSetAudioBitrateProfile(profile);
     this.state.setAudioBitrateProfile(profile);
-    if (!wasEnabled) return;
-    try {
-      await this.applySettingsToStream();
-    } catch (err) {
-      // undo only if no newer profile change started after this one
-      if (changeId === this.profileChangeId) {
-        this.doSetAudioBitrateProfile(previous);
-        this.state.setAudioBitrateProfile(previous);
-        await this.restartAfterFailedSwitch(wasEnabled);
-      }
-      throw err;
-    }
   }
 
   /**
-   * Whether the React Native media engine can change this device's profile
-   * after the call's native factory exists.
+   * Whether React Native can change this device's profile after the call's
+   * native factory exists.
    */
-  protected async canSwitchProfileDuringCall(): Promise<boolean> {
+  protected canSwitchProfileDuringCall(): boolean {
     return false;
   }
 

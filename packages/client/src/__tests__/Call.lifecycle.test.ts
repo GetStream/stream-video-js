@@ -16,6 +16,7 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import type { GetCallResponse, JoinCallResponse } from '../gen/coordinator';
 import {
+  AudioBitrateProfile,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
@@ -81,7 +82,7 @@ describe('Call lifecycle wiring', () => {
     restorePublishedTracks: () => Promise<void>;
     restoreSubscribedTracks: () => void;
     applyDeviceConfig: () => Promise<void>;
-    ensureMediaFactory: Call['ensureMediaFactory'];
+    getOrCreateMediaEngine: Call['getOrCreateMediaEngine'];
   };
 
   beforeEach(() => {
@@ -344,7 +345,7 @@ describe('Call lifecycle wiring', () => {
       return response;
     };
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
-    const mediaFactory = vi.spyOn(call, 'ensureMediaFactory');
+    const mediaFactory = vi.spyOn(call, 'getOrCreateMediaEngine');
     const callingX =
       phase === 'media factory' || phase === 'SFU rejection'
         ? installCallingX()
@@ -807,6 +808,7 @@ describe('Call lifecycle wiring', () => {
       isRingingTypeCall: false,
       cid: call.cid,
       defaultDevice: 'speaker',
+      musicMode: false,
     });
     expect(configure).toHaveBeenCalledWith(expect.anything(), {
       publish: true,
@@ -820,13 +822,32 @@ describe('Call lifecycle wiring', () => {
     );
   });
 
+  it('call.join() sends a music profile picked before the join to the RN call manager', async () => {
+    const start = vi.fn();
+    setupRNJoin(
+      { start, stop: vi.fn() },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    // before the join there is no engine, so this only stores the profile
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+    );
+
+    await call.join();
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: true }),
+    );
+  });
+
   it('call.join() does not start the RN call manager when leave() lands before the join flow reaches it', async () => {
     const start = vi.fn();
     const stop = vi.fn();
     setupRNJoin({ start, stop });
-    // leave() during the (mocked) ensureMediaFactory step, before the call manager start
+    // leave() during the (mocked) getOrCreateMediaEngine step, before the call manager start
     const pending = promiseWithResolvers<void>();
-    vi.spyOn(internalCall, 'ensureMediaFactory').mockImplementation(
+    vi.spyOn(internalCall, 'getOrCreateMediaEngine').mockImplementation(
       () => pending.promise,
     );
     const configure = vi
@@ -835,7 +856,7 @@ describe('Call lifecycle wiring', () => {
 
     const joinTask = call.join();
     await vi.waitFor(() =>
-      expect(internalCall.ensureMediaFactory).toHaveBeenCalledOnce(),
+      expect(internalCall.getOrCreateMediaEngine).toHaveBeenCalledOnce(),
     );
     await call.leave();
     expect(stop).toHaveBeenCalledOnce();

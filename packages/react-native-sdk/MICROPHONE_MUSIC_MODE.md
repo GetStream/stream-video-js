@@ -19,7 +19,7 @@ async function setMusicMode(call: Call, enabled: boolean) {
 
 It reuses the web path: the profile updates the capture constraints, then the microphone is unpublished, captured again and published on the same sender. The listener hears a short gap, and the SFU sees a brief mute.
 
-Android needs one extra step. WebRTC's speech processing (`goog*` constraints) is set per audio source, but the platform layer below it belongs to the call's ADM: the `AudioRecord` source and the hardware AEC/NS. Right before the new capture, `MicrophoneManager.getStream` asks the media engine to switch the ADM (`setMicrophoneMusicMode`):
+Android needs one extra step. WebRTC's speech processing (`goog*` constraints) is set per audio source, but the platform layer below it belongs to the call's ADM: the `AudioRecord` source and the hardware AEC/NS. Right before the new capture, `MicrophoneManager.getStream` asks native code to switch the ADM (`globalThis.streamRNVideoSDK.callManager.setMicrophoneMusicMode`). Native code skips the request when the started call is already in that mode:
 
 | Mode  | `AudioRecord` source  | Hardware AEC/NS                               |
 | ----- | --------------------- | --------------------------------------------- |
@@ -28,7 +28,7 @@ Android needs one extra step. WebRTC's speech processing (`goog*` constraints) i
 
 The ADM setters come from [GetStream/webrtc#112](https://github.com/GetStream/webrtc/pull/112), which needs `stream-video-webrtc-android` 145.19.0 or later. They change the running capture without recreating the ADM. When capture is idle, Android has no hardware effects to toggle yet, so the change is applied when the next recording starts.
 
-A profile chosen while muted applies on the next unmute. A profile chosen before joining applies to the first capture.
+A profile chosen while muted applies on the next unmute. A profile chosen before joining is sent to native code when the call starts its audio (`callManager.start({ musicMode })`), before `start()` sets the phone's audio mode. It is sent for voice too, so a music request left by an earlier call that never started its audio is replaced.
 
 ## Verify on devices
 

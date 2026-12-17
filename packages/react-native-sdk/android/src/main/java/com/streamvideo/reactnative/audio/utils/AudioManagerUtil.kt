@@ -73,7 +73,9 @@ internal class AudioManagerUtil {
         fun switchDeviceEndpointType(@EndpointType deviceType: Int,
                                      endpointMaps: EndpointMaps,
                                      audioManager: AudioManager,
-                                     bluetoothManager: BluetoothManager): AudioDeviceEndpoint? {
+                                     bluetoothManager: BluetoothManager,
+                                     audioMode: Int): AudioDeviceEndpoint? {
+            audioManager.mode = audioMode
             return if (Build.VERSION.SDK_INT >= 31) {
                 AudioManager31PlusImpl.switchDeviceEndpointType(deviceType, endpointMaps, audioManager, bluetoothManager)
             } else {
@@ -103,7 +105,6 @@ internal class AudioManagerUtil {
                                      endpointMaps: EndpointMaps,
                                      audioManager: AudioManager,
                                      bluetoothManager: BluetoothManager): AudioDeviceEndpoint? {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             when (deviceType) {
                 AudioDeviceEndpoint.TYPE_BLUETOOTH -> {
                     val didSwitch = bluetoothManager.startScoAudio()
@@ -161,7 +162,6 @@ internal class AudioManagerUtil {
                                      endpointMaps: EndpointMaps,
                                      audioManager: AudioManager,
                                      bluetoothManager: BluetoothManager): AudioDeviceEndpoint? {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             when (deviceType) {
                 AudioDeviceEndpoint.TYPE_BLUETOOTH -> {
                     audioManager.setSpeakerphoneOn(false)
