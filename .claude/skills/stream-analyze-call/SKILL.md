@@ -199,6 +199,18 @@ app-wide or server-wide, not to one machine.
   `mutedState:opControlAudio`, and logcat `AudioHardening` says "muted" or
   "would be muted" (`level: partial` means no foreground service,
   `level: full` means one without while-in-use capability).
+- **The mic captures nothing while its track stays live and unmuted.**
+  The published mic's `media-source` `totalSamplesDuration` stops
+  advancing, while packets may keep flowing (`scan.ts` `micNoSamples`,
+  triage "mic captured nothing"). Low `totalAudioEnergy` alone is only a
+  quiet room. Seen on iOS Safari 27 right after a layout change paused the
+  last playing media element (for example screen share start or stop):
+  WebKit deactivates the audio session, the capture unit stops, and the
+  track ends only 20 to 40 s later
+  ([bug 325272](https://bugs.webkit.org/show_bug.cgi?id=325272)). Any
+  playing media or running AudioContext prevents it, so SDKs with the iOS
+  silent audio element (react-sdk ≥ 1.44.1) shouldn't show it. A restart or
+  mute/unmute during the stall gets a new track that is dead too.
 - **WebView or Chrome?** Read the browser name in `clientDetails` (for
   example "Android WebView" or "Google Chrome"). WebView hosts default to
   requiring a user gesture for media playback, so audio can be blocked on
