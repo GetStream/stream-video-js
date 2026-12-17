@@ -44,6 +44,8 @@ import {
   toPreferenceList,
 } from '../devicePersistence';
 import { ClientEventReporter } from '../../reporting';
+import { setOSInfo } from '../../helpers/client-details';
+import type { OS } from '../../gen/video/sfu/models/models';
 
 vi.mock('../devices.ts', () => {
   console.log('MOCKING devices API');
@@ -1194,8 +1196,13 @@ describe('MicrophoneManager', () => {
         vi.stubGlobal('streamRNVideoSDK', {
           callManager: { setMicrophoneMusicMode },
         });
+        // what the React Native SDK reports on Android
+        setOSInfo({ name: 'android', version: '', architecture: '' });
       });
-      afterEach(() => vi.unstubAllGlobals());
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        setOSInfo(undefined as unknown as OS);
+      });
 
       it('switches the native capture before capturing the music track mid-call', async () => {
         await manager.enable();

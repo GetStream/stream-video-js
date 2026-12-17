@@ -632,7 +632,11 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     );
   };
 
-  protected override canSwitchProfileDuringCall() {
+  /**
+   * True when the RN SDK installed the Android hook `setMicrophoneMusicMode`
+   * and the call isn't handled by Android Telecom, which can't use music mode.
+   */
+  protected override canReactNativeSwitchProfileDuringCall() {
     const callManager = globalThis.streamRNVideoSDK?.callManager;
     return (
       typeof callManager?.setMicrophoneMusicMode === 'function' &&

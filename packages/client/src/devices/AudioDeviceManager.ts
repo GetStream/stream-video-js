@@ -3,6 +3,7 @@ import { AudioDeviceManagerState } from './AudioDeviceManagerState';
 import { AudioBitrateProfile } from '../gen/video/sfu/models/models';
 import { TrackPublishOptions } from '../rtc';
 import { isReactNative } from '../helpers/platforms';
+import { isReactNativeAndroid } from '../helpers/client-details';
 
 /**
  * Base class for High Fidelity enabled Device Managers.
@@ -32,7 +33,7 @@ export abstract class AudioDeviceManager<
     if (
       isReactNative() &&
       this.call.hasMediaEngine &&
-      !this.canSwitchProfileDuringCall()
+      !this.canReactNativeSwitchProfileDuringCall()
     ) {
       throw new Error(
         'setAudioBitrateProfile must be called before joining the call.',
@@ -46,11 +47,10 @@ export abstract class AudioDeviceManager<
       await this.applySettingsToStream();
     } catch (error) {
       // React Native Android only (the platform where native code switches
-      // the capture, see canSwitchProfileDuringCall): put the previous profile
-      // back, so turning the device on again uses it. Skipped when a newer
-      // call has already set another profile.
+      // the capture): put the previous profile back, so turning the device on
+      // again uses it. Skipped when a newer call has already set another profile.
       if (
-        this.canSwitchProfileDuringCall() &&
+        isReactNativeAndroid() &&
         this.state.audioBitrateProfile === profile
       ) {
         this.doSetAudioBitrateProfile(previous);
@@ -61,10 +61,10 @@ export abstract class AudioDeviceManager<
   }
 
   /**
-   * Whether React Native can change this device's profile after the call's
-   * native factory exists.
+   * React Native only: whether the profile can change during the call (true on Android).
+   * Web never reads it, since web can always change the profile during a call.
    */
-  protected canSwitchProfileDuringCall(): boolean {
+  protected canReactNativeSwitchProfileDuringCall(): boolean {
     return false;
   }
 
