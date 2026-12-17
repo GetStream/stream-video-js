@@ -18,7 +18,7 @@ const CallingState = {
 };
 
 /** Loads `processCallFromPushInBackground` for the given platform. */
-const setup = (os: string, ringId?: string) => {
+const setup = (os: string) => {
   let processCallFromPushInBackground!: (...args: unknown[]) => Promise<void>;
   jest.isolateModules(() => {
     jest.doMock('react-native', () => ({
@@ -39,29 +39,22 @@ const setup = (os: string, ringId?: string) => {
     ({
       processCallFromPushInBackground,
     } = require('../../src/utils/push/internal/utils'));
-    if (ringId) {
-      require('../../src/utils/push/internal/constants').pushRingIds.set(
-        CALL_CID,
-        ringId,
-      );
-    }
   });
   return processCallFromPushInBackground;
 };
 
-const accept = async (os: string, callingState: string, ringId?: string) => {
+const accept = async (os: string, callingState: string) => {
   const call = {
     cid: CALL_CID,
     state: { callingState },
     join: jest.fn().mockResolvedValue(undefined),
-    setRingId: jest.fn(),
     updatePublishOptions: jest.fn(),
   };
   const client = { onRingingCall: jest.fn().mockResolvedValue(call) };
   const pushConfig = { createStreamVideoClient: async () => client };
   const onFulfill = jest.fn();
 
-  await setup(os, ringId)(pushConfig, CALL_CID, 'accept', onFulfill);
+  await setup(os)(pushConfig, CALL_CID, 'accept', onFulfill);
 
   return { call, onFulfill };
 };
@@ -108,55 +101,5 @@ describe('processCallFromPushInBackground — accept', () => {
 
     expect(onFulfill).toHaveBeenCalledWith(false);
     expect(call.join).toHaveBeenCalled();
-  });
-});
-
-describe('processCallFromPushInBackground — ring id', () => {
-  afterEach(() => {
-    jest.resetModules();
-  });
-
-  it('hands the push ring id to the call before joining it', async () => {
-    const { call } = await accept('ios', CallingState.RINGING, 'ring-1');
-
-    expect(call.setRingId).toHaveBeenCalledWith('ring-1');
-    expect(call.setRingId.mock.invocationCallOrder[0]).toBeLessThan(
-      call.join.mock.invocationCallOrder[0]!,
-    );
-  });
-
-  it('hands the push ring id to the call before declining it', async () => {
-    const call = {
-      cid: CALL_CID,
-      currentUserId: 'me',
-      state: {
-        callingState: CallingState.RINGING,
-        members: [{ user_id: 'me' }],
-      },
-      leave: jest.fn().mockResolvedValue(undefined),
-      setRingId: jest.fn(),
-    };
-    const client = {
-      state: { calls: [] },
-      onRingingCall: jest.fn().mockResolvedValue(call),
-    };
-    const pushConfig = { createStreamVideoClient: async () => client };
-
-    await setup('ios', 'ring-1')(pushConfig, CALL_CID, 'decline', jest.fn());
-
-    expect(call.setRingId).toHaveBeenCalledWith('ring-1');
-    expect(call.setRingId.mock.invocationCallOrder[0]).toBeLessThan(
-      call.leave.mock.invocationCallOrder[0]!,
-    );
-    expect(call.leave).toHaveBeenCalledWith({
-      reject: true,
-      reason: 'decline',
-    });
-  });
-
-  it('sends nothing when the push had no ring id', async () => {
-    const { call } = await accept('android', CallingState.RINGING);
-
-    expect(call.setRingId).toHaveBeenCalledWith(undefined);
   });
 });

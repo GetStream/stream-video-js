@@ -8,7 +8,7 @@ import type { RingCallPushPayload } from '@stream-io/react-native-callingx';
 import { AppState, Platform } from 'react-native';
 import { getCallingxLib, getCallingxLibIfAvailable } from '../libs';
 import { StreamVideoRN } from '../../StreamVideoRN';
-import { pushRingIds, pushUnsubscriptionCallbacks } from './constants';
+import { pushUnsubscriptionCallbacks } from './constants';
 import { canListenToWS, shouldCallBeClosed } from './utils';
 import { keepAliveController } from '../../keepCallAliveController';
 
@@ -58,8 +58,6 @@ export const onRingNotificationReceived = async (
   }
 
   const call_cid = data.call_cid;
-  const ring_id = data.ring_id;
-  if (ring_id) pushRingIds.set(call_cid, ring_id);
   const callingx = getCallingxLib();
 
   if (pushUnsubscriptionCallbacks.has(call_cid)) {
@@ -144,7 +142,6 @@ export const onRingNotificationReceived = async (
       try {
         nativeLog(`onRingingCall (fg service) for callCid: ${call_cid}`);
         const callFromPush = await client.onRingingCall(call_cid);
-        callFromPush.setRingId(ring_id);
         const { mustEndCall, endCallReason } = shouldCallBeClosed(
           callFromPush,
           data,
@@ -265,7 +262,6 @@ export const onRingNotificationReceived = async (
 
   nativeLog(`onRingingCall (foreground) for callCid: ${call_cid}`);
   const callFromPush = await client.onRingingCall(call_cid);
-  callFromPush.setRingId(ring_id);
 
   const { mustEndCall, endCallReason } = shouldCallBeClosed(callFromPush, data);
   if (mustEndCall) {

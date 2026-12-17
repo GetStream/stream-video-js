@@ -6,12 +6,11 @@
 const CALL_CID = 'default:voip';
 
 /** Loads the handler with a client factory that resolves to no client. */
-const setup = (client?: unknown) => {
-  const createStreamVideoClient = jest.fn().mockResolvedValue(client);
+const setup = () => {
+  const createStreamVideoClient = jest.fn().mockResolvedValue(undefined);
   const logger = { debug: jest.fn(), error: jest.fn() };
 
   let handler!: (notification: unknown, pushConfig: unknown) => Promise<void>;
-  let ringIds!: Map<string, string>;
   jest.isolateModules(() => {
     jest.doMock('react-native', () => ({
       Platform: { OS: 'ios' },
@@ -30,7 +29,6 @@ const setup = (client?: unknown) => {
     }));
     handler =
       require('../../src/utils/push/internal/ios').onVoipNotificationReceived;
-    ringIds = require('../../src/utils/push/internal/constants').pushRingIds;
   });
 
   const pushConfig = {
@@ -38,7 +36,7 @@ const setup = (client?: unknown) => {
     createStreamVideoClient,
   };
 
-  return { handler, pushConfig, createStreamVideoClient, ringIds };
+  return { handler, pushConfig, createStreamVideoClient };
 };
 
 describe('onVoipNotificationReceived — payload filtering', () => {
@@ -72,33 +70,6 @@ describe('onVoipNotificationReceived — payload filtering', () => {
     );
 
     expect(createStreamVideoClient).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('onVoipNotificationReceived — ring id', () => {
-  afterEach(() => {
-    jest.resetModules();
-  });
-
-  it('keeps the ring id for the call and hands it to the call', async () => {
-    const callFromPush = { setRingId: jest.fn(), on: jest.fn(() => jest.fn()) };
-    const client = { onRingingCall: jest.fn().mockResolvedValue(callFromPush) };
-    const { handler, pushConfig, ringIds } = setup(client);
-
-    await handler(
-      {
-        stream: {
-          call_cid: CALL_CID,
-          sender: 'stream.video',
-          type: 'call.ring',
-          ring_id: 'ring-1',
-        },
-      },
-      pushConfig,
-    );
-
-    expect(ringIds.get(CALL_CID)).toBe('ring-1');
-    expect(callFromPush.setRingId).toHaveBeenCalledWith('ring-1');
   });
 });
 

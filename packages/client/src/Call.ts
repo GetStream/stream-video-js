@@ -964,6 +964,15 @@ export class Call {
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
       this.unifiedSessionId = undefined;
+      // the ring is over: release its push id too (resolved first, so a ring
+      // that was never answered still claims the push's id and drops it)
+      const ringId = this.resolveRingId();
+      if (ringId) {
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          ringId,
+        );
+      }
       this.currentRingId = undefined;
       this.ringingSubject.next(false);
       this.cancelAutoDrop();
@@ -1066,6 +1075,17 @@ export class Call {
     if (next === this.currentRingId) return;
     this.logger.debug(next ? `Ring id set: ${next}` : 'Ring id cleared');
     this.currentRingId = next;
+  };
+
+  private resolveRingId = (): string | undefined => {
+    if (!this.currentRingId && this.ringing && !this.isCreatedByMe) {
+      const pushRingId = globalThis.streamRNVideoSDK?.callingX?.getPushRingId?.(
+        this.cid,
+      );
+      // never `setRingId(undefined)`: that clears the id
+      if (pushRingId) this.setRingId(pushRingId);
+    }
+    return this.currentRingId;
   };
 
   /**
@@ -1277,7 +1297,7 @@ export class Call {
    */
   accept = async () => {
     // read now: a leave that follows clears it before the request is sent
-    const ring_id = this.currentRingId;
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.accept', '');
       return ring_id ? this.api.accept({ ring_id }) : this.api.accept();
@@ -1299,7 +1319,7 @@ export class Call {
   } = {}) => {
     // read now: `leave({ reject: true })` doesn't wait for the reject and
     // clears it before the request is sent
-    const ring_id = this.currentRingId;
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
       return this.api.reject(ring_id ? { reason, ring_id } : { reason });
@@ -2261,7 +2281,7 @@ export class Call {
       this.enableHlsPlayback &&
       isHlsPlaybackSupported();
 
-    const ringId = this.currentRingId;
+    const ringId = this.resolveRingId();
     const request: JoinCallRequest = {
       ...data,
       ...(ringId && { ring_id: ringId }),

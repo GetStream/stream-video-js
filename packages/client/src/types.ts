@@ -488,6 +488,8 @@ type StreamRNVideoSDKCallingX = {
     reason?: StreamRNVideoSDKEndCallReason,
   ) => Promise<void>;
   registerOutgoingCall: (call: Call) => Promise<void>;
+  getPushRingId?: (cid: string) => string | undefined;
+  releasePushRingId?: (cid: string, ringId: string) => void;
 };
 
 /**

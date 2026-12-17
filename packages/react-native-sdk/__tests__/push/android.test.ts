@@ -39,7 +39,6 @@ const setup = (
 
   let handler!: (data: unknown) => Promise<void>;
   let subscriptions!: Map<string, unknown>;
-  let ringIds!: Map<string, string>;
   jest.isolateModules(() => {
     jest.doMock('react-native', () => ({
       Platform: { OS: 'android' },
@@ -69,13 +68,11 @@ const setup = (
       onRingNotificationReceived,
     } = require('../../src/utils/push/internal/android');
     handler = (data) => onRingNotificationReceived(data);
-    ({
-      pushUnsubscriptionCallbacks: subscriptions,
-      pushRingIds: ringIds,
-    } = require('../../src/utils/push/internal/constants'));
+    subscriptions =
+      require('../../src/utils/push/internal/constants').pushUnsubscriptionCallbacks;
   });
 
-  return { handler, calls, callingx, subscriptions, ringIds };
+  return { handler, calls, callingx, subscriptions };
 };
 
 describe('onRingNotificationReceived — abandoning a push', () => {
@@ -156,10 +153,7 @@ describe('onRingNotificationReceived — closing an already-ended ring', () => {
   });
 
   it('still leaves the call when the synchronous endCallWithReason throws', async () => {
-    const callFromPush = {
-      leave: jest.fn().mockResolvedValue(undefined),
-      setRingId: jest.fn(),
-    };
+    const callFromPush = { leave: jest.fn().mockResolvedValue(undefined) };
     const client = {
       onRingingCall: jest.fn().mockResolvedValue(callFromPush),
     };
@@ -179,58 +173,6 @@ describe('onRingNotificationReceived — closing an already-ended ring', () => {
       'error',
     );
     expect(callFromPush.leave).toHaveBeenCalledWith({ reject: false });
-  });
-});
-
-describe('onRingNotificationReceived — ring id', () => {
-  afterEach(() => {
-    jest.resetModules();
-  });
-
-  const ringingCall = () => ({
-    leave: jest.fn().mockResolvedValue(undefined),
-    setRingId: jest.fn(),
-  });
-
-  it('keeps the ring id for the call and hands it to the call (foreground)', async () => {
-    const callFromPush = ringingCall();
-    const client = { onRingingCall: jest.fn().mockResolvedValue(callFromPush) };
-    const { handler, ringIds } = setup(jest.fn().mockResolvedValue(client), {
-      listenToWS: false,
-    });
-
-    await handler({ ...RING_DATA, ring_id: 'ring-1' });
-
-    expect(ringIds.get(CALL_CID)).toBe('ring-1');
-    expect(callFromPush.setRingId).toHaveBeenCalledWith('ring-1');
-  });
-
-  it('hands the ring id to the call (background service)', async () => {
-    const callFromPush = { ...ringingCall(), on: jest.fn(() => jest.fn()) };
-    const client = { onRingingCall: jest.fn().mockResolvedValue(callFromPush) };
-    const { handler, ringIds } = setup(jest.fn().mockResolvedValue(client), {
-      mustEndCall: true,
-    });
-
-    await handler({ ...RING_DATA, ring_id: 'ring-1' });
-    // the background watcher runs detached from the handler
-    for (let i = 0; i < 8; i++) await Promise.resolve();
-
-    expect(ringIds.get(CALL_CID)).toBe('ring-1');
-    expect(callFromPush.setRingId).toHaveBeenCalledWith('ring-1');
-  });
-
-  it('keeps nothing when the push has no ring id', async () => {
-    const callFromPush = ringingCall();
-    const client = { onRingingCall: jest.fn().mockResolvedValue(callFromPush) };
-    const { handler, ringIds } = setup(jest.fn().mockResolvedValue(client), {
-      listenToWS: false,
-    });
-
-    await handler(RING_DATA);
-
-    expect(ringIds.has(CALL_CID)).toBe(false);
-    expect(callFromPush.setRingId).toHaveBeenCalledWith(undefined);
   });
 });
 
