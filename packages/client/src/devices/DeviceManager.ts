@@ -510,35 +510,13 @@ export abstract class DeviceManager<
     if (deviceId === prevDeviceId) {
       return;
     }
-    await this.switchWithRollback(
-      () => this.state.setDevice(deviceId),
-      () => this.state.setDevice(prevDeviceId),
-    );
-  }
-
-  /**
-   * Applies a change and captures the stream again. If capturing fails,
-   * undoes the change and turns the device back on, then rethrows.
-   *
-   * @param apply makes the change.
-   * @param undo puts the previous value back.
-   * @param canUndo lets a caller skip the undo, for example when a newer
-   * change has started since this one.
-   */
-  protected async switchWithRollback(
-    apply: () => void,
-    undo: () => void,
-    canUndo: () => boolean = () => true,
-  ) {
     const wasEnabled = this.enabled;
-    apply();
     try {
+      this.state.setDevice(deviceId);
       await this.applySettingsToStream();
     } catch (error) {
-      if (canUndo()) {
-        undo();
-        await this.restartAfterFailedSwitch(wasEnabled);
-      }
+      this.state.setDevice(prevDeviceId);
+      await this.restorePreviousDevice(wasEnabled);
       throw error;
     }
   }
@@ -547,16 +525,13 @@ export abstract class DeviceManager<
    * A failed switch has already stopped the previous stream. Starts it
    * again, unless a newer status change is queued and decides the outcome.
    */
-  private restartAfterFailedSwitch = async (wasEnabled: boolean) => {
+  private restorePreviousDevice = async (wasEnabled: boolean) => {
     if (!wasEnabled || this.state.status !== 'disabled') return;
     if (hasPending(this.statusChangeConcurrencyTag)) return;
     try {
       await this.enable();
     } catch (err) {
-      this.logger.warn(
-        'Failed to restart the stream after a failed switch',
-        err,
-      );
+      this.logger.warn('Failed to restore the previous device', err);
     }
   };
 
