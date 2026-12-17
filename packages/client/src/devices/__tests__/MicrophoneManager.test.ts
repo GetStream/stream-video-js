@@ -1312,6 +1312,26 @@ describe('MicrophoneManager', () => {
       });
     });
 
+    it('keeps the new profile on web when its capture fails', async () => {
+      call.state.updateFromCallResponse(
+        fromPartial({
+          egress: {},
+          settings: { audio: { hifi_audio_enabled: true } },
+        }),
+      );
+      await manager.enable();
+      vi.mocked(getAudioStream).mockRejectedValueOnce(new Error('mic busy'));
+
+      await expect(
+        manager.setAudioBitrateProfile(AudioBitrateProfile.MUSIC_HIGH_QUALITY),
+      ).rejects.toThrow('mic busy');
+
+      expect(manager.state.status).toBe('disabled');
+      expect(manager.state.audioBitrateProfile).toBe(
+        AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+      );
+    });
+
     it('enables hi-fi audio', async () => {
       call.state.updateFromCallResponse(
         fromPartial({

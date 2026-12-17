@@ -15,8 +15,8 @@ export abstract class AudioDeviceManager<
    * Sets the audio bitrate profile and stereo mode.
    *
    * If the device is on and capturing it with the new profile fails, the
-   * previous profile is put back, the device stays off, and the error is
-   * thrown. Turning the device on again uses the previous profile.
+   * device stays off and the error is thrown. On React Native Android, the
+   * previous profile is also put back, so turning the device on again uses it.
    *
    * On React Native Android, music mode cannot work while the call is handled
    * by Android Telecom (the system calling service), because Telecom keeps the
@@ -45,9 +45,14 @@ export abstract class AudioDeviceManager<
     try {
       await this.applySettingsToStream();
     } catch (error) {
-      // Put the previous profile back, so turning the device on again
-      // uses it. Skipped when a newer call has already set another profile.
-      if (this.state.audioBitrateProfile === profile) {
+      // React Native Android only (the platform where native code switches
+      // the capture, see canSwitchProfileDuringCall): put the previous profile
+      // back, so turning the device on again uses it. Skipped when a newer
+      // call has already set another profile.
+      if (
+        this.canSwitchProfileDuringCall() &&
+        this.state.audioBitrateProfile === profile
+      ) {
         this.doSetAudioBitrateProfile(previous);
         this.state.setAudioBitrateProfile(previous);
       }
