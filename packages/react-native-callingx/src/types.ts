@@ -143,6 +143,22 @@ export interface ICallingxModule {
   isCallTracked(callId: string): boolean;
 
   /**
+   * The ring id (`ring_id`) of the latest ring push for the call. Stored natively as soon as the
+   * push arrives, so it is available however late JS starts. Kept until {@link clearRingId}.
+   * @param callId - The call id.
+   * @returns The ring id, or `undefined` when no ring push for the call carried one.
+   */
+  getRingId(callId: string): string | undefined;
+
+  /**
+   * Removes the call's ring id once the call is done with it. Does nothing if a newer ring push
+   * has replaced it in the meantime.
+   * @param callId - The call id.
+   * @param ringId - The ring id the call used.
+   */
+  clearRingId(callId: string, ringId: string): void;
+
+  /**
    * Check if there is a registered call.
    * @returns The boolean value.
    */
