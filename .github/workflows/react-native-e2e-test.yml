@@ -30,7 +30,8 @@ jobs:
     name: Check E2E Required
     # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
     runs-on:
-      group: github-public-amd64
+      group: stream-public-amd64
+      labels: public-amd64-2core
     timeout-minutes: 10
     outputs:
       required: ${{ steps.check.outputs.required }}
@@ -80,7 +81,8 @@ jobs:
     needs: android-build
     # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
     runs-on:
-      group: github-public-amd64
+      group: stream-public-amd64
+      labels: public-amd64-small
     timeout-minutes: 10
     outputs:
       launch_id: ${{ steps.launch.outputs.launch_id }}
