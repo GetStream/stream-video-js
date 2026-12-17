@@ -5,8 +5,8 @@ import stream_react_native_webrtc
 import NoiseCancellationReactNativeInterfaces
 #endif
 
-/// Implements `NoiseCancellationManagerAPI` (declared in Objective-C, see `ios/interfaces`); as with
-/// `NoiseCancellationReactNativeImpl`, the conformance is stated on the Objective-C side only.
+/// Implements `NoiseCancellationManagerAPI` (declared in Objective-C, see `ios/interfaces`); the
+/// conformance is declared at the end of this file, under Swift Package Manager only.
 @objc(NoiseCancellationManager)
 public final class NoiseCancellationManager: NSObject {
     // MARK: - Singleton Instance

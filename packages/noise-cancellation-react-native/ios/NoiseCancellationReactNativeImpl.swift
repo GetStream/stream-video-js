@@ -5,8 +5,9 @@ import NoiseCancellationReactNativeInterfaces
 #endif
 
 /// Implements `NoiseCancellationReactNativeImplAPI` (declared in Objective-C, see `ios/interfaces`).
-/// The conformance is stated on the Objective-C side only: declaring it here would make the
-/// generated Swift header import the module's own umbrella header, which CocoaPods names differently.
+/// The conformance is declared at the end of this file, under Swift Package Manager only: with
+/// CocoaPods it would make the generated Swift header import the module's own umbrella header,
+/// which CocoaPods names differently.
 @objc(NoiseCancellationReactNativeImpl)
 public final class NoiseCancellationReactNativeImpl: NSObject {
 
