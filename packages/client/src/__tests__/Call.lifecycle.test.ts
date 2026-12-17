@@ -82,7 +82,7 @@ describe('Call lifecycle wiring', () => {
     restorePublishedTracks: () => Promise<void>;
     restoreSubscribedTracks: () => void;
     applyDeviceConfig: () => Promise<void>;
-    getOrCreateMediaEngine: Call['getOrCreateMediaEngine'];
+    ensureMediaFactory: Call['ensureMediaFactory'];
   };
 
   beforeEach(() => {
@@ -345,7 +345,7 @@ describe('Call lifecycle wiring', () => {
       return response;
     };
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
-    const mediaFactory = vi.spyOn(call, 'getOrCreateMediaEngine');
+    const mediaFactory = vi.spyOn(call, 'ensureMediaFactory');
     const callingX =
       phase === 'media factory' || phase === 'SFU rejection'
         ? installCallingX()
@@ -845,9 +845,9 @@ describe('Call lifecycle wiring', () => {
     const start = vi.fn();
     const stop = vi.fn();
     setupRNJoin({ start, stop });
-    // leave() during the (mocked) getOrCreateMediaEngine step, before the call manager start
+    // leave() during the (mocked) ensureMediaFactory step, before the call manager start
     const pending = promiseWithResolvers<void>();
-    vi.spyOn(internalCall, 'getOrCreateMediaEngine').mockImplementation(
+    vi.spyOn(internalCall, 'ensureMediaFactory').mockImplementation(
       () => pending.promise,
     );
     const configure = vi
@@ -856,7 +856,7 @@ describe('Call lifecycle wiring', () => {
 
     const joinTask = call.join();
     await vi.waitFor(() =>
-      expect(internalCall.getOrCreateMediaEngine).toHaveBeenCalledOnce(),
+      expect(internalCall.ensureMediaFactory).toHaveBeenCalledOnce(),
     );
     await call.leave();
     expect(stop).toHaveBeenCalledOnce();

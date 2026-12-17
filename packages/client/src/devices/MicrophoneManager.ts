@@ -564,7 +564,7 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
   ): Promise<MediaStream> {
     // Ensure the call's media factory exists before capture so the resulting
     // track is owned by it (the WebRTC globals resolve to the live factory).
-    await this.call.getOrCreateMediaEngine();
+    await this.call.ensureMediaFactory();
     // Android: set the native capture (source, hardware AEC/NS) for the profile
     // before the new track is captured. Not available on web and iOS.
     await globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode?.(

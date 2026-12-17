@@ -1620,7 +1620,7 @@ export class Call {
     // globals resolve to the call's factory. Created after the coordinator
     // join, so a viewer sent to HLS never creates one. Idempotent across
     // reconnect/migration attempts.
-    await this.getOrCreateMediaEngine();
+    await this.ensureMediaFactory();
     if (supersededByLeave()) {
       this.logger.debug('Join superseded by leave; not wiring media');
       return;
@@ -2389,7 +2389,7 @@ export class Call {
    *
    * @internal
    */
-  getOrCreateMediaEngine = async (): Promise<CallMediaEngine> => {
+  ensureMediaFactory = async (): Promise<CallMediaEngine> => {
     if (!this.mediaEnginePromise) {
       const provider = getCallMediaEngineProvider();
 
