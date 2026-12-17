@@ -97,6 +97,7 @@ import type {
   StopNoiseCancellationRequest,
 } from './gen/video/sfu/signal_rpc/signal';
 import {
+  AudioBitrateProfile,
   ClientCapability,
   ClientDetails,
   Codec,
@@ -1590,7 +1591,7 @@ export class Call {
     // globals resolve to the call's factory. Created after the coordinator
     // join, so a viewer sent to HLS never creates one. Idempotent across
     // reconnect/migration attempts.
-    await this.ensureMediaFactory();
+    await this.getOrCreateMediaEngine();
     if (supersededByLeave()) {
       this.logger.debug('Join superseded by leave; not wiring media');
       return;
@@ -1810,6 +1811,9 @@ export class Call {
         isRingingTypeCall: this.ringing,
         cid: this.cid,
         defaultDevice: getRNDefaultAudioDevice(this.state.settings),
+        musicMode:
+          this.microphone.state.audioBitrateProfile ===
+          AudioBitrateProfile.MUSIC_HIGH_QUALITY,
       });
       this.callManagerStarted = true;
     }
@@ -2355,7 +2359,7 @@ export class Call {
    *
    * @internal
    */
-  ensureMediaFactory = async (): Promise<CallMediaEngine> => {
+  getOrCreateMediaEngine = async (): Promise<CallMediaEngine> => {
     if (!this.mediaEnginePromise) {
       const provider = getCallMediaEngineProvider();
 

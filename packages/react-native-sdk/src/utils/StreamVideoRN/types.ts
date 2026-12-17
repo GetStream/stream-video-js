@@ -133,6 +133,14 @@ export type StreamVideoConfig = {
       displayCallTimeout?: number;
       /**
        * Whether to enable ongoing calls.
+       *
+       * When on, calls that do not ring are also handed to Android Telecom (the
+       * system calling service), which treats them as phone calls. Keep it off
+       * for livestream viewers (`audioRole: 'listener'`): they are meant to play
+       * like media, and Telecom would put the phone in call mode, changing their
+       * volume, routing and sound. Keep it off too for calls that use music mode
+       * (`setAudioBitrateProfile`), which cannot work under Telecom.
+       * Ringing calls always use Telecom, whatever this is set to.
        * @default false
        */
       enableOngoingCalls?: boolean;

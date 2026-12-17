@@ -107,7 +107,6 @@
 }
 
 - (void)setMicrophoneMusicMode:(BOOL)music
-         bypassVoiceProcessing:(BOOL)bypassVoiceProcessing
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject {
   // Android only

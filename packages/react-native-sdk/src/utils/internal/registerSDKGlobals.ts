@@ -104,7 +104,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     // Fire-and-forget, once per join (before the first publish; the iOS engine gate makes the
     // order irrelevant). The default endpoint is the call-settings-derived `defaultDevice`,
     // overridden by the stored config's `deviceEndpointType` for the communicator role.
-    start: ({ isRingingTypeCall, cid, defaultDevice }) => {
+    start: ({ isRingingTypeCall, cid, defaultDevice, musicMode }) => {
       safeNativeCall('stopRingtone', () =>
         //stop the ringtone if it is playing before audio session setup
         StreamInCallManagerNativeModule.stopSound(),
@@ -148,6 +148,19 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
 
       const stereoOutput = config?.audioRole === 'listener';
       StreamInCallManagerNativeModule.setEnableStereoAudioOutput(stereoOutput);
+      if (Platform.OS === 'android') {
+        // The profile picked before the join. Sent every time, also for voice, so a
+        // music request left by an earlier call that never started its audio is
+        // replaced. Runs on the native audio thread before start(), which then
+        // opens the call in the right audio mode.
+        StreamInCallManagerNativeModule.setMicrophoneMusicMode(
+          musicMode ?? false,
+        ).catch((error) => {
+          videoLoggerSystem
+            .getLogger('CallManager')
+            .warn('setMicrophoneMusicMode at start failed', error);
+        });
+      }
       StreamInCallManagerNativeModule.start();
     },
     stop: ({ isRingingTypeCall, shouldStopCallManager }) => {
@@ -188,6 +201,14 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
       }
       StreamInCallManagerNativeModule.setRecordingAlwaysPreparedMode(enabled);
     },
+    setMicrophoneMusicMode:
+      Platform.OS === 'android'
+        ? (enabled) =>
+            StreamInCallManagerNativeModule.setMicrophoneMusicMode(enabled)
+        : undefined,
+    // Telecom owns the audio mode of a call it manages and keeps its call
+    // filters, so music mode would not really apply there.
+    canSwitchMicrophoneMusicMode: (cid) => !isAndroidTelecomManaged({ cid }),
   },
   permissions: {
     check: async (permission) => {
