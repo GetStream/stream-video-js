@@ -32,6 +32,9 @@ jobs:
       # No camera: with an emulated one, `call.join()` sometimes never resolves (RN-474).
       ANDROID_EMULATOR_OPTIONS: -no-snapshot-save -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
       DETOX_ADB_NAME: 'emulator-5554'
+      # This runner group runs Ubuntu 26.04, which Playwright 1.52.0 (needed by stream-video-buddy) doesn't
+      # know. The job stays on it for the GitHub API calls of `allure_launch`, so use the Ubuntu 24.04 build.
+      PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
