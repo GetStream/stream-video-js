@@ -55,9 +55,6 @@ let package = Package(
       name: packageName,
       dependencies: [
         .target(name: interfacesTargetName),
-        // Calls into Swift go through the interfaces protocols, so the ObjC target does not depend
-        // on this one; this dependency only lets `import <module>` re-export it.
-        .target(name: objcTargetName),
         webrtc,
         .product(
           name: "StreamVideoNoiseCancellation",
@@ -71,6 +68,7 @@ let package = Package(
       name: objcTargetName,
       dependencies: [
         .target(name: interfacesTargetName),
+        .target(name: packageName),
         .product(name: "ReactHeaders", package: "ReactNative"),
         .product(name: "ReactNativeHeaders", package: "ReactNative"),
         .product(name: "ReactNativeDependenciesHeaders", package: "ReactNative"),
@@ -78,8 +76,9 @@ let package = Package(
       ],
       path: "ios",
       exclude: ["interfaces"] + swiftSources,
-      // `NoiseCancellationManagerObjc.h`, public with CocoaPods too.
-      publicHeadersPath: "Headers",
+      // Nothing imports this module (React Native looks the module up by class name), but SwiftPM
+      // requires the public headers directory to exist.
+      publicHeadersPath: ".",
       cSettings: [.define("RCT_NEW_ARCH_ENABLED", to: "1")],
       cxxSettings: [
         .define("RCT_NEW_ARCH_ENABLED", to: "1"),
