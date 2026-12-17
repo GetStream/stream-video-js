@@ -11,7 +11,7 @@ const logger = videoLoggerSystem.getLogger('CallMediaEngine');
 /**
  * Registers the React Native {@link CallMediaEngine} provider.
  *
- * Once registered, every `Call.getOrCreateMediaEngine()` builds the call's native
+ * Once registered, every `Call.ensureMediaFactory()` builds the call's native
  * `PeerConnectionFactory` (with the call's audio configuration) and sets it as
  * the single live factory. The WebRTC globals (`getUserMedia`/`getDisplayMedia`/
  * `new RTCPeerConnection`) then resolve to it, so the call's tracks and peer
