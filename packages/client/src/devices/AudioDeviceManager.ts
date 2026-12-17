@@ -12,18 +12,11 @@ export abstract class AudioDeviceManager<
   C = MediaTrackConstraints,
 > extends DeviceManager<S, C> {
   /**
-   * Counts the calls to `setAudioBitrateProfile`, like a ticket number.
-   * Each call takes the next number. A call that fails may undo its change
-   * only while its number is still the latest one, so it never undoes a
-   * profile that someone chose after it.
-   */
-  private profileChangeId = 0;
-
-  /**
    * Sets the audio bitrate profile and stereo mode.
    *
-   * If the device is on and capturing it again fails, the previous profile
-   * is restored and the device restarted with it before the error is thrown.
+   * If the device is on and capturing it with the new profile fails, the
+   * previous profile is put back, the device stays off, and the error is
+   * thrown. Turning the device on again uses the previous profile.
    *
    * On React Native Android, music mode cannot work while the call is handled
    * by Android Telecom (the system calling service), because Telecom keeps the
@@ -45,25 +38,21 @@ export abstract class AudioDeviceManager<
         'setAudioBitrateProfile must be called before joining the call.',
       );
     }
-    // this call's ticket number (see profileChangeId)
-    const changeId = ++this.profileChangeId;
-    if (!this.enabled) {
-      // nothing is capturing, so the profile is used at the next capture
-      this.applyProfile(profile);
-      return;
-    }
     const previous = this.state.audioBitrateProfile;
-    await this.switchWithRollback(
-      () => this.applyProfile(profile),
-      () => this.applyProfile(previous),
-      // undo only if no newer profile change started after this one
-      () => changeId === this.profileChangeId,
-    );
-  }
-
-  private applyProfile(profile: AudioBitrateProfile) {
     this.doSetAudioBitrateProfile(profile);
     this.state.setAudioBitrateProfile(profile);
+    if (!this.enabled) return;
+    try {
+      await this.applySettingsToStream();
+    } catch (error) {
+      // Put the previous profile back, so turning the device on again
+      // uses it. Skipped when a newer call has already set another profile.
+      if (this.state.audioBitrateProfile === profile) {
+        this.doSetAudioBitrateProfile(previous);
+        this.state.setAudioBitrateProfile(previous);
+      }
+      throw error;
+    }
   }
 
   /**

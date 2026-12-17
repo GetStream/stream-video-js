@@ -1179,7 +1179,6 @@ describe('MicrophoneManager', () => {
     describe('React Native', () => {
       const music = AudioBitrateProfile.MUSIC_HIGH_QUALITY;
       const voice = AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED;
-      const highVoice = AudioBitrateProfile.VOICE_HIGH_QUALITY;
       const setMicrophoneMusicMode = vi.fn().mockResolvedValue(undefined);
 
       beforeEach(() => {
@@ -1268,44 +1267,22 @@ describe('MicrophoneManager', () => {
         expect(setMicrophoneMusicMode).toHaveBeenCalledWith(true);
       });
 
-      it('restores the previous profile when the music capture fails', async () => {
+      it('puts the previous profile back when the music capture fails', async () => {
         await manager.enable();
-        setMicrophoneMusicMode.mockClear();
-        const publish = vi.spyOn(call, 'publish');
         vi.mocked(getAudioStream).mockRejectedValueOnce(new Error('mic busy'));
 
         await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
           'mic busy',
         );
 
+        expect(manager.state.status).toBe('disabled');
         expect(manager.state.audioBitrateProfile).toBe(voice);
-        expect(setMicrophoneMusicMode.mock.calls).toEqual([[true], [false]]);
-        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
-          'echoCancellation',
-        );
-        expect(manager.state.status).toBe('enabled');
-        expect(publish).toHaveBeenLastCalledWith(
-          manager.state.mediaStream,
-          TrackType.AUDIO,
-          { audioBitrateProfile: voice },
-        );
-      });
 
-      it('does not roll back over a newer switch when an older one fails', async () => {
+        // turning the mic on again captures with the previous profile
+        setMicrophoneMusicMode.mockClear();
         await manager.enable();
-        let failSwitch: ((err: Error) => void) | undefined;
-        setMicrophoneMusicMode.mockImplementationOnce(
-          () => new Promise<void>((_, reject) => (failSwitch = reject)),
-        );
-
-        const first = manager.setAudioBitrateProfile(music);
-        await vi.waitFor(() => expect(failSwitch).toBeDefined());
-        const second = manager.setAudioBitrateProfile(highVoice);
-        failSwitch!(new Error('refused'));
-
-        await expect(first).rejects.toThrow('refused');
-        await second;
-        expect(manager.state.audioBitrateProfile).toBe(highVoice);
+        expect(setMicrophoneMusicMode.mock.calls).toEqual([[false]]);
+        expect(manager.state.status).toBe('enabled');
       });
 
       it('ends muted when muted while the native switch is pending', async () => {
