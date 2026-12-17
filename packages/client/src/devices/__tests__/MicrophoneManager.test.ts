@@ -1006,6 +1006,36 @@ describe('MicrophoneManager', () => {
       expect(noiseCancellationEnable).not.toBeCalled();
     });
 
+    it('should not automatically enable noise suppression in music mode', async () => {
+      call.state.setCallingState(CallingState.IDLE); // reset state
+      call.state.updateFromCallResponse(
+        fromPartial({
+          egress: {},
+          settings: {
+            audio: {
+              hifi_audio_enabled: true,
+              noise_cancellation: { mode: 'auto-on' },
+            },
+          },
+        }),
+      );
+
+      const noiseCancellation = new NoiseCancellationStub();
+      await manager.enableNoiseCancellation(noiseCancellation);
+      await manager.setAudioBitrateProfile(
+        AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+      );
+      const noiseCancellationEnable = vi.spyOn(noiseCancellation, 'enable');
+
+      // a join, or a rejoin after a reconnect
+      call.state.setCallingState(CallingState.JOINED);
+      await sleep(25);
+      // noise cancellation registered while joined
+      await manager.enableNoiseCancellation(noiseCancellation);
+
+      expect(noiseCancellationEnable).not.toBeCalled();
+    });
+
     it('should automatically disable noise suppression after leaving the call', async () => {
       const noiseCancellation = new NoiseCancellationStub();
       const noiseSuppressionDisable = vi.spyOn(noiseCancellation, 'disable');
