@@ -227,7 +227,11 @@ export const MoreActionsButton = ({
             icon: (
               <IconWrapper>
                 <Hearing
-                  color={semantics.accentNeutral}
+                  color={
+                    isNoiseCancellationEnabled
+                      ? semantics.accentPrimary
+                      : semantics.accentNeutral
+                  }
                   size={components.iconSizeMd}
                 />
               </IconWrapper>
