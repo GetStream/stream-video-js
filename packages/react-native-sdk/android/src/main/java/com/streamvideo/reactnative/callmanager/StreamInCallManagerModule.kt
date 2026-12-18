@@ -11,6 +11,7 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableMap
 import com.streamvideo.reactnative.NativeStreamInCallManagerSpec
 import com.streamvideo.reactnative.audio.AudioDeviceManager
+import com.streamvideo.reactnative.audio.MicrophoneMusicMode
 import com.streamvideo.reactnative.audio.utils.CallAudioRole
 import com.streamvideo.reactnative.audio.utils.WebRtcAudioUtils
 import com.streamvideo.reactnative.model.AudioDeviceEndpoint
@@ -24,6 +25,9 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
     private var audioManagerActivated = false
 
     private val mAudioDeviceManager = AudioDeviceManager(reactContext)
+
+    // Switches the call's microphone between voice and music. See setMicrophoneMusicMode.
+    private val microphoneMusicMode = MicrophoneMusicMode(reactContext)
 
     private val mSoundPlayer = SoundPlayer(reactContext)
 
@@ -112,6 +116,36 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
         }
     }
 
+    override fun setMicrophoneMusicMode(music: Boolean, promise: Promise) {
+        AudioDeviceManager.runInAudioThread {
+            // A started call already in this mode: nothing to change. Before start() the request
+            // is always applied, so a value left by an earlier call that never started is replaced.
+            if (audioManagerActivated && music == mAudioDeviceManager.musicAudioModeRequested) {
+                promise.resolve(null)
+                return@runInAudioThread
+            }
+            // Listeners keep the phone's echo and noise filters off in voice mode too, as when
+            // their call started.
+            val bypassVoiceProcessing = music || mAudioDeviceManager.callAudioRole == CallAudioRole.Listener
+            Log.d(TAG, "setMicrophoneMusicMode(): music=$music bypassVoiceProcessing=$bypassVoiceProcessing")
+            try {
+                // The audio mode first: some phones pick their recording path from it, so the
+                // microphone, reopened by apply(), opens on the right path.
+                mAudioDeviceManager.requestMusicAudioMode(music)
+                microphoneMusicMode.apply(music, bypassVoiceProcessing)
+                promise.resolve(null)
+            } catch (e: Exception) {
+                // The microphone did not switch, so put the audio mode back to match it: the
+                // previous mode in a started call, voice before start() (a new call's microphone
+                // captures voice). Guarded so a second failure still rejects the promise instead
+                // of leaving JS waiting.
+                runCatching { mAudioDeviceManager.requestMusicAudioMode(audioManagerActivated && !music) }
+                    .onFailure { Log.e(TAG, "setMicrophoneMusicMode(): could not restore the audio mode", it) }
+                promise.reject("E_MICROPHONE_MUSIC_MODE", e)
+            }
+        }
+    }
+
     override fun start() {
         AudioDeviceManager.runInAudioThread {
             if (!audioManagerActivated) {
@@ -127,6 +161,7 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
 
     override fun stop() {
         AudioDeviceManager.runInAudioThread {
+            microphoneMusicMode.stop()
             if (audioManagerActivated) {
                 Log.d(TAG, "stop() mAudioDeviceManager")
                 mAudioDeviceManager.stop(reactApplicationContext.currentActivity)

@@ -16,6 +16,7 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import type { GetCallResponse, JoinCallResponse } from '../gen/coordinator';
 import {
+  AudioBitrateProfile,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
@@ -807,6 +808,7 @@ describe('Call lifecycle wiring', () => {
       isRingingTypeCall: false,
       cid: call.cid,
       defaultDevice: 'speaker',
+      musicMode: false,
     });
     expect(configure).toHaveBeenCalledWith(expect.anything(), {
       publish: true,
@@ -817,6 +819,25 @@ describe('Call lifecycle wiring', () => {
     expect(stop).toHaveBeenCalledOnce();
     expect(stop).toHaveBeenCalledWith(
       expect.objectContaining({ shouldStopCallManager: true }),
+    );
+  });
+
+  it('call.join() sends a music profile picked before the join to the RN call manager', async () => {
+    const start = vi.fn();
+    setupRNJoin(
+      { start, stop: vi.fn() },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    // before the join there is no engine, so this only stores the profile
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+    );
+
+    await call.join();
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: true }),
     );
   });
 

@@ -17,6 +17,22 @@ export interface Spec extends TurboModule {
 
   setEnableStereoAudioOutput(enable: boolean): void;
 
+  /**
+   * Android only. Switches the live call ADM between voice and music capture:
+   * the `AudioRecord` source, the hardware AEC/NS and the phone's audio mode.
+   * Takes effect without recreating the ADM. Does nothing when a running call
+   * is already in that mode. Listeners keep the hardware AEC/NS off in both modes.
+   *
+   * Called from two places, both during a join:
+   * - `callManager.start()` (`registerSDKGlobals.ts`), once, before `start()`, so the call
+   *   opens in the right audio mode, also when the mic is off at join. It sends voice
+   *   too, so a music request left by an earlier call that never started is replaced.
+   * - `MicrophoneManager.getStream()`, before every mic capture. This is what switches
+   *   the mode during a call. At join it comes after `start()` with the same value, so
+   *   native code skips it.
+   */
+  setMicrophoneMusicMode(music: boolean): Promise<void>;
+
   /** iOS only. The `AudioEngineMuteMode` value. */
   setMuteMode(mode: number): void;
 

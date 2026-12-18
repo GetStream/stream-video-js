@@ -14,6 +14,7 @@ const makeNativeManager = () => ({
   setAudioRole: jest.fn(),
   setDefaultAudioDeviceEndpointType: jest.fn(),
   setEnableStereoAudioOutput: jest.fn(),
+  setMicrophoneMusicMode: jest.fn().mockResolvedValue(undefined),
   start: jest.fn(),
   stop: jest.fn(),
   stopSound: jest.fn(),

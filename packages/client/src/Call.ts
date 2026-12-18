@@ -97,6 +97,7 @@ import type {
   StopNoiseCancellationRequest,
 } from './gen/video/sfu/signal_rpc/signal';
 import {
+  AudioBitrateProfile,
   ClientCapability,
   ClientDetails,
   Codec,
@@ -1810,6 +1811,9 @@ export class Call {
         isRingingTypeCall: this.ringing,
         cid: this.cid,
         defaultDevice: getRNDefaultAudioDevice(this.state.settings),
+        musicMode:
+          this.microphone.state.audioBitrateProfile ===
+          AudioBitrateProfile.MUSIC_HIGH_QUALITY,
       });
       this.callManagerStarted = true;
     }

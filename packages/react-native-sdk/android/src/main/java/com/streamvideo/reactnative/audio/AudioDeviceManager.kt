@@ -117,16 +117,15 @@ class AudioDeviceManager(
     var disableCommunicationModeWorkaround: Boolean = false
 
     /**
-     * True once [stop]/[close] have torn routing down, until the next [start].
+     * True after the call ended ([stop] or [close]), until the next [start].
      *
-     * [updateAudioDeviceState] is enqueued from off-thread sources (Bluetooth receivers,
-     * audio-focus and device callbacks), so a task can still land after teardown. Re-routing
-     * then would re-assert MODE_IN_COMMUNICATION via AudioManagerUtil, undoing the
-     * MODE_NORMAL restore in [stop]. Audio-thread confined.
+     * Device and Bluetooth events can still arrive after the call ends. Without this flag
+     * they would switch the device again and put the phone back in call mode, after [stop]
+     * set MODE_NORMAL. Only used on the audio thread.
      */
     private var routingStopped = false
 
-    /** Keeps MODE_IN_COMMUNICATION owned for the whole Communicator call on Android 11+. */
+    /** Keeps [AudioManager.MODE_IN_COMMUNICATION] owned on Android 11+ while a Communicator call is in voice mode. */
     private val communicationModeKeepAlive: CommunicationModeKeepAlive =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             SilentPlaybackKeepAlive(mReactContext)
@@ -144,10 +143,116 @@ class AudioDeviceManager(
         mAudioManager.registerAudioDeviceCallback(this, null)
     }
 
+    // Music mode (HiFi). A Communicator call normally runs in call mode
+    // (MODE_IN_COMMUNICATION), where many phones apply their own call filters (noise
+    // reduction, gain control, a speech EQ) even when the microphone source is plain MIC.
+    // In music mode the call runs in MODE_NORMAL instead, except with a Bluetooth headset:
+    // the headset keeps its call link (SCO), which only runs in call mode, so its own
+    // microphone records in both modes. [getVoiceOrMusicAudioMode] holds this rule, and
+    // three places use it:
+    // 1. [setup], when the call starts;
+    // 2. [switchDeviceEndpointType], on every route change (AudioManagerUtil sets the mode);
+    // 3. the keep-alive ([shouldHoldCommunicationMode]), which would restore call mode.
+    // [requestMusicAudioMode] switches between the modes during a call.
+
+    /**
+     * True while the app has asked for music mode. Set before [start] for a profile picked
+     * before joining, or during the call by [requestMusicAudioMode]. [stop] clears it, so
+     * the next call starts in voice mode unless music is asked for again.
+     * Audio-thread confined.
+     */
+    var musicAudioModeRequested = false
+        private set
+
+    /** True between [start] and [stop]. Audio-thread confined. */
+    private var callActive = false
+
+    /**
+     * Whether music mode applies to this call right now, for any role: true when music was
+     * asked for and Telecom doesn't own the call (Telecom keeps call mode).
+     */
+    private fun isMusicModeActive(): Boolean =
+        musicAudioModeRequested && !telecomManagedMode
+
+    /**
+     * The audio mode for a call routed to [endpointType] (by default the selected route):
+     * MODE_NORMAL while music mode is active, unless the route is a Bluetooth headset,
+     * whose call link (SCO) only runs in call mode. Else MODE_IN_COMMUNICATION.
+     */
+    private fun getVoiceOrMusicAudioMode(
+        @EndpointType endpointType: Int? = selectedAudioDeviceEndpoint?.type
+    ): Int =
+        if (isMusicModeActive() && endpointType != AudioDeviceEndpoint.TYPE_BLUETOOTH) {
+            AudioManager.MODE_NORMAL
+        } else {
+            AudioManager.MODE_IN_COMMUNICATION
+        }
+
+    /**
+     * Whether the keep-alive should hold the phone in call mode (Android 11+ drops it otherwise).
+     * Not for a listener (never in call mode), under Telecom (Telecom holds call mode itself),
+     * when the app turned the workaround off, or when the call should be in MODE_NORMAL (music
+     * mode without a Bluetooth headset, see [getVoiceOrMusicAudioMode]).
+     */
+    private fun shouldHoldCommunicationMode(): Boolean =
+        callAudioRole == CallAudioRole.Communicator &&
+            !telecomManagedMode &&
+            !disableCommunicationModeWorkaround &&
+            getVoiceOrMusicAudioMode() == AudioManager.MODE_IN_COMMUNICATION
+
+    /** Starts the keep-alive when the call should hold call mode now, else stops it. */
+    private fun updateCommunicationModeKeepAlive() {
+        if (shouldHoldCommunicationMode()) {
+            communicationModeKeepAlive.start()
+        } else {
+            communicationModeKeepAlive.stop()
+        }
+    }
+
+    /**
+     * Puts a Communicator call in call mode before its Bluetooth headset's call link (SCO)
+     * opens. SCO only runs in call mode, so this also applies in music mode.
+     */
+    private fun enterCallModeForBluetooth() {
+        if (callAudioRole != CallAudioRole.Communicator || telecomManagedMode) return
+        if (mAudioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
+            Log.d(TAG, "Audio mode ${mAudioManager.mode} -> ${AudioManager.MODE_IN_COMMUNICATION} for the Bluetooth headset")
+            mAudioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
+    }
+
+    /**
+     * Moves the call in or out of music mode: MODE_NORMAL for music, MODE_IN_COMMUNICATION
+     * for voice, with the keep-alive following the mode. With a Bluetooth headset selected the
+     * call stays in call mode (see [getVoiceOrMusicAudioMode]).
+     * Before [start] it only records the request, and [setup] applies it. Does nothing to
+     * the mode or the routing when Telecom owns the call or the call only listens.
+     * Runs inline; callers must already be on the audio thread (see [runInAudioThread]).
+     */
+    fun requestMusicAudioMode(enabled: Boolean) {
+        musicAudioModeRequested = enabled
+        if (!callActive) return
+        if (!shouldHoldCommunicationMode()) {
+            // the keep-alive would put call mode back every two seconds
+            communicationModeKeepAlive.stop()
+        }
+        if (!telecomManagedMode && callAudioRole == CallAudioRole.Communicator) {
+            val mode = getVoiceOrMusicAudioMode()
+            if (mAudioManager.mode != mode) {
+                Log.d(TAG, "Audio mode ${mAudioManager.mode} -> $mode (musicRequested=$musicAudioModeRequested)")
+                mAudioManager.mode = mode
+            }
+        }
+        // Started last, as in start(), so the silent track uses the restored route.
+        if (shouldHoldCommunicationMode()) {
+            communicationModeKeepAlive.start()
+        }
+    }
+
     private fun setup() {
         if (!telecomManagedMode) {
             if (callAudioRole == CallAudioRole.Communicator) {
-                mAudioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                mAudioManager.mode = getVoiceOrMusicAudioMode()
             } else {
                 // Audio routing is handled automatically by the system in normal media mode
                 // and bluetooth microphones may not work on some devices.
@@ -160,6 +265,12 @@ class AudioDeviceManager(
     /** Runs inline; callers must already be on the audio thread (see [runInAudioThread]). */
     fun start(activity: Activity) {
         routingStopped = false
+        callActive = true
+        if (musicAudioModeRequested && telecomManagedMode) {
+            // Expected for a ringing call where music was picked before joining: Telecom owns
+            // the mode, so the call stays in call mode with the phone's call filters.
+            Log.w("StreamVideoSetup", "start(): music mode was requested, but Telecom manages this call; it stays in call mode")
+        }
         setup()
         selectedAudioDeviceEndpoint = null
         if (callAudioRole == CallAudioRole.Communicator) {
@@ -180,10 +291,7 @@ class AudioDeviceManager(
             audioFocusUtil.requestFocus(callAudioRole, mReactContext)
         }
         // Started last, after focus/routing, so the silent track uses the correct route.
-        if (callAudioRole == CallAudioRole.Communicator &&
-            !telecomManagedMode &&
-            !disableCommunicationModeWorkaround
-        ) {
+        if (shouldHoldCommunicationMode()) {
             communicationModeKeepAlive.start()
         }
     }
@@ -205,16 +313,20 @@ class AudioDeviceManager(
                 // MODE_IN_COMMUNICATION, holding the device in in-call routing.
                 mAudioManager.mode = AudioManager.MODE_NORMAL
             }
-            callAudioRole = CallAudioRole.Communicator
-            enableStereo = false
-            defaultAudioDevice = AudioDeviceEndpoint.TYPE_SPEAKER
             proximityManager.stop()
         }
         activity?.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE
         if (!telecomManagedMode) {
             audioFocusUtil.abandonFocus()
         }
+        // Back to the defaults for every role: a Listener call must not leave the next call
+        // as a Listener, because JS only sends a role when the app picked one.
+        callAudioRole = CallAudioRole.Communicator
+        enableStereo = false
+        defaultAudioDevice = AudioDeviceEndpoint.TYPE_SPEAKER
         telecomManagedMode = false
+        callActive = false
+        musicAudioModeRequested = false
     }
 
     fun setMicrophoneMute(enable: Boolean) {
@@ -266,16 +378,25 @@ class AudioDeviceManager(
     }
 
     private fun switchDeviceEndpointType(@EndpointType deviceType: Int) {
-        // Sole sink for routing changes, and AudioManagerUtil re-asserts MODE_IN_COMMUNICATION
-        // here — so late work of any origin must not reach it after teardown.
+        // Sole sink for routing changes, and AudioManagerUtil sets the audio mode here (call
+        // mode, or MODE_NORMAL in music mode), so late work of any origin must not reach it
+        // after teardown.
         if (routingStopped) return
+        val audioMode = getVoiceOrMusicAudioMode(deviceType)
+        if (audioMode == AudioManager.MODE_NORMAL) {
+            // stopped before MODE_NORMAL is set, so it can't put call mode back
+            communicationModeKeepAlive.stop()
+        }
         val newDevice = AudioManagerUtil.switchDeviceEndpointType(
             deviceType,
             mEndpointMaps,
             mAudioManager,
-            bluetoothManager
+            bluetoothManager,
+            audioMode
         )
         this.selectedAudioDeviceEndpoint = newDevice
+        // in music mode, moving to or from a Bluetooth headset changes the mode
+        updateCommunicationModeKeepAlive()
     }
 
     /** Runs inline; callers must already be on the audio thread (see [runInAudioThread]). */
@@ -289,9 +410,11 @@ class AudioDeviceManager(
         val btDevice = mEndpointMaps.bluetoothEndpoints[deviceId]
         if (btDevice != null) {
             if (Build.VERSION.SDK_INT >= 31) {
+                enterCallModeForBluetooth()
                 mAudioManager.setCommunicationDevice(btDevice.deviceInfo)
                 bluetoothManager.updateDevice()
                 this.selectedAudioDeviceEndpoint = btDevice
+                updateCommunicationModeKeepAlive()
             } else {
                 switchDeviceEndpointType(
                     AudioDeviceEndpoint.TYPE_BLUETOOTH
@@ -464,7 +587,7 @@ class AudioDeviceManager(
      *    - Bluetooth (BT)
      *    - Default audio device (speaker or earpiece)
      * 5. If a user has manually selected an audio device, that selection takes precedence.
-     * 6. Handles Bluetooth SCO (Synchronous Connection-Oriented) connection:
+     * 6. Handles Bluetooth SCO (Synchronous Connection-Oriented) connection, in music mode too:
      *    - If the new device is Bluetooth and a headset is available, it attempts to start SCO audio.
      *    - If SCO connection fails, it reverts the Bluetooth selection and chooses an alternative device.
      *    - If a previous selection was Bluetooth and the new selection is not, it stops SCO audio.
@@ -552,12 +675,13 @@ class AudioDeviceManager(
                     bluetoothManager.updateDevice()
                 }
 
-                // --- start bluetooth if new is BT and we have a headset
                 if (newAudioDevice == AudioDeviceEndpoint.TYPE_BLUETOOTH && bluetoothManager.bluetoothState == BluetoothManager.State.HEADSET_AVAILABLE) {
+                    // --- start bluetooth if new is BT and we have a headset
                     // Attempt to start Bluetooth SCO audio (takes a few second to start on older platforms).
                     if (!bluetoothManager.startScoAudio()) {
                         revertBTSelection()
                     }
+                    enterCallModeForBluetooth()
 
                     // already selected BT device
                     if (bluetoothManager.bluetoothState == BluetoothManager.State.SCO_CONNECTED) {
@@ -567,6 +691,7 @@ class AudioDeviceManager(
                     } else if (
                     // still connecting (happens on older Android platforms)
                         bluetoothManager.bluetoothState == BluetoothManager.State.SCO_CONNECTING) {
+                        updateCommunicationModeKeepAlive()
                         // on older Android platforms
                         // it will call this update function again, once connected or disconnected
                         // so we can skip executing further

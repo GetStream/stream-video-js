@@ -44,6 +44,8 @@ import {
   toPreferenceList,
 } from '../devicePersistence';
 import { ClientEventReporter } from '../../reporting';
+import { setOSInfo } from '../../helpers/client-details';
+import type { OS } from '../../gen/video/sfu/models/models';
 
 vi.mock('../devices.ts', () => {
   console.log('MOCKING devices API');
@@ -1146,6 +1148,167 @@ describe('MicrophoneManager', () => {
   });
 
   describe('Hi-Fi Audio', () => {
+    describe('React Native', () => {
+      const music = AudioBitrateProfile.MUSIC_HIGH_QUALITY;
+      const voice = AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED;
+      const setMicrophoneMusicMode = vi.fn().mockResolvedValue(undefined);
+
+      beforeEach(() => {
+        vi.stubGlobal('navigator', { product: 'ReactNative' });
+        setMicrophoneMusicMode.mockClear();
+        call.state.updateFromCallResponse(
+          fromPartial({
+            egress: {},
+            settings: { audio: { hifi_audio_enabled: true } },
+          }),
+        );
+        // the hook the React Native SDK installs on Android
+        vi.stubGlobal('streamRNVideoSDK', {
+          callManager: { setMicrophoneMusicMode },
+        });
+        // what the React Native SDK reports on Android
+        setOSInfo({ name: 'android', version: '', architecture: '' });
+      });
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        setOSInfo(undefined as unknown as OS);
+      });
+
+      it('switches the native capture before capturing the music track mid-call', async () => {
+        await manager.enable();
+        vi.mocked(getAudioStream).mockClear();
+        const publish = vi.spyOn(call, 'publish');
+
+        await manager.setAudioBitrateProfile(music);
+
+        expect(setMicrophoneMusicMode).toHaveBeenLastCalledWith(true);
+        expect(
+          setMicrophoneMusicMode.mock.invocationCallOrder.at(-1),
+        ).toBeLessThan(vi.mocked(getAudioStream).mock.invocationCallOrder[0]);
+        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).toMatchObject({
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          highpassFilter: false,
+        });
+        expect(publish).toHaveBeenLastCalledWith(
+          manager.state.mediaStream,
+          TrackType.AUDIO,
+          { audioBitrateProfile: music },
+        );
+      });
+
+      it('turns the low-cut filter back to the default when leaving music', async () => {
+        await manager.enable();
+        await manager.setAudioBitrateProfile(music);
+        vi.mocked(getAudioStream).mockClear();
+
+        await manager.setAudioBitrateProfile(voice);
+
+        expect(vi.mocked(getAudioStream).mock.lastCall?.[0]).not.toHaveProperty(
+          'highpassFilter',
+        );
+      });
+
+      it('still rejects mid-call when native code cannot switch the capture (iOS)', async () => {
+        vi.stubGlobal('streamRNVideoSDK', { callManager: {} });
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'must be called before joining',
+        );
+        expect(manager.state.audioBitrateProfile).toBe(
+          AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+        );
+      });
+
+      it('rejects mid-call when Telecom owns the call audio', async () => {
+        vi.stubGlobal('streamRNVideoSDK', {
+          callManager: {
+            setMicrophoneMusicMode,
+            canSwitchMicrophoneMusicMode: () => false,
+          },
+        });
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'must be called before joining',
+        );
+        expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
+      });
+
+      it('applies a profile chosen while muted on the next capture', async () => {
+        await manager.setAudioBitrateProfile(music);
+        expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
+
+        await manager.enable();
+
+        expect(setMicrophoneMusicMode).toHaveBeenCalledWith(true);
+      });
+
+      it('puts the previous profile back when the music capture fails', async () => {
+        await manager.enable();
+        vi.mocked(getAudioStream).mockRejectedValueOnce(new Error('mic busy'));
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'mic busy',
+        );
+
+        expect(manager.state.status).toBe('disabled');
+        expect(manager.state.audioBitrateProfile).toBe(voice);
+
+        // turning the mic on again captures with the previous profile
+        setMicrophoneMusicMode.mockClear();
+        await manager.enable();
+        expect(setMicrophoneMusicMode.mock.calls).toEqual([[false]]);
+        expect(manager.state.status).toBe('enabled');
+      });
+
+      it('ends muted when muted while the native switch is pending', async () => {
+        await manager.enable();
+        let finishSwitch: (() => void) | undefined;
+        setMicrophoneMusicMode.mockImplementationOnce(
+          () => new Promise<void>((resolve) => (finishSwitch = resolve)),
+        );
+        const publish = vi.spyOn(call, 'publish');
+        const stopPublish = vi.spyOn(call, 'stopPublish');
+        publish.mockClear();
+        stopPublish.mockClear();
+
+        const switching = manager.setAudioBitrateProfile(music);
+        await vi.waitFor(() => expect(finishSwitch).toBeDefined());
+        const muting = manager.disable();
+        finishSwitch!();
+        await Promise.all([switching, muting]);
+
+        expect(manager.state.status).toBe('disabled');
+        // the switch had passed its last abort check: it still publishes the
+        // music track, and the mute unpublishes it right after
+        expect(publish).toHaveBeenCalledOnce();
+        expect(stopPublish.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+          publish.mock.invocationCallOrder[0],
+        );
+      });
+    });
+
+    it('keeps the new profile on web when its capture fails', async () => {
+      call.state.updateFromCallResponse(
+        fromPartial({
+          egress: {},
+          settings: { audio: { hifi_audio_enabled: true } },
+        }),
+      );
+      await manager.enable();
+      vi.mocked(getAudioStream).mockRejectedValueOnce(new Error('mic busy'));
+
+      await expect(
+        manager.setAudioBitrateProfile(AudioBitrateProfile.MUSIC_HIGH_QUALITY),
+      ).rejects.toThrow('mic busy');
+
+      expect(manager.state.status).toBe('disabled');
+      expect(manager.state.audioBitrateProfile).toBe(
+        AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+      );
+    });
+
     it('enables hi-fi audio', async () => {
       call.state.updateFromCallResponse(
         fromPartial({

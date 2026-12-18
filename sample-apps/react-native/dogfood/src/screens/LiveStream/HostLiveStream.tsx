@@ -17,6 +17,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { LiveStreamParamList } from '../../../types';
 import { Text, View } from 'react-native';
 import { HostLivestreamMediaControls } from '../../components/LiveStream/HostLivestreamMediaControls';
+import { HostLivestreamMediaControlsWithHiFi } from '../../components/LiveStream/HostHiFiAudioButton';
 import BottomSheetChatWrapper, {
   BottomSheetWrapperMethods,
 } from './BottomSheetChatWrapper';
@@ -113,6 +114,7 @@ export const HostLiveStreamScreen = ({
           <HostLivestream
             HostLivestreamTopView={headerFooterHidden ? null : undefined}
             // LivestreamMediaControls={CustomHostLivestreamMediaControls}
+            LivestreamMediaControls={HostLivestreamMediaControlsWithHiFi}
             onEndStreamHandler={() => {
               call.leave();
               navigation.goBack();

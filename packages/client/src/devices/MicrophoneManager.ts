@@ -560,6 +560,11 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     // Ensure the call's media factory exists before capture so the resulting
     // track is owned by it (the WebRTC globals resolve to the live factory).
     await this.call.ensureMediaFactory();
+    // Android: set the native capture (source, hardware AEC/NS) for the profile
+    // before the new track is captured. Not available on web and iOS.
+    await globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode?.(
+      this.state.audioBitrateProfile === AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+    );
     return getAudioStream(
       constraints,
       this.call.tracer,
@@ -622,12 +627,28 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     );
   };
 
+  /**
+   * True when the RN SDK installed the Android hook `setMicrophoneMusicMode`
+   * and the call isn't handled by Android Telecom, which can't use music mode.
+   */
+  protected override canReactNativeSwitchProfileDuringCall() {
+    const callManager = globalThis.streamRNVideoSDK?.callManager;
+    return (
+      typeof callManager?.setMicrophoneMusicMode === 'function' &&
+      callManager.canSwitchMicrophoneMusicMode?.(this.call.cid) !== false
+    );
+  }
+
   protected override doSetAudioBitrateProfile(profile: AudioBitrateProfile) {
     const { channelCount, ...processing } = createAudioConstraints(profile);
-    const base: MediaTrackConstraints = { ...this.state.defaultConstraints };
+    // highpassFilter is not a web constraint: only react-native-webrtc reads it
+    const base: MediaTrackConstraints & { highpassFilter?: boolean } = {
+      ...this.state.defaultConstraints,
+    };
     delete base.autoGainControl;
     delete base.echoCancellation;
     delete base.noiseSuppression;
+    delete base.highpassFilter;
     // music turns the audio processing off; voice profiles leave it to the
     // call settings and the SDK defaults
     const isMusic = profile === AudioBitrateProfile.MUSIC_HIGH_QUALITY;
@@ -635,6 +656,9 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
       ...base,
       channelCount,
       ...(isMusic ? processing : {}),
+      // React Native keeps WebRTC's low-cut filter on unless told otherwise,
+      // and it removes the deepest bass
+      ...(isMusic && isReactNative() ? { highpassFilter: false } : {}),
     });
 
     if (this.noiseCancellation) {

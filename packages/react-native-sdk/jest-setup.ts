@@ -67,7 +67,10 @@ const mockTurboModule = (defaults: Record<string, unknown> = {}) =>
 
 jest.mock('./src/native/NativeStreamInCallManager', () => ({
   __esModule: true,
-  default: mockTurboModule({ getAudioStateLog: '' }),
+  default: mockTurboModule({
+    getAudioStateLog: '',
+    setMicrophoneMusicMode: Promise.resolve(),
+  }),
 }));
 
 jest.mock('./src/native/NativeStreamVideoReactNative', () => ({
