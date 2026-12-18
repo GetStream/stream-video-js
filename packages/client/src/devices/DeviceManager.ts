@@ -78,8 +78,9 @@ export abstract class DeviceManager<
    * listed in the local participant's `interruptedTracks`: show that state
    * so the user can turn the device off and on again.
    *
-   * Left unset, the call settings decide, and without a value there the
-   * device stays off.
+   * Left unset, the call settings decide: `resume_after_interruption: false`
+   * in `extra_opts.audio` (microphone) or `extra_opts.video` (camera) turns
+   * it off. Without a value there, the device is turned on again.
    *
    * Only applies to the camera and the microphone on iOS browsers and
    * WebViews.
@@ -944,7 +945,7 @@ export abstract class DeviceManager<
   /**
    * The value the app set wins, then `resume_after_interruption` of this
    * device kind in the call settings (`extra_opts.audio` or
-   * `extra_opts.video`). Off without either.
+   * `extra_opts.video`). On without either.
    */
   private shouldResumeAfterInterruption = () => {
     if (this.resumeAfterInterruption !== undefined) {
@@ -953,7 +954,7 @@ export abstract class DeviceManager<
     const extraOpts = getCallExtraOpts(this.call.state.settings);
     const group =
       this.trackType === TrackType.AUDIO ? extraOpts.audio : extraOpts.video;
-    return group?.resume_after_interruption === true;
+    return group?.resume_after_interruption !== false;
   };
 
   /**
