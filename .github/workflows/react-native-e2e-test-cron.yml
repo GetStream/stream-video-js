@@ -22,6 +22,9 @@ env:
 
 jobs:
   android:
+    # Stays on GitHub-hosted runners: the Android emulator needs KVM, which the
+    # self-hosted runners (Kata VMs) don't expose. Exposing it would need nested
+    # virtualization, which would let pull request code reach the host's KVM.
     runs-on: { group: github-public-amd64 }
     timeout-minutes: 60
     strategy:
@@ -91,7 +94,8 @@ jobs:
     name: Slack Report
     # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
     runs-on:
-      group: github-public-amd64
+      group: stream-public-amd64
+      labels: public-amd64-small
     timeout-minutes: 10
     needs: [android]
     if: failure() && github.event_name == 'schedule'
