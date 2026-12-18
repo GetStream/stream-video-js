@@ -13,6 +13,7 @@ import withAppBuildGradle from './withAppBuildGradle';
 import withIosScreenCapture from './withIosScreenCapture';
 import withCallResources from './withCallResources';
 import withAndroidMessagingService from './withAndroidMessagingService';
+import withAndroidMavenRepo from './withAndroidMavenRepo';
 import { type ConfigProps } from './common/types';
 
 // path should be relative to dist
@@ -35,6 +36,7 @@ const withStreamVideoReactNativeSDK: ConfigPlugin<ConfigProps> = (
     () => withMainApplication(config, props),
     () => withCallResources(config, props),
     () => withAndroidMessagingService(config, props),
+    () => withAndroidMavenRepo(config, props),
   ]);
 };
 
