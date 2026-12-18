@@ -43,7 +43,26 @@ data class EndpointMaps(
     val bluetoothEndpoints: HashMap<String, AudioDeviceEndpoint>,
     // all bt endpoints
     val nonBluetoothEndpoints: HashMap<@EndpointType Int, AudioDeviceEndpoint>
-)
+) {
+    /**
+     * Returns the Bluetooth endpoint for the connected headset, for Android 11 and older
+     * (API < 31), or null when no headset is connected ([headsetName] is null).
+     *
+     * We first look for an endpoint with the headset's name. Some phones don't give the
+     * Bluetooth call route a name until the call audio actually goes to the headset
+     * (seen on a Redmi Note 9 Pro on Android 11: no name, address 00:00:00:00:00:00).
+     * Then no name matches, and the headset was missing from the device list, so the
+     * user could not pick it. On these Android versions there is only one Bluetooth call
+     * route, and it belongs to the connected headset, so we fall back to it.
+     */
+    fun getBluetoothEndpointForHeadset(headsetName: String?): AudioDeviceEndpoint? {
+        if (headsetName == null) return null
+        return bluetoothEndpoints.values.firstOrNull { it.name == headsetName }
+            ?: bluetoothEndpoints.values.firstOrNull {
+                it.deviceInfo.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
+    }
+}
 
 class AudioDeviceManager(
     private val mReactContext: ReactApplicationContext
@@ -223,11 +242,6 @@ class AudioDeviceManager(
         }
     }
 
-    private fun bluetoothEndpointByName(name: String?): AudioDeviceEndpoint? {
-        if (name == null) return null
-        return mEndpointMaps.bluetoothEndpoints.values.firstOrNull { it.name == name }
-    }
-
     /**
      * Resolves the currently-active Bluetooth endpoint.
      */
@@ -236,8 +250,10 @@ class AudioDeviceManager(
             mAudioManager.communicationDevice?.id?.toString()?.let { id ->
                 mEndpointMaps.bluetoothEndpoints[id]?.let { return it }
             }
+            val name = bluetoothManager.getDeviceName() ?: return null
+            return mEndpointMaps.bluetoothEndpoints.values.firstOrNull { it.name == name }
         }
-        return bluetoothEndpointByName(bluetoothManager.getDeviceName())
+        return mEndpointMaps.getBluetoothEndpointForHeadset(bluetoothManager.getDeviceName())
     }
 
     /** Resolves a non-Bluetooth endpoint by its stable device id. */
@@ -371,7 +387,8 @@ class AudioDeviceManager(
         val endpoints = if (Build.VERSION.SDK_INT >= 31) {
             (mEndpointMaps.bluetoothEndpoints.values + mEndpointMaps.nonBluetoothEndpoints.values).sorted()
         } else {
-            val btEndpoint = bluetoothEndpointByName(bluetoothManager.getDeviceName())
+            val btEndpoint =
+                mEndpointMaps.getBluetoothEndpointForHeadset(bluetoothManager.getDeviceName())
             if (btEndpoint != null) {
                 val list = mutableListOf(btEndpoint)
                 list.addAll(mEndpointMaps.nonBluetoothEndpoints.values)
