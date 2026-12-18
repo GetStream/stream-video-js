@@ -83,7 +83,7 @@ describe('call manager microphone music mode', () => {
     expect(nativeManager.setMicrophoneMusicMode).toHaveBeenCalledWith(true);
     expect(
       nativeManager.setMicrophoneMusicMode.mock.invocationCallOrder[0],
-    ).toBeLessThan(nativeManager.start.mock.invocationCallOrder[0]);
+    ).toBeLessThan(nativeManager.start.mock.invocationCallOrder[0]!);
   });
 
   it('sends voice at start too, so an old music request is replaced', () => {
@@ -151,3 +151,5 @@ describe('call manager microphone music mode', () => {
     expect(own.canSwitchMicrophoneMusicMode!('livestream:1')).toBe(true);
   });
 });
+
+export {};
