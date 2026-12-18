@@ -7,7 +7,10 @@ import {
 } from '@stream-io/video-react-bindings';
 import { useEffect, useMemo } from 'react';
 import { filter, take } from 'rxjs/operators';
-import { getCallDisplayName } from '../../utils/internal/callingx/callingx';
+import {
+  endCallingxCall,
+  getCallDisplayName,
+} from '../../utils/internal/callingx/callingx';
 import { getCallingxLibIfAvailable } from '../../utils/push/libs/callingx';
 
 const logger = videoLoggerSystem.getLogger('callingx');
@@ -77,32 +80,13 @@ export const useCallingExpWithCallingStateEffect = () => {
 
   useEffect(() => {
     return () => {
-      const callingx = getCallingxLibIfAvailable();
-      if (!callingx?.isSetup || !activeCallCid) {
-        return;
-      }
-
-      const isCallTracked = callingx.isCallTracked(activeCallCid);
-      if (!isCallTracked) {
-        logger.debug(
-          `useCallingExpWithCallingStateEffect:No active call cid to end in calling exp: ${activeCallCid} isCallTracked: ${isCallTracked}`,
-        );
-        return;
-      }
-      //if incoming stream call was unmounted, we need to end the call in the system call UI
-      logger.debug(
-        `useCallingExpWithCallingStateEffect: Ending call in callingx: ${activeCallCid}`,
-      );
-      try {
-        callingx.endCallWithReason(activeCallCid, 'local');
-      } catch (error) {
-        logger.error(
-          `useCallingExpWithCallingStateEffect: Error ending call in callingx: ${activeCallCid}`,
-          error,
-        );
+      // leave() already closed its registration. A delayed unmount must
+      // not end a subsequent call that happens to have the same cid.
+      if (activeCall && activeCall.state.callingState !== CallingState.LEFT) {
+        void endCallingxCall(activeCall, 'local');
       }
     };
-  }, [activeCallCid]);
+  }, [activeCall]);
 
   useEffect(() => {
     const callingx = getCallingxLibIfAvailable();

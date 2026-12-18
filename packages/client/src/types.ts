@@ -429,6 +429,8 @@ export type StreamVideoClientOptions =
 export type CallRecordingType = CallRecordingStartedEvent['recording_type'];
 
 type StreamRNVideoSDKCallManagerRingingParams = {
+  /** Matches native audio setup and cleanup across a single join. */
+  call?: Call;
   isRingingTypeCall: boolean;
 };
 

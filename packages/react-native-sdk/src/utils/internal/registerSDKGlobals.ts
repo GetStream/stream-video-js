@@ -13,6 +13,7 @@ import {
 import { getCallingxLibIfAvailable } from '../push/libs/callingx';
 import {
   endCallingxCall,
+  iosJoins,
   registerOutgoingCall,
   joinCallingxCall,
 } from './callingx/callingx';
@@ -37,30 +38,39 @@ const safeNativeCall = (label: string, fn: () => void): void => {
   }
 };
 
-/**
- * Checks if StreamInCallManager should be bypassed because callingx is handling
- * the audio session via CallingX.
- *
- * On iOS, when CallingX is set up and has a registered call, the audio session
- * is managed by the system call layer through CallingxImpl.swift.
- * In this case, StreamInCallManager should not run to avoid conflicting audio
- * session configurations.
- */
+// An accepted request may precede the system observer. Use its result when
+// available, and remember the decision until stop even if tracking changes.
 const shouldBypassForCallingx = ({
+  call,
+  cid,
   isRingingTypeCall,
-}: {
-  isRingingTypeCall: boolean;
-}): boolean => {
-  if (Platform.OS !== 'ios') {
+}: Parameters<StreamRNVideoSDKGlobals['callManager']['start']>[0]): boolean => {
+  if (
+    Platform.OS !== 'ios' ||
+    !CallingxModule ||
+    call?.isOwnTracksLoopbackAllowed
+  ) {
     return false;
   }
-  if (!CallingxModule) {
-    return false;
+
+  const join = call && iosJoins.get(call);
+  let result = join?.endReason ? 'untracked' : join?.result;
+  if (!result) {
+    if (
+      !CallingxModule.isSetup ||
+      (!isRingingTypeCall && !CallingxModule.isOngoingCallsEnabled)
+    ) {
+      return false;
+    }
+    result = 'registered';
+    safeNativeCall('isCallTracked', () => {
+      if (CallingxModule.isCallTracked?.(cid) === false) result = 'untracked';
+    });
   }
-  const bypass =
-    CallingxModule.isSetup &&
-    (isRingingTypeCall || CallingxModule.isOngoingCallsEnabled);
-  return bypass;
+  if (join) join.result = result;
+  if (result === 'registered') return true;
+  call?.tracer.trace('ios.audioSession.fallback', { reason: result });
+  return false;
 };
 
 /**
@@ -104,7 +114,8 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     // Fire-and-forget, once per join (before the first publish; the iOS engine gate makes the
     // order irrelevant). The default endpoint is the call-settings-derived `defaultDevice`,
     // overridden by the stored config's `deviceEndpointType` for the communicator role.
-    start: ({ isRingingTypeCall, cid, defaultDevice }) => {
+    start: (params) => {
+      const { cid, defaultDevice } = params;
       safeNativeCall('stopRingtone', () =>
         //stop the ringtone if it is playing before audio session setup
         StreamInCallManagerNativeModule.stopSound(),
@@ -119,7 +130,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
           : undefined;
       const device = deviceOverride ?? defaultDevice;
 
-      if (shouldBypassForCallingx({ isRingingTypeCall })) {
+      if (shouldBypassForCallingx(params)) {
         // The system call layer owns the session; callingx applies the default endpoint.
         safeNativeCall('start defaultAudioDevice (callingx)', () =>
           CallingxModule?.setDefaultAudioDeviceEndpointType(device),
@@ -150,7 +161,9 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
       StreamInCallManagerNativeModule.setEnableStereoAudioOutput(stereoOutput);
       StreamInCallManagerNativeModule.start();
     },
-    stop: ({ isRingingTypeCall, shouldStopCallManager }) => {
+    stop: ({ call, shouldStopCallManager }) => {
+      const join = call && iosJoins.get(call);
+      if (call) iosJoins.delete(call);
       // Clear the stored audio config so it doesn't carry into the next call.
       publicCallManager.stop();
 
@@ -164,10 +177,9 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         if (Platform.OS === 'ios') {
           StreamInCallManagerNativeModule.setRecordingAlwaysPreparedMode(false);
         }
-        if (shouldBypassForCallingx({ isRingingTypeCall })) {
-          return;
+        if (join?.result !== 'registered') {
+          StreamInCallManagerNativeModule.stop();
         }
-        StreamInCallManagerNativeModule.stop();
       }
     },
     // iOS-only. Keep the AVAudioEngine mic-input (voice-processing) chain

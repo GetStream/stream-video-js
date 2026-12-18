@@ -115,6 +115,24 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         impl.startCall(callId, phoneNumber, callerName, hasVideo, displayOptions, promise)
     }
 
+    // Registration handles are iOS-only.
+    override fun registerIOSCall(
+            callId: String,
+            phoneNumber: String,
+            callerName: String,
+            hasVideo: Boolean,
+            incoming: Boolean,
+            promise: Promise
+    ) {
+        promise.resolve(null)
+    }
+
+    override fun answerRegistration(registrationId: String, promise: Promise) {
+        promise.resolve(false)
+    }
+
+    override fun endRegistration(registrationId: String, reason: Double): Boolean = false
+
     override fun updateDisplay(
             callId: String,
             phoneNumber: String,

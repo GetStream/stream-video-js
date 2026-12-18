@@ -266,18 +266,18 @@ final class LiveCommunicationKitBackend: CallingxBackend {
             return
         }
 
-        if storage.containsCid(callId) {
+        let (uuid, created) = storage.beginIncoming(forCid: callId)
+        if !created {
             CallingxLog.core.debugPublic("[reportNewIncomingCall] callId already exists")
             completion?()
-            resolve?(true)
+            resolve?(uuid.uuidString)
             return
         }
 
         // Register the call before reading the manager so a concurrent recreate sees it as busy.
-        let uuid = storage.getOrCreateUUID(forCid: callId)
         guard let manager = conversationManager else {
             CallingxLog.core.errorPublic("[reportNewIncomingCall] no conversation manager")
-            storage.removeCid(callId)
+            storage.removeCall(forCid: callId, matching: uuid)
             completion?()
             reject?("DISPLAY_INCOMING_CALL_ERROR", "Conversation manager is not available", nil)
             return
@@ -331,11 +331,9 @@ final class LiveCommunicationKitBackend: CallingxBackend {
                 } else {
                     self.scheduleUnansweredCallTimeout(callId: callId, uuid: uuid)
                 }
-                resolve?(true)
+                resolve?(uuid.uuidString)
             } else {
-                // Only drop our entry if it still belongs to this report (cid not re-used).
-                if self.uuidStorage?.getUUID(forCid: callId) == uuid {
-                    self.uuidStorage?.removeCid(callId)
+                if self.uuidStorage?.removeCall(forCid: callId, matching: uuid) != nil {
                     self.applyPendingConversationManagerConfiguration()
                 }
                 reject?("DISPLAY_INCOMING_CALL_ERROR", error?.localizedDescription, error)
@@ -370,21 +368,14 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         completion?()
     }
 
-    func endCall(_ callId: String, reason: Int) {
-        CallingxLog.core.debugPublic("[endCall] callId = \(callId) reason = \(reason)")
-
-        guard let call = uuidStorage?.getCall(forCid: callId) else {
-            CallingxLog.core.debugPublic("[endCall] callId not found")
-            return
-        }
-
+    func endCall(_ call: CallingxCall, reason: Int) {
         call.markEnded()
 
         reportConversationEnded(
             .conversationEnded(call.endedAt ?? Date(), conversationEndedReason(reason)),
             uuid: call.uuid
         )
-        uuidStorage?.removeCid(callId)
+        uuidStorage?.removeCall(forCid: call.cid, matching: call.uuid)
         applyPendingConversationManagerConfiguration()
     }
 
@@ -397,13 +388,13 @@ final class LiveCommunicationKitBackend: CallingxBackend {
             guard let call = self.uuidStorage?.getCall(forCid: callId), call.uuid == uuid,
                   !call.isAnswered, !call.hasEnded else { return }
             CallingxLog.core.debugPublic("[displayCallTimeout] unanswered after \(timeout) ms, ending callId = \(callId)")
-            self.endCall(callId, reason: LiveCommunicationKitBackend.endedReasonUnanswered)
+            self.endCall(call, reason: LiveCommunicationKitBackend.endedReasonUnanswered)
         }
     }
 
     // MARK: - Call Management
     /// Performs a conversation action through the manager. On failure, resets the call's
-    /// action-source flags (the delegate never ran for it) and drops a call that failed to start or end.
+    /// action-source flags (the delegate never ran for it) and drops a call that failed to end.
     private func performConversationAction(_ action: ConversationAction) {
         guard let manager = conversationManager else {
             CallingxLog.core.errorPublic("[performConversationAction] no conversation manager")
@@ -424,8 +415,8 @@ final class LiveCommunicationKitBackend: CallingxBackend {
                 }
                 if let call = self?.uuidStorage?.getCallByUUID(action.conversationUUID) {
                     call.resetAllSelfFlags()
-                    if action is StartConversationAction || action is EndConversationAction {
-                        self?.uuidStorage?.removeCid(call.cid)
+                    if action is EndConversationAction {
+                        self?.uuidStorage?.removeCall(forCid: call.cid, matching: call.uuid)
                         self?.applyPendingConversationManagerConfiguration()
                     }
                 }
@@ -433,35 +424,36 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         }
     }
 
-    func answerIncomingCall(_ callId: String) -> Bool {
-        CallingxLog.core.debugPublic("[answerIncomingCall] callId = \(callId)")
-
-        guard let call = uuidStorage?.getCall(forCid: callId) else {
-            CallingxLog.core.debugPublic("[answerIncomingCall] callId not found")
+    func answerIncomingCall(_ uuid: UUID, completion: ((Bool) -> Void)?) -> Bool {
+        guard let storage = uuidStorage else {
+            completion?(false)
             return false
         }
 
-        // Guard: already answered or ended — prevent duplicate JoinConversationActions
-        if call.isAnswered || call.hasEnded {
-            CallingxLog.core.debugPublic("[answerIncomingCall] callId already answered/ended, skipping")
+        let action = JoinConversationAction(conversationUUID: uuid)
+        guard storage.beginAnswer(uuid: uuid, actionID: action.uuid, completion: completion) else { return true }
+
+        let reportEnded: (UUID) -> Void = { uuid in
+            self.reportConversationEnded(.conversationEnded(Date(), .failed), uuid: uuid)
+            self.applyPendingConversationManagerConfiguration()
+        }
+        guard let manager = conversationManager else {
+            storage.completeAnswer(uuid: uuid, accepted: false, reportEnded: reportEnded)
             return true
         }
-
-        call.markSelfAnswered()
-        call.markStartedConnecting() // internal state: incoming call is now connecting
-
-        performConversationAction(JoinConversationAction(conversationUUID: call.uuid))
+        Task {
+            do {
+                try await manager.perform([action])
+                storage.completeAnswer(uuid: uuid, accepted: true, reportEnded: reportEnded)
+            } catch {
+                CallingxLog.core.errorPublic("[answerIncomingCall] Request failed with code \((error as NSError).code)")
+                storage.completeAnswer(uuid: uuid, accepted: false, reportEnded: reportEnded)
+            }
+        }
         return true
     }
 
-    func endCall(_ callId: String) -> Bool {
-        CallingxLog.core.debugPublic("[endCall] callId = \(callId)")
-
-        guard let call = uuidStorage?.getCall(forCid: callId) else {
-            CallingxLog.core.debugPublic("[endCall] callId not found")
-            return false
-        }
-
+    func endCall(_ call: CallingxCall) -> Bool {
         // Guard: already ended — prevent duplicate EndConversationActions
         if call.hasEnded {
             CallingxLog.core.debugPublic("[endCall] callId already ended, skipping")
@@ -525,22 +517,24 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         callId: String,
         phoneNumber: String,
         callerName: String,
-        hasVideo: Bool
+        hasVideo: Bool,
+        completion: ((UUID?) -> Void)?
     ) {
         CallingxLog.core.debugPublic("[startCall] callId = \(callId), phoneNumber = \(phoneNumber)")
 
-        guard let storage = uuidStorage else { return }
-
-        if storage.containsCid(callId) {
-            CallingxLog.core.debugPublic("[startCall] Call \(callId) is already registered")
+        guard let storage = uuidStorage else {
+            completion?(nil)
             return
         }
 
         // Pick up configuration changes; deferred while a call is tracked.
         applyConversationManagerConfiguration()
 
-        let call = storage.getOrCreateCall(forCid: callId, isOutgoing: true)
-        call.markStartedConnecting() // outgoing: reported as .conversationStartedConnecting in the delegate
+        guard let call = storage.beginStart(forCid: callId, completion: completion) else { return }
+        guard let manager = conversationManager else {
+            storage.completeStart(uuid: call.uuid, accepted: false)
+            return
+        }
 
         let callHandle = makeRemoteHandle(
             handleType: Settings.getSettings()["handleType"] as? String,
@@ -550,11 +544,25 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         pendingActionsQueue.sync {
             outgoingCallPhoneNumbers[call.uuid] = phoneNumber
         }
-        performConversationAction(StartConversationAction(
+        let action = StartConversationAction(
             conversationUUID: call.uuid,
             handles: [callHandle],
             isVideo: hasVideo
-        ))
+        )
+        Task {
+            do {
+                try await manager.perform([action])
+                storage.completeStart(uuid: call.uuid, accepted: true)
+            } catch {
+                CallingxLog.core.errorPublic("[startCall] Request failed with code \((error as NSError).code)")
+                pendingActionsQueue.sync {
+                    _ = pendingOutgoingConversationReports.removeValue(forKey: call.uuid)
+                    _ = outgoingCallPhoneNumbers.removeValue(forKey: call.uuid)
+                }
+                storage.completeStart(uuid: call.uuid, accepted: false)
+                applyPendingConversationManagerConfiguration()
+            }
+        }
     }
 
     func updateDisplay(
@@ -611,10 +619,9 @@ final class LiveCommunicationKitBackend: CallingxBackend {
     /// join was deferred) and drops it, unless the cid was re-used. Also runs from the answer timeout on
     /// `pendingActionsQueue`, so it must not sync on that queue.
     private func removeFailedJoinCall(_ callId: String, uuid: UUID) {
-        guard let call = uuidStorage?.getCall(forCid: callId), call.uuid == uuid else { return }
+        guard let call = uuidStorage?.removeCall(forCid: callId, matching: uuid) else { return }
         CallingxLog.core.debugPublic("[removeFailedJoinCall] callId = \(callId)")
         call.markEnded()
-        uuidStorage?.removeCid(callId)
         applyPendingConversationManagerConfiguration()
     }
 
@@ -805,13 +812,13 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
     }
 
     private func performJoinConversationAction(_ action: JoinConversationAction) {
-        guard let call = uuidStorage?.getCallByUUID(action.conversationUUID) else {
+        guard let (call, appInitiated) = uuidStorage?.markAnswerPerformed(uuid: action.conversationUUID, actionID: action.uuid) else {
             CallingxLog.core.debugPublic("[ConversationManagerDelegate][performJoinConversationAction] callId not found")
             action.fail()
             return
         }
 
-        CallingxLog.core.debugPublic("[ConversationManagerDelegate][performJoinConversationAction] isSelfAnswered: \(call.isSelfAnswered)")
+        CallingxLog.core.debugPublic("[ConversationManagerDelegate][performJoinConversationAction] appInitiated: \(appInitiated)")
         // Claim audio-session ownership BEFORE applySystemCallConfigurationSync:
         // it can synchronously fire didDisable / willEnable
         // through the ADM engine hooks, which gate on this flag.
@@ -822,16 +829,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
         setDesiredEngineAvailability(.none)
         AudioSessionManager.shared.applySystemCallConfigurationSync()
 
-        let source = call.isSelfAnswered ? "app" : "sys"
-        sendEvent(CallingxEvents.performAnswerCallAction, body: [
-            "callId": call.cid,
-            "source": source
-        ])
-
-        call.resetSelfAnswered()
-        call.markConnected() // incoming: call is now connected
-
-        if source == "app" {
+        if appInitiated {
             // App initiated this answer — no need to wait for JS, fulfill immediately
             let connectedAt = call.connectedAt ?? Date()
             action.fulfill(dateConnected: connectedAt)
@@ -846,13 +844,18 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
             // Answer timeout = call never connected
             let timeout = DispatchTime.now() + DispatchTimeInterval.seconds(pendingActionTimeoutSeconds)
             pendingActionsQueue.asyncAfter(deadline: timeout) { [weak self] in
-                if let pending = self?.pendingAnswerActions.removeValue(forKey: cid) {
+                if let pending = self?.pendingAnswerActions[cid], pending.action.uuid == action.uuid {
+                    self?.pendingAnswerActions.removeValue(forKey: cid)
                     CallingxLog.core.debugPublic("[ConversationManagerDelegate][performJoinConversationAction] answer timeout for callId: \(cid)")
                     self?.removeFailedJoinCall(cid, uuid: pending.action.conversationUUID)
                     pending.action.fail()
                 }
             }
         }
+        sendEvent(CallingxEvents.performAnswerCallAction, body: [
+            "callId": call.cid,
+            "source": appInitiated ? "app" : "sys"
+        ])
     }
 
     private func performEndConversationAction(_ action: EndConversationAction) {
@@ -874,7 +877,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
 
         call.resetSelfEnded()
         call.markEnded()
-        uuidStorage?.removeCid(call.cid)
+        uuidStorage?.removeCall(forCid: call.cid, matching: call.uuid)
         applyPendingConversationManagerConfiguration()
         // Forget this call's mute intent so its stale value can't be read as an echo next call.
         pendingActionsQueue.sync { lastAppRequestedMute = nil }

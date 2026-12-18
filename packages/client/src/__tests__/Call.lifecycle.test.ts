@@ -71,6 +71,7 @@ const installCallingX = () => {
 const makePeer = () => ({
   detachEventHandlers: vi.fn(),
   dispose: vi.fn().mockResolvedValue(undefined),
+  getAnnouncedTracksForReconnect: vi.fn().mockReturnValue([]),
 });
 
 describe('Call lifecycle wiring', () => {
@@ -804,6 +805,7 @@ describe('Call lifecycle wiring', () => {
     expect(order).toEqual(['start', 'publish']);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith({
+      call,
       isRingingTypeCall: false,
       cid: call.cid,
       defaultDevice: 'speaker',
@@ -816,7 +818,7 @@ describe('Call lifecycle wiring', () => {
     await call.leave();
     expect(stop).toHaveBeenCalledOnce();
     expect(stop).toHaveBeenCalledWith(
-      expect.objectContaining({ shouldStopCallManager: true }),
+      expect.objectContaining({ call, shouldStopCallManager: true }),
     );
   });
 
@@ -840,7 +842,7 @@ describe('Call lifecycle wiring', () => {
     await call.leave();
     expect(stop).toHaveBeenCalledOnce();
     expect(stop).toHaveBeenCalledWith(
-      expect.objectContaining({ shouldStopCallManager: false }),
+      expect.objectContaining({ call, shouldStopCallManager: false }),
     );
     pending.resolve();
     await joinTask;
@@ -851,6 +853,65 @@ describe('Call lifecycle wiring', () => {
     expect(configure).not.toHaveBeenCalled();
     expect(call.state.callingState).toBe(CallingState.LEFT);
   });
+
+  it.each(['REJOIN', 'MIGRATE'] as const)(
+    'preserves the same RN audio session during %s',
+    async (strategy) => {
+      const start = vi.fn();
+      const stop = vi.fn();
+      const callingX = installCallingX();
+      setupRNJoin({ start, stop });
+      Object.assign(globalThis.streamRNVideoSDK!, { callingX });
+      const previousSfu = call['sfuClient']!;
+      Object.assign(previousSfu, {
+        edgeName: 'previous-edge',
+        enterMigration: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn(),
+      });
+      vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+      vi.spyOn(internalCall, 'restorePublishedTracks').mockResolvedValue(
+        undefined,
+      );
+      vi.spyOn(internalCall, 'restoreSubscribedTracks').mockImplementation(
+        () => {},
+      );
+      vi.spyOn(call, 'doJoinRequest').mockResolvedValue(
+        fromPartial({
+          credentials: { ice_servers: [], server: { edge_name: 'new-edge' } },
+          stats_options: { reporting_interval_ms: 0 },
+        }),
+      );
+      vi.spyOn(rtc, 'getGenericSdp').mockResolvedValue('sdp');
+      const join = vi.fn().mockResolvedValue({ publishOptions: [] });
+      vi.spyOn(sfu, 'StreamSfuClient').mockImplementation(function () {
+        return fromPartial<sfu.StreamSfuClient>({
+          isHealthy: true,
+          sessionId: 'replacement-session',
+          join,
+          leaveAndClose: vi.fn().mockResolvedValue(undefined),
+        });
+      });
+      await call.join();
+      await call['reconnect'](WebsocketReconnectStrategy[strategy], 'test');
+
+      expect(join).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          reconnectDetails: expect.objectContaining({
+            strategy: WebsocketReconnectStrategy[strategy],
+          }),
+        }),
+      );
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+      expect(callingX.joinCall).toHaveBeenCalledOnce();
+      expect(start).toHaveBeenCalledOnce();
+      expect(stop).not.toHaveBeenCalled();
+
+      await call.leave();
+      expect(stop).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ call, shouldStopCallManager: true }),
+      );
+    },
+  );
 
   it('ignores old subscriber tracks while flushing stats during replacement', async () => {
     // Use real event dispatch so detaching a listener prevents late delivery.

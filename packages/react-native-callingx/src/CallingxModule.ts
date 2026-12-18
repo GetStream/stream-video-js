@@ -262,6 +262,27 @@ class CallingxModule implements ICallingxModule {
     );
   };
 
+  /** @internal Keep the iOS registration private to this join, including late cleanup. */
+  registerIOSCall: ICallingxModule['registerIOSCall'] =
+    Platform.OS === 'ios' && NativeCallingModule.registerIOSCall
+      ? async (...args) => {
+          if (this.isTerminating) {
+            throw new Error('Callingx client is terminating');
+          }
+          const uuid = await NativeCallingModule.registerIOSCall(...args);
+          if (!uuid) return null;
+          return {
+            answer: () => NativeCallingModule.answerRegistration(uuid),
+            end: (reason) => {
+              NativeCallingModule.endRegistration(
+                uuid,
+                iosEndCallReasonMap[reason],
+              );
+            },
+          };
+        }
+      : undefined;
+
   updateDisplay = (
     callId: string,
     phoneNumber: string,
