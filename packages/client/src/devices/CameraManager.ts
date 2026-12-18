@@ -65,7 +65,7 @@ export class CameraManager extends DeviceManager<CameraManagerState> {
     const { enableCamera = true } = options;
     if (isReactNative() || !enableCamera) return;
 
-    this.getTracks().forEach((track) => track.stop());
+    this.stopSource();
     try {
       await this.unmuteStream();
     } catch (error) {
