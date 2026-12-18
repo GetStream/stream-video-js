@@ -7284,6 +7284,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@stream-io/state-store@npm:^1.4.1":
+  version: 1.4.1
+  resolution: "@stream-io/state-store@npm:1.4.1"
+  peerDependencies:
+    react: ^17 || ^18 || ^19
+  peerDependenciesMeta:
+    react:
+      optional: true
+  checksum: 10/3e578cfffb2f0ce1735800612de3eb63792877f35ccd120f66cf7d2f7067c87a450e133f18ec674b58c67813b19ec92e61531e7add53ba5ba89df705acc9e381
+  languageName: node
+  linkType: hard
+
 "@stream-io/stream-video-react-tutorial@workspace:sample-apps/react/stream-video-react-tutorial":
   version: 0.0.0-use.local
   resolution: "@stream-io/stream-video-react-tutorial@workspace:sample-apps/react/stream-video-react-tutorial"
@@ -7332,6 +7344,7 @@ __metadata:
     "@stream-io/node-sdk": "npm:^0.8.13"
     "@stream-io/typescript-config": "workspace:^"
     "@stream-io/worker-timer": "npm:^1.3.0"
+    "@stream-io/ws": "npm:^0.6.0"
     "@total-typescript/shoehorn": "npm:^0.1.2"
     "@types/node": "npm:^26.6.5"
     "@types/sdp-transform": "npm:^2.15.0"
@@ -7750,6 +7763,17 @@ __metadata:
   version: 1.3.0
   resolution: "@stream-io/worker-timer@npm:1.3.0"
   checksum: 10/1c0193d5a742b3c82c0b2eb28a67a0f15a9dd41fa101b625b6bcbc0e608b304d9d651877df5e8071812f61c87b109deef8cbeb1996baefc5540cf6a542c51594
+  languageName: node
+  linkType: hard
+
+"@stream-io/ws@npm:^0.6.0":
+  version: 0.6.0
+  resolution: "@stream-io/ws@npm:0.6.0"
+  dependencies:
+    "@stream-io/logger": "npm:^2.1.0"
+    "@stream-io/state-store": "npm:^1.4.1"
+    "@stream-io/worker-timer": "npm:^1.3.0"
+  checksum: 10/85e80bf31df654e21c51e2907c0f3314a2799a57029998878f5012e2fffc5dbc378b69b089b59f9ac5d689014f76129d0ec938c1fb0459b26e5db5bc9d177c56
   languageName: node
   linkType: hard
 
