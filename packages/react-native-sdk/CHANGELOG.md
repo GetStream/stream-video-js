@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.49.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.49.1...@stream-io/video-react-native-sdk-1.49.2) (2026-12-18)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.69.0`
+- `@stream-io/video-react-bindings` updated to version `1.24.1`
+
+### Bug Fixes
+
+- expo plugin for adding stream maven repo ([#2740](https://github.com/GetStream/stream-video-js/issues/2740)) ([21f1596](https://github.com/GetStream/stream-video-js/commit/21f15966bc8eb9a043111ec00e8b6a75204762b2))
+
 ## [1.49.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.49.0...@stream-io/video-react-native-sdk-1.49.1) (2026-12-14)
 
 ### Bug Fixes
