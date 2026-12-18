@@ -2,6 +2,17 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.48.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.48.0...@stream-io/video-react-sdk-1.48.1) (2026-12-18)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.69.0`
+- `@stream-io/video-react-bindings` updated to version `1.24.1`
+
+### Bug Fixes
+
+- **react:** report background filter isLoading from the render the filter is applied ([#2730](https://github.com/GetStream/stream-video-js/issues/2730)) ([654f592](https://github.com/GetStream/stream-video-js/commit/654f592a670d819fce98fb94466162edbe1ce68d))
+
 ## [1.48.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.47.1...@stream-io/video-react-sdk-1.48.0) (2026-12-11)
 
 ### Dependency Updates
