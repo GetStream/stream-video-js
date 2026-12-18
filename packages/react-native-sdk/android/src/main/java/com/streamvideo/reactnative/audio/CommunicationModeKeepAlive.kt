@@ -214,6 +214,9 @@ internal class SilentPlaybackKeepAlive(
     private fun reapplyModeIfReset() {
         // Read/write the mode on the shared audio thread so it can't race routing changes.
         AudioDeviceManager.runInAudioThread {
+            // `live` is never true in music mode: AudioDeviceManager stops the keep-alive before it sets
+            // MODE_NORMAL, on this same thread, and doesn't start it while music mode is on.
+            // So this can't pull a music-mode call back into call mode.
             if (!live) return@runInAudioThread
             val audioManager = context.getSystemService(AUDIO_SERVICE) as AudioManager
             if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
