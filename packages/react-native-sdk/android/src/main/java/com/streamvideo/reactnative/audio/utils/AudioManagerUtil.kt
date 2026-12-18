@@ -68,7 +68,9 @@ internal class AudioManagerUtil {
 
         /**
          * Switch the device endpoint type.
-         * @return true if the device endpoint type is successfully switched.
+         * @param audioMode the audio mode to set first, one of
+         * [AudioManager.MODE_IN_COMMUNICATION] (voice) or [AudioManager.MODE_NORMAL] (music mode).
+         * @return the selected endpoint, or null if the switch failed.
          */
         fun switchDeviceEndpointType(@EndpointType deviceType: Int,
                                      endpointMaps: EndpointMaps,
