@@ -624,6 +624,10 @@ class AudioDeviceManager(
                 this.sendAudioStatusEvent();
             }
 
+            // A listener plays as media and Android picks the device itself (see setup()).
+            // Switching here would put the phone in call mode in the middle of the call.
+            if (callAudioRole == CallAudioRole.Listener) return@runInAudioThread
+
             // Double-check if any Bluetooth headset is connected once again (useful for older android platforms)
             // TODO: we can possibly remove this, to be tested on older platforms
             if (bluetoothManager.bluetoothState == BluetoothManager.State.HEADSET_AVAILABLE || bluetoothManager.bluetoothState == BluetoothManager.State.HEADSET_UNAVAILABLE) {
