@@ -1038,9 +1038,8 @@ describe('Device Manager', () => {
         } as any);
       };
 
-      it('follows the call settings when the app has not set it', async () => {
+      it('resumes when neither the app nor the call settings set it', async () => {
         manager.resumeAfterInterruption = undefined;
-        setExtraOpts({ video: { resume_after_interruption: true } });
         await manager.enable();
         const track = currentTrack();
         await fireOn(track, 'mute');
@@ -1051,15 +1050,29 @@ describe('Device Manager', () => {
         expect(manager.state.status).toBe('enabled');
       });
 
-      it('ignores the call settings of the other device kind', async () => {
+      it('lets the call settings turn it off when the app has not set it', async () => {
         manager.resumeAfterInterruption = undefined;
-        setExtraOpts({ audio: { resume_after_interruption: true } });
+        setExtraOpts({ video: { resume_after_interruption: false } });
         await manager.enable();
         const track = currentTrack();
         await fireOn(track, 'mute');
         await endTrack(track);
         await vi.advanceTimersByTimeAsync(10_000);
         expect(manager.state.status).toBe('disabled');
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('ignores the call settings of the other device kind', async () => {
+        manager.resumeAfterInterruption = undefined;
+        setExtraOpts({ audio: { resume_after_interruption: false } });
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(manager.state.status).toBe('enabled');
       });
 
       it('lets the app turn it off against the call settings', async () => {
@@ -1073,7 +1086,7 @@ describe('Device Manager', () => {
         expect(manager.state.status).toBe('disabled');
       });
 
-      it('is turned off by default', () => {
+      it('leaves the choice to the call settings by default', () => {
         const streamClient = new StreamClient('abc123');
         const fresh = new TestInputMediaDeviceManager(
           new Call({
