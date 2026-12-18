@@ -2,6 +2,16 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.24.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-bindings-1.24.0...@stream-io/video-react-bindings-1.24.1) (2026-12-18)
+
+### Dependency Updates
+
+- `@stream-io/video-client` updated to version `1.69.0`
+
+### Bug Fixes
+
+- **client:** recover mic and camera after iOS interruptions ([#2731](https://github.com/GetStream/stream-video-js/issues/2731)) ([3350a62](https://github.com/GetStream/stream-video-js/commit/3350a62fe93bbe9b35892448f329e538ecafafbb)), closes [#2679](https://github.com/GetStream/stream-video-js/issues/2679) [#2678](https://github.com/GetStream/stream-video-js/issues/2678) [#2419](https://github.com/GetStream/stream-video-js/issues/2419)
+
 ## [1.24.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-bindings-1.23.1...@stream-io/video-react-bindings-1.24.0) (2026-12-11)
 
 ### Dependency Updates
