@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { hasScreenShare, videoLoggerSystem } from '@stream-io/video-client';
 import { useCall, useLocalParticipant } from '@stream-io/video-react-bindings';
 import { screenShareAudioMixingManager } from '../modules/ScreenShareAudioManager';
 import { NoiseCancellationWrapper } from '../providers/NoiseCancellation/lib';
 
 const logger = videoLoggerSystem.getLogger('useScreenShareAudioMixing');
+
+// iOS has one native mixer. Finish cleanup before a new share can use it,
+// even if the previous hook has already unmounted.
+let iosMixingQueue = Promise.resolve();
+let stopCurrentIOSMixing: (() => Promise<void>) | undefined;
 
 /**
  * Tries to disable noise cancellation so screen audio passes through
@@ -69,21 +75,26 @@ export const useScreenShareAudioMixing = () => {
     return () => sub.unsubscribe();
   }, [call]);
 
-  const startMixing = useCallback(async () => {
+  const startMixing = useCallback(async (isCancelled?: () => boolean) => {
     if (isMixingActiveRef.current) return;
     try {
       // Disable NC before starting mixing so screen audio is not filtered
       ncWasEnabledRef.current = await disableNoiseCancellation();
 
-      logger.info('Starting screen share audio mixing');
-      await screenShareAudioMixingManager.startScreenShareAudioMixing();
-      isMixingActiveRef.current = true;
+      if (!isCancelled?.()) {
+        logger.info('Starting screen share audio mixing');
+        await screenShareAudioMixingManager.startScreenShareAudioMixing();
+        isMixingActiveRef.current = true;
+        return;
+      }
     } catch (error) {
       logger.warn('Failed to start screen share audio mixing', error);
-      if (ncWasEnabledRef.current) {
-        restoreNoiseCancellation().catch(() => {});
-        ncWasEnabledRef.current = false;
-      }
+    }
+
+    if (ncWasEnabledRef.current) {
+      const restored = restoreNoiseCancellation();
+      ncWasEnabledRef.current = false;
+      if (isCancelled) await restored;
     }
   }, []);
 
@@ -105,16 +116,40 @@ export const useScreenShareAudioMixing = () => {
 
   // Start/stop audio mixing based on screen share status and audio preference
   useEffect(() => {
+    if (Platform.OS === 'ios') {
+      if (!isScreenSharing || !audioEnabled) return undefined;
+
+      let cancelled = false;
+      const stop = () => stopMixing();
+      iosMixingQueue = iosMixingQueue.then(async () => {
+        if (cancelled) return;
+        await stopCurrentIOSMixing?.();
+        if (cancelled) return;
+        stopCurrentIOSMixing = stop;
+        await startMixing(() => cancelled);
+      });
+
+      return () => {
+        cancelled = true;
+        iosMixingQueue = iosMixingQueue.then(async () => {
+          if (stopCurrentIOSMixing !== stop) return;
+          await stop();
+          stopCurrentIOSMixing = undefined;
+        });
+      };
+    }
+
     if (isScreenSharing && audioEnabled) {
       startMixing();
     } else {
       stopMixing();
     }
+    return undefined;
   }, [isScreenSharing, audioEnabled, startMixing, stopMixing]);
 
   useEffect(() => {
     return () => {
-      if (isMixingActiveRef.current) {
+      if (Platform.OS !== 'ios' && isMixingActiveRef.current) {
         screenShareAudioMixingManager
           .stopScreenShareAudioMixing()
           .catch(() => {});

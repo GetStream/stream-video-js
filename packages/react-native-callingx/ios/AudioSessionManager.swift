@@ -22,6 +22,10 @@ enum DefaultAudioDevice {
     /// `AudioSessionConfigLock`.
     private let audioSessionQueue = DispatchQueue(label: "io.getstream.callingx.audioSession")
 
+    // Guarded by audioSessionQueue. A new system call starts without screen-share audio.
+    private var systemCallUUID: UUID?
+    private var screenShareAudioSource: NSObject?
+
     /// Whether the AVAudioSession route-change observer is registered.
     private var hasRouteObserver = false
 
@@ -40,10 +44,42 @@ enum DefaultAudioDevice {
     /// - `StartConversationAction` / `JoinConversationAction` (before `fulfill`)
     /// - `conversationManager(_:didActivate:)` (after the system activates, before the engine starts)
     public func applySystemCallConfigurationSync() {
+        applySystemCallConfigurationSync(for: nil)
+    }
+
+    @nonobjc func applySystemCallConfigurationSync(for callUUID: UUID?) {
         audioSessionQueue.sync {
+            if let callUUID, self.systemCallUUID != callUUID {
+                self.systemCallUUID = callUUID
+                self.screenShareAudioSource = nil
+            }
             _ = self.applySystemCallConfiguration(isRecordingEnabled: false, skipIfUnchanged: false)
         }
         startRouteObserver()
+    }
+
+    @nonobjc func setScreenShareAudioMixing(_ enabled: Bool, source: NSObject) {
+        audioSessionQueue.async {
+            guard self.systemCallUUID != nil, CallingxSessionOwnership.callingxOwnsSession else { return }
+            if enabled {
+                guard self.screenShareAudioSource !== source else { return }
+                self.screenShareAudioSource = source
+            } else {
+                guard self.screenShareAudioSource === source else { return }
+                self.screenShareAudioSource = nil
+            }
+            self.refreshScreenShareAudioConfiguration()
+        }
+    }
+
+    @nonobjc func endScreenShareAudio(for callUUID: UUID? = nil) {
+        audioSessionQueue.sync {
+            guard callUUID == nil || self.systemCallUUID == callUUID else { return }
+            self.systemCallUUID = nil
+            guard self.screenShareAudioSource != nil else { return }
+            self.screenShareAudioSource = nil
+            self.refreshScreenShareAudioConfiguration()
+        }
     }
 
     /// `AudioDeviceModule` willEnable hook body (see `CallingxImpl`), run synchronously on the
@@ -56,7 +92,8 @@ enum DefaultAudioDevice {
     /// - Returns: `0`, or `-4100` when `setConfiguration` throws (WebRTC rolls the enable back).
     public func applyConfigurationForEngineEnable(isRecordingEnabled: Bool) -> Int {
         let applied = audioSessionQueue.sync {
-            self.applySystemCallConfiguration(isRecordingEnabled: isRecordingEnabled, skipIfUnchanged: true)
+            guard CallingxSessionOwnership.callingxOwnsSession else { return true }
+            return self.applySystemCallConfiguration(isRecordingEnabled: isRecordingEnabled, skipIfUnchanged: true)
         }
         return applied ? 0 : -4100
     }
@@ -96,28 +133,53 @@ enum DefaultAudioDevice {
 
     // MARK: - Private
 
+    private func refreshScreenShareAudioConfiguration() {
+        guard CallingxSessionOwnership.callingxOwnsSession else { return }
+        _ = applySystemCallConfiguration(isRecordingEnabled: false, skipIfUnchanged: true, screenShareAudioUpdate: true)
+    }
+
     /// - Parameters:
     ///   - isRecordingEnabled: whether the engine being enabled records (`false` outside the hook).
     ///   - skipIfUnchanged: skip `setConfiguration` when category/mode/options already match.
     /// - Returns: `false` if `setConfiguration` threw.
-    private func applySystemCallConfiguration(isRecordingEnabled: Bool, skipIfUnchanged: Bool) -> Bool {
+    private func applySystemCallConfiguration(
+        isRecordingEnabled: Bool,
+        skipIfUnchanged: Bool,
+        screenShareAudioUpdate: Bool = false
+    ) -> Bool {
         let currentDevice = stateQueue.sync { defaultAudioDevice }
         do {
-            let (rtcConfig, changed) = try AudioSessionConfigLock.run { session in
+            let result = try AudioSessionConfigLock.run { session -> (RTCAudioSessionConfiguration, Bool)? in
+                // Leave playback alone. A later recording enable will pick up the current flag.
+                if screenShareAudioUpdate && session.category != AVAudioSession.Category.playAndRecord.rawValue {
+                    return nil
+                }
                 let rtcConfig = makeConfiguration(
                     device: currentDevice,
                     isRecordingEnabled: isRecordingEnabled,
-                    currentCategory: session.category
+                    currentCategory: session.category,
+                    routeOptions: screenShareAudioUpdate ? session.categoryOptions : nil
                 )
                 let changed = session.category != rtcConfig.category
                     || session.mode != rtcConfig.mode
                     || session.categoryOptions != rtcConfig.categoryOptions
-                if changed || !skipIfUnchanged {
+                // During an interruption, save the configuration for the next activation.
+                if (changed || !skipIfUnchanged) && (!screenShareAudioUpdate || session.isActive) {
+                    // The SDK speaker picker sets the built-in mic and a temporary speaker
+                    // override. Changing category options can drop that override.
+                    let keepSpeaker = screenShareAudioUpdate
+                        && AVAudioSession.sharedInstance().preferredInput?.portType == .builtInMic
+                        && session.currentRoute.outputs.first?.portType == .builtInSpeaker
                     try session.setConfiguration(rtcConfig)
+                    if keepSpeaker {
+                        try session.overrideOutputAudioPort(.speaker)
+                    }
                 }
                 return (rtcConfig, changed)
             }
-            CallingxLog.audio.debugPublic("[applySystemCallConfiguration] category=\(rtcConfig.category) mode=\(rtcConfig.mode) changed=\(changed) recording=\(isRecordingEnabled)")
+            if let (rtcConfig, changed) = result {
+                CallingxLog.audio.debugPublic("[applySystemCallConfiguration] category=\(rtcConfig.category) mode=\(rtcConfig.mode) changed=\(changed) recording=\(isRecordingEnabled)")
+            }
             return true
         } catch {
             CallingxLog.audio.errorPublic("[applySystemCallConfiguration] Error: \(error)")
@@ -129,7 +191,8 @@ enum DefaultAudioDevice {
     private func makeConfiguration(
         device: DefaultAudioDevice,
         isRecordingEnabled: Bool,
-        currentCategory: String
+        currentCategory: String,
+        routeOptions: AVAudioSession.CategoryOptions?
     ) -> RTCAudioSessionConfiguration {
         // Same rule as StreamInCallManager: .playAndRecord when the engine records, the mic
         // permission is granted, or the session is already .playAndRecord.
@@ -163,9 +226,16 @@ enum DefaultAudioDevice {
                 let bluetoothOption: AVAudioSession.CategoryOptions = .allowBluetooth
             #endif
 
-            var categoryOptions: AVAudioSession.CategoryOptions = [bluetoothOption, .allowBluetoothA2DP, .mixWithOthers]
-            if device == .speaker {
+            // The SDK picker may have changed the route since the call started.
+            // A share toggle must only change mixing, never restore the join-time default.
+            var categoryOptions: AVAudioSession.CategoryOptions = routeOptions ?? [bluetoothOption, .allowBluetoothA2DP]
+            if routeOptions == nil, device == .speaker {
                 categoryOptions.insert(.defaultToSpeaker)
+            }
+            if screenShareAudioSource != nil {
+                categoryOptions.insert(.mixWithOthers)
+            } else {
+                categoryOptions.remove(.mixWithOthers)
             }
 
             rtcConfig.category = AVAudioSession.Category.playAndRecord.rawValue
