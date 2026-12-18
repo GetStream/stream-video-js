@@ -1,20 +1,17 @@
 import React, { useMemo } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import {
   OwnCapability,
-  SfuModels,
   useCall,
   useCallStateHooks,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
-
-const { MUSIC_HIGH_QUALITY, VOICE_STANDARD_UNSPECIFIED } =
-  SfuModels.AudioBitrateProfile;
+import { useHiFiAudioToggle } from '../hooks/useHiFiAudioToggle';
 
 /**
  * Lobby switch for HiFi audio: on sends the microphone as music (high bitrate,
- * stereo, no echo or noise filters), off sends it as voice.
+ * no echo or noise filters), off sends it as voice.
  *
  * Shown only when the call type allows HiFi audio and the user may send audio.
  */
@@ -22,41 +19,22 @@ export const LobbyHiFiAudio = () => {
   const call = useCall();
   const { t } = useAppI18n();
   const styles = useStyles();
-  const { useCallSettings, useHasPermissions, useMicrophoneState } =
-    useCallStateHooks();
+  const { useCallSettings, useHasPermissions } = useCallStateHooks();
   const settings = useCallSettings();
   const canPublishAudio = useHasPermissions(OwnCapability.SEND_AUDIO);
-  const { audioBitrateProfile } = useMicrophoneState();
+  const { hifiOn, isTogglePending, toggle } = useHiFiAudioToggle();
 
   if (!call || !settings?.audio.hifi_audio_enabled || !canPublishAudio) {
     return null;
   }
 
-  // true when the microphone is set to music (HiFi)
-  const hifiOn = audioBitrateProfile === MUSIC_HIGH_QUALITY;
-
-  const onToggle = (on: boolean) => {
-    call.microphone
-      .setAudioBitrateProfile(
-        on ? MUSIC_HIGH_QUALITY : VOICE_STANDARD_UNSPECIFIED,
-      )
-      .catch((error: Error) =>
-        Alert.alert(
-          t(
-            'meeting.microphoneProfileError.title',
-            'Microphone profile change failed',
-          ),
-          error.message,
-        ),
-      );
-  };
-
   return (
     <Pressable
       style={[styles.container, hifiOn && styles.containerOn]}
-      onPress={() => onToggle(!hifiOn)}
+      onPress={toggle}
+      disabled={isTogglePending}
       accessibilityRole="switch"
-      accessibilityState={{ checked: hifiOn }}
+      accessibilityState={{ checked: hifiOn, busy: isTogglePending }}
       testID="lobby-hifi-audio-toggle"
     >
       <View style={styles.text}>
@@ -67,14 +45,15 @@ export const LobbyHiFiAudio = () => {
           {hifiOn
             ? t(
                 'lobby.hifiAudio.on.description',
-                'Microphone set to music: high quality, stereo, no noise filters',
+                'Microphone set to music: high quality, no noise filters',
               )
             : t('lobby.hifiAudio.off.description', 'Microphone set to voice')}
         </Text>
       </View>
       <Switch
         value={hifiOn}
-        onValueChange={onToggle}
+        onValueChange={toggle}
+        disabled={isTogglePending}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       />
