@@ -2,6 +2,19 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.69.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.68.2...@stream-io/video-client-1.69.0) (2026-12-18)
+
+### Features
+
+- **client:** resume mic and camera after iOS interruptions by default ([#2752](https://github.com/GetStream/stream-video-js/issues/2752)) ([c7ef237](https://github.com/GetStream/stream-video-js/commit/c7ef2373d3e54cb85e5f184b0a597bc8dd30f692)), closes [#2731](https://github.com/GetStream/stream-video-js/issues/2731)
+- **client:** send a failed call data message again with its seq ([#2726](https://github.com/GetStream/stream-video-js/issues/2726)) ([ecf9d7e](https://github.com/GetStream/stream-video-js/commit/ecf9d7e51a7a0914f91076101a2bc21520f1559f)), closes [#2636](https://github.com/GetStream/stream-video-js/issues/2636) [#2454](https://github.com/GetStream/stream-video-js/issues/2454)
+- **client:** send the ring id back on join, accept and reject ([#2727](https://github.com/GetStream/stream-video-js/issues/2727)) ([dc81bea](https://github.com/GetStream/stream-video-js/commit/dc81bea03e04146edcfa03725a89feb393268aef)), closes [GetStream/chat#23611](https://github.com/GetStream/chat/issues/23611) [#2454](https://github.com/GetStream/stream-video-js/issues/2454) [#2454](https://github.com/GetStream/stream-video-js/issues/2454)
+- **client:** send transcode mode intent on join ([#2424](https://github.com/GetStream/stream-video-js/issues/2424)) ([a864ee6](https://github.com/GetStream/stream-video-js/commit/a864ee673336be9fc107743f57387bf8d84e2947))
+
+### Bug Fixes
+
+- **client:** recover mic and camera after iOS interruptions ([#2731](https://github.com/GetStream/stream-video-js/issues/2731)) ([3350a62](https://github.com/GetStream/stream-video-js/commit/3350a62fe93bbe9b35892448f329e538ecafafbb)), closes [#2679](https://github.com/GetStream/stream-video-js/issues/2679) [#2678](https://github.com/GetStream/stream-video-js/issues/2678) [#2419](https://github.com/GetStream/stream-video-js/issues/2419)
+
 ## [1.68.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.68.1...@stream-io/video-client-1.68.2) (2026-12-11)
 
 ### Bug Fixes
