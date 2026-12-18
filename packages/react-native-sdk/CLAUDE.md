@@ -69,7 +69,7 @@ The client (`packages/client`) is platform-agnostic and can't `import` React Nat
 
 **Surface:**
 
-- `callingX` — `joinCall`, `endCall`, `registerOutgoingCall`. Bridge to the callingx package.
+- `callingX` — `joinCall`, `endCall`, `registerOutgoingCall`. Bridge to the callingx package. Also `getPushRingId` / `releasePushRingId`: the ring push's `ring_id`, stored natively by callingx when the push arrives (so it survives a killed-app JS boot) and read synchronously by `Call` in `accept`/`reject`/the join request for an incoming ringing call without its own ring id; released (compare-and-remove) by `Call.leave()`. Only JS removes entries; the push handlers have no ring-id code. Both wrappers swallow native errors, since they run inside `accept`/`reject`/join and `leave()`'s teardown.
 - `callManager` — the **native-owning** call manager. `start`/`stop` drive the native `StreamInCallManager` module at join/leave (`start` carries the call-settings-derived `defaultDevice`, overridden by the stored config's `deviceEndpointType`; fire-and-forget, before the first publish); `setMutedRecordingPrepared` (iOS-only) toggles the ADM's muted-recording chain.
 - `permissions.check(permission)` — cross-platform runtime permission query for mic/camera.
 - `permissions.query(permission)` — real OS status (`granted|denied|prompt`; Android can't report `denied`). Diagnostics only: traces + `MediaDevicePermission` report; RN behavioral `BrowserPermission` state stays `granted`.

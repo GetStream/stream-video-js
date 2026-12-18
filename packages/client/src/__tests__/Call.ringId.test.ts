@@ -398,4 +398,157 @@ describe('Call ring id', () => {
       });
     });
   });
+
+  describe('ring push (React Native)', () => {
+    /** Installs the RN bridge with a push ring id store holding `pushRingId`. */
+    const install = (
+      pushRingId?: string,
+      callingX: Record<string, unknown> = {},
+    ) => {
+      const getPushRingId = vi.fn((_cid: string) => pushRingId);
+      const releasePushRingId = vi.fn();
+      globalThis.streamRNVideoSDK = {
+        callingX: {
+          joinCall: vi.fn(),
+          endCall: vi.fn(),
+          registerOutgoingCall: vi.fn(),
+          getPushRingId,
+          releasePushRingId,
+          ...callingX,
+        },
+        // `leave()` reaches this unconditionally
+        callManager: { start: vi.fn(), stop: vi.fn() },
+      } as any;
+      return { getPushRingId, releasePushRingId };
+    };
+
+    afterEach(() => {
+      globalThis.streamRNVideoSDK = undefined;
+    });
+
+    it('sends the push ring id of an incoming ring on accept, reject and join', async () => {
+      const { getPushRingId } = install('ring-push');
+      const { accept, reject, join } = mockRequests(call);
+
+      await call.accept();
+      await call.reject();
+      await call.doJoinRequest();
+
+      expect(getPushRingId).toHaveBeenCalledWith(call.cid);
+      expect(accept).toHaveBeenCalledWith({ ring_id: 'ring-push' });
+      expect(reject).toHaveBeenCalledWith({
+        reason: 'decline',
+        ring_id: 'ring-push',
+      });
+      expect(join.mock.calls[0][0].ring_id).toBe('ring-push');
+      expect(call.ringId).toBe('ring-push');
+    });
+
+    it('sends it on the reject that leave() makes', async () => {
+      install('ring-push');
+      const { reject } = mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call));
+      expect(call.state.callingState).toBe(CallingState.RINGING);
+
+      await call.leave({ reject: true, reason: 'decline' });
+
+      await vi.waitFor(() =>
+        expect(reject).toHaveBeenCalledWith({
+          reason: 'decline',
+          ring_id: 'ring-push',
+        }),
+      );
+    });
+
+    it('keeps the call its own ring id', async () => {
+      const { getPushRingId } = install('ring-push');
+      const { accept } = mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-ws'));
+
+      await call.accept();
+
+      expect(accept).toHaveBeenCalledWith({ ring_id: 'ring-ws' });
+      expect(getPushRingId).not.toHaveBeenCalled();
+    });
+
+    it('takes no push ring id for a ringing call this user created', async () => {
+      const { getPushRingId } = install('ring-push');
+      const { reject } = mockRequests(call);
+      call.state.updateFromCallResponse({
+        ...CallRingPayload.call,
+        created_by: { ...CallRingPayload.call.created_by, id: ME },
+      });
+      expect(call.isCreatedByMe).toBeTruthy();
+
+      await call.reject({ reason: 'cancel' });
+
+      expect(reject).toHaveBeenCalledWith({ reason: 'cancel' });
+      expect(getPushRingId).not.toHaveBeenCalled();
+    });
+
+    it('takes no push ring id for a call that is not ringing', async () => {
+      const { getPushRingId } = install('ring-push');
+      const notRinging = createCall(false);
+      const { join } = mockRequests(notRinging);
+
+      await notRinging.doJoinRequest();
+
+      expect(join.mock.calls[0][0]).not.toHaveProperty('ring_id');
+      expect(getPushRingId).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the push carried no ring id', async () => {
+      install(undefined);
+      const { accept } = mockRequests(call);
+
+      await call.accept();
+
+      expect(accept).toHaveBeenCalledWith();
+      expect(call.ringId).toBeUndefined();
+    });
+
+    it('releases the push ring id of a ring that was never answered', async () => {
+      const { releasePushRingId } = install('ring-push');
+      mockRequests(call);
+
+      await call.leave();
+
+      expect(releasePushRingId).toHaveBeenCalledWith(call.cid, 'ring-push');
+      expect(call.ringId).toBeUndefined();
+    });
+
+    it('releases the ring id the call used', async () => {
+      const { releasePushRingId } = install('ring-push');
+      mockRequests(call);
+      await call.updateFromRingingEvent(ringEvent(call, 'ring-ws'));
+
+      await call.leave();
+
+      expect(releasePushRingId).toHaveBeenCalledWith(call.cid, 'ring-ws');
+    });
+
+    it('takes no push ring id for a reject after leave()', async () => {
+      install('ring-push');
+      const { reject } = mockRequests(call);
+      await call.leave();
+
+      await call.reject({ reason: 'busy' });
+
+      expect(reject).toHaveBeenCalledWith({ reason: 'busy' });
+    });
+
+    it('works with an RN SDK that has no push ring ids', async () => {
+      install('ring-push', {
+        getPushRingId: undefined,
+        releasePushRingId: undefined,
+      });
+      const { accept } = mockRequests(call);
+
+      await call.accept();
+      await call.leave();
+
+      expect(accept).toHaveBeenCalledWith();
+      expect(call.state.callingState).toBe(CallingState.LEFT);
+    });
+  });
 });

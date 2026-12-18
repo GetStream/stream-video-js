@@ -155,6 +155,10 @@ export interface Spec extends TurboModule {
 
   isCallTracked(callId: string): boolean;
 
+  getRingId(callId: string): string;
+
+  clearRingId(callId: string, ringId: string): boolean;
+
   hasRegisteredCall(): boolean;
 
   endCallWithReason(callId: string, reason: number): boolean;
@@ -178,6 +182,7 @@ export interface Spec extends TurboModule {
   setVoipTokenRegistered(registered: boolean): boolean;
 
   stopService(): void;
+
   terminateClient(): Promise<void>;
 
   readonly onNewEvent: EventEmitter<{
