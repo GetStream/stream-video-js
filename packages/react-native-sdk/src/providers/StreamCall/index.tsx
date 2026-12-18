@@ -1,4 +1,7 @@
-import { StreamCallProvider } from '@stream-io/video-react-bindings';
+import {
+  StreamCallProvider,
+  useCallStateHooks,
+} from '@stream-io/video-react-bindings';
 import React, { type PropsWithChildren, useEffect } from 'react';
 import { Call } from '@stream-io/video-client';
 import { canAddPushWSSubscriptionsRef } from '../../utils/push/internal/utils';
@@ -36,15 +39,26 @@ export const StreamCall = ({
   return (
     <StreamCallProvider call={call}>
       <AppStateListener />
-      <AndroidKeepCallAlive />
       <CallingExpWithCallingState />
       <ClearPushWSSubscriptions />
+      <WebRTCPlaybackEffects />
+      {children}
+    </StreamCallProvider>
+  );
+};
+
+const WebRTCPlaybackEffects = () => {
+  const { usePlaybackType } = useCallStateHooks();
+  const isHls = usePlaybackType().type === 'hls';
+  if (isHls) return null;
+  return (
+    <>
+      <AndroidKeepCallAlive />
       <ScreenShareAudioMixer />
       <DeviceStats />
       <AudioInterruptionTracer />
       <AudioSessionDiagnosticsTracer />
-      {children}
-    </StreamCallProvider>
+    </>
   );
 };
 

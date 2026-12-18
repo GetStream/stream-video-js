@@ -6890,6 +6890,7 @@ __metadata:
     expo-router: "npm:~57.0.9"
     expo-splash-screen: "npm:~57.0.5"
     expo-system-ui: "npm:~57.0.2"
+    expo-video: "npm:~57.0.5"
     react: "npm:19.2.3"
     react-dom: "npm:19.2.3"
     react-native: "npm:0.86.2"
@@ -7410,6 +7411,7 @@ __metadata:
     "@types/react-test-renderer": "npm:^19.1.0"
     expo: "npm:~57.0.9"
     expo-notifications: "npm:~57.0.8"
+    expo-video: "npm:~57.0.5"
     intl-pluralrules: "npm:2.0.1"
     jest: "npm:^29.7.0"
     react: "npm:19.2.3"
@@ -7419,6 +7421,7 @@ __metadata:
     react-native-reanimated: "npm:4.5.3"
     react-native-svg: "npm:15.15.5"
     react-native-url-polyfill: "npm:^3.0.0"
+    react-native-video: "npm:^6.19.3"
     react-native-worklets: "npm:0.10.1"
     react-test-renderer: "npm:19.2.3"
     rimraf: "npm:^6.1.3"
@@ -7435,11 +7438,13 @@ __metadata:
     "@stream-io/video-filters-react-native": ">=0.1.0"
     expo: ">=47.0.0"
     expo-notifications: "*"
+    expo-video: ">=2.1.0"
     react: ">=17.0.0"
     react-native: ">=0.73.0"
     react-native-gesture-handler: ">=2.8.0"
     react-native-reanimated: ">=2.7.0"
     react-native-svg: ">=13.6.0"
+    react-native-video: ^6.19.0
   peerDependenciesMeta:
     "@react-native-firebase/app":
       optional: true
@@ -7455,9 +7460,13 @@ __metadata:
       optional: true
     expo-notifications:
       optional: true
+    expo-video:
+      optional: true
     react-native-gesture-handler:
       optional: true
     react-native-reanimated:
+      optional: true
+    react-native-video:
       optional: true
   languageName: unknown
   linkType: soft
@@ -12402,6 +12411,17 @@ __metadata:
   peerDependencies:
     expo: "*"
   checksum: 10/1db6788e9480d1fb7b5d4cd0a083faff1f43fb89c139df1c71e81a0b73dde78aa36ba2f8e42bd4b8921c35ef3d92f9ce1c9cb5e4494529f71468b6759adf33c2
+  languageName: node
+  linkType: hard
+
+"expo-video@npm:~57.0.5":
+  version: 57.0.5
+  resolution: "expo-video@npm:57.0.5"
+  peerDependencies:
+    expo: "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10/05ef18015cd7a4468b856fe07010179e14e60e8163b0a28abf4c755be4f8887ed1d53c1f8a8d6c678f32174a14a79b90bdb54dc7c078a0fa727d31f28a82536b
   languageName: node
   linkType: hard
 
@@ -19336,6 +19356,16 @@ __metadata:
     react: "*"
     react-native: "*"
   checksum: 10/c7992bc2d2c2114eb422459d9292626fcbe6f779c695e107b672e51292000d61f45ed4d27b33c34850f10ee8ed3b1684bb6688b2d95afabadeab43f61d1141c0
+  languageName: node
+  linkType: hard
+
+"react-native-video@npm:^6.19.3":
+  version: 6.20.0
+  resolution: "react-native-video@npm:6.20.0"
+  peerDependencies:
+    react: "*"
+    react-native: "*"
+  checksum: 10/42a85dea5e537e5f33e425a59b99bf8a8c6dbac075cbfeaac50b895a70c160bf29e0570ddccad392a00be8538e9166a4dbc6c2dd8af3b4ff7530185b629045f9
   languageName: node
   linkType: hard
 
