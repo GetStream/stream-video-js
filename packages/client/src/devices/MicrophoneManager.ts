@@ -627,18 +627,6 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     );
   };
 
-  /**
-   * True when the RN SDK installed the Android hook `setMicrophoneMusicMode`
-   * and the call isn't handled by Android Telecom, which can't use music mode.
-   */
-  protected override canReactNativeSwitchProfileDuringCall() {
-    const callManager = globalThis.streamRNVideoSDK?.callManager;
-    return (
-      typeof callManager?.setMicrophoneMusicMode === 'function' &&
-      callManager.canSwitchMicrophoneMusicMode?.(this.call.cid) !== false
-    );
-  }
-
   protected override doSetAudioBitrateProfile(profile: AudioBitrateProfile) {
     const { channelCount, ...processing } = createAudioConstraints(profile);
     // highpassFilter is not a web constraint: only react-native-webrtc reads it

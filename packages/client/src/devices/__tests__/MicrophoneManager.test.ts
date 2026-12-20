@@ -1210,15 +1210,30 @@ describe('MicrophoneManager', () => {
         );
       });
 
-      it('still rejects mid-call when native code cannot switch the capture (iOS)', async () => {
-        vi.stubGlobal('streamRNVideoSDK', { callManager: {} });
+      describe('iOS', () => {
+        beforeEach(() => {
+          // what the React Native SDK reports on iOS (setClientDetails.ts)
+          setOSInfo({ name: 'iOS', version: '', architecture: '' });
+          // setMicrophoneMusicMode is Android only
+          vi.stubGlobal('streamRNVideoSDK', { callManager: {} });
+        });
 
-        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
-          'must be called before joining',
-        );
-        expect(manager.state.audioBitrateProfile).toBe(
-          AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
-        );
+        it('rejects mid-call', async () => {
+          await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+            'must be called before joining',
+          );
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+        });
+
+        it('only saves the profile before join', async () => {
+          Object.assign(call, { hasMediaEngine: false });
+
+          await manager.setAudioBitrateProfile(music);
+
+          expect(manager.state.audioBitrateProfile).toBe(music);
+          expect(call.ensureMediaFactory).not.toHaveBeenCalled();
+          expect(getAudioStream).not.toHaveBeenCalled();
+        });
       });
 
       it('rejects mid-call when Telecom owns the call audio', async () => {
@@ -1230,8 +1245,58 @@ describe('MicrophoneManager', () => {
         });
 
         await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
-          'must be called before joining',
+          'handled by Telecom',
         );
+        expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
+      });
+
+      it('rejects before join when Telecom owns the call audio', async () => {
+        Object.assign(call, { hasMediaEngine: false });
+        vi.stubGlobal('streamRNVideoSDK', {
+          callManager: {
+            setMicrophoneMusicMode,
+            canSwitchMicrophoneMusicMode: () => false,
+          },
+        });
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'handled by Telecom',
+        );
+        expect(manager.state.audioBitrateProfile).toBe(voice);
+      });
+
+      it('only saves the profile before join, without making the media engine', async () => {
+        Object.assign(call, { hasMediaEngine: false });
+
+        await manager.setAudioBitrateProfile(music);
+
+        expect(manager.state.audioBitrateProfile).toBe(music);
+        // join opens the mic with these, so they must be set now
+        expect(manager.state.defaultConstraints).toMatchObject({
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          highpassFilter: false,
+        });
+        expect(call.ensureMediaFactory).not.toHaveBeenCalled();
+        expect(getAudioStream).not.toHaveBeenCalled();
+        expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
+      });
+
+      it('does not capture a mic left enabled after leave (stopOnLeave off)', async () => {
+        await manager.enable();
+        // leave removed the engine, but the mic status stayed 'enabled'
+        Object.assign(call, { hasMediaEngine: false });
+        vi.mocked(call.ensureMediaFactory).mockClear();
+        vi.mocked(getAudioStream).mockClear();
+        setMicrophoneMusicMode.mockClear();
+
+        await manager.setAudioBitrateProfile(music);
+
+        expect(manager.state.status).toBe('enabled');
+        expect(manager.state.audioBitrateProfile).toBe(music);
+        expect(call.ensureMediaFactory).not.toHaveBeenCalled();
+        expect(getAudioStream).not.toHaveBeenCalled();
         expect(setMicrophoneMusicMode).not.toHaveBeenCalled();
       });
 

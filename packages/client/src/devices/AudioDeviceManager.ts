@@ -30,19 +30,11 @@ export abstract class AudioDeviceManager<
     if (!this.call.state.settings?.audio.hifi_audio_enabled) {
       throw new Error('High Fidelity audio is not enabled for this call');
     }
-    if (
-      isReactNative() &&
-      this.call.hasMediaEngine &&
-      !this.canReactNativeSwitchProfileDuringCall()
-    ) {
-      throw new Error(
-        'setAudioBitrateProfile must be called before joining the call.',
-      );
-    }
+    const readyToApply = this.isReadyToApplyAudioBitrateProfile(); // throws first, nothing saved yet
     const previous = this.state.audioBitrateProfile;
     this.doSetAudioBitrateProfile(profile);
     this.state.setAudioBitrateProfile(profile);
-    if (!this.enabled) return;
+    if (!readyToApply || !this.enabled) return; // before join: saved above, join applies it
     try {
       await this.applySettingsToStream();
     } catch (error) {
@@ -60,12 +52,24 @@ export abstract class AudioDeviceManager<
     }
   }
 
-  /**
-   * React Native only: whether the profile can change during the call (true on Android).
-   * Web never reads it, since web can always change the profile during a call.
-   */
-  protected canReactNativeSwitchProfileDuringCall(): boolean {
-    return false;
+  private isReadyToApplyAudioBitrateProfile(): boolean {
+    if (!isReactNative()) return true;
+
+    if (!isReactNativeAndroid() && this.call.hasMediaEngine) {
+      throw new Error(
+        'setAudioBitrateProfile must be called before joining the call.',
+      );
+    }
+    const callHandledByTelecom =
+      globalThis.streamRNVideoSDK?.callManager.canSwitchMicrophoneMusicMode?.(
+        this.call.cid,
+      ) === false;
+    if (callHandledByTelecom) {
+      throw new Error(
+        'setAudioBitrateProfile cannot work in calls handled by Telecom; set enableOngoingCalls: false.',
+      );
+    }
+    return this.call.hasMediaEngine; // false before join: only save, don't touch the mic
   }
 
   /**
