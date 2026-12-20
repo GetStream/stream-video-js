@@ -190,12 +190,14 @@ class AudioDeviceManager(
 
     /**
      * Whether the keep-alive should hold the phone in call mode (Android 11+ drops it otherwise).
-     * Not for a listener (never in call mode), under Telecom (Telecom holds call mode itself),
+     * Not before [start] (a device change can switch the route before the call starts),
+     * for a listener (never in call mode), under Telecom (Telecom holds call mode itself),
      * when the app turned the workaround off, or when the call should be in MODE_NORMAL (music
      * mode without a Bluetooth headset, see [getVoiceOrMusicAudioMode]).
      */
     private fun shouldHoldCommunicationMode(): Boolean =
-        callAudioRole == CallAudioRole.Communicator &&
+        callActive &&
+            callAudioRole == CallAudioRole.Communicator &&
             !telecomManagedMode &&
             !disableCommunicationModeWorkaround &&
             getVoiceOrMusicAudioMode() == AudioManager.MODE_IN_COMMUNICATION

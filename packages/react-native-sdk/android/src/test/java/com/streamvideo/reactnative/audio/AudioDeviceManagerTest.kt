@@ -1,0 +1,240 @@
+package com.streamvideo.reactnative.audio
+
+import android.app.Activity
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import com.facebook.react.bridge.ReactApplicationContext
+import com.streamvideo.reactnative.audio.utils.AudioFocusUtil
+import com.streamvideo.reactnative.callmanager.ProximityManager
+import io.mockk.clearConstructorMockk
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.Runs
+import io.mockk.unmockkAll
+import io.mockk.verify
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Tests for music mode (HiFi) in [AudioDeviceManager]: the audio mode a call runs in, and
+ * when the call-mode keep-alive runs. The keep-alive, Bluetooth, proximity and audio focus
+ * classes are replaced with MockK constructor mocks, and the phone's AudioManager is Robolectric's.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AudioDeviceManagerTest {
+
+    private lateinit var audioManager: AudioManager
+    private lateinit var activity: Activity
+    private lateinit var manager: AudioDeviceManager
+
+    /** The Bluetooth state the mocked BluetoothManager reports. */
+    private var bluetoothState = BluetoothManager.State.HEADSET_UNAVAILABLE
+
+    private val speaker = device(id = 1, type = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, name = "Speaker")
+    private val headset = device(id = 2, type = AudioDeviceInfo.TYPE_BLUETOOTH_SCO, name = "Headset")
+
+    @Before
+    fun setUp() {
+        mockkConstructor(
+            SilentPlaybackKeepAlive::class,
+            BluetoothManager::class,
+            ProximityManager::class,
+            AudioFocusUtil::class,
+        )
+        every { anyConstructed<SilentPlaybackKeepAlive>().start() } just Runs
+        every { anyConstructed<SilentPlaybackKeepAlive>().stop() } just Runs
+        every { anyConstructed<SilentPlaybackKeepAlive>().release() } just Runs
+
+        every { anyConstructed<BluetoothManager>().bluetoothState } answers { bluetoothState }
+        every { anyConstructed<BluetoothManager>().start() } returns true
+        every { anyConstructed<BluetoothManager>().stop() } returns true
+        every { anyConstructed<BluetoothManager>().updateDevice() } just Runs
+        every { anyConstructed<BluetoothManager>().stopScoAudio() } returns true
+        every { anyConstructed<BluetoothManager>().getDeviceName() } returns "Headset"
+        every { anyConstructed<BluetoothManager>().startScoAudio() } answers {
+            bluetoothState = BluetoothManager.State.SCO_CONNECTED
+            true
+        }
+
+        every { anyConstructed<ProximityManager>().start() } just Runs
+        every { anyConstructed<ProximityManager>().stop() } just Runs
+        every { anyConstructed<ProximityManager>().update() } just Runs
+        every { anyConstructed<ProximityManager>().onDestroy() } just Runs
+
+        // audio focus needs the WebRTC module, which isn't loaded here
+        every { anyConstructed<AudioFocusUtil>().setup(any(), any()) } just Runs
+        every { anyConstructed<AudioFocusUtil>().requestFocus(any(), any()) } just Runs
+        every { anyConstructed<AudioFocusUtil>().abandonFocus() } just Runs
+
+        val app = RuntimeEnvironment.getApplication()
+        audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val context = mockk<ReactApplicationContext>(relaxed = true) {
+            every { getSystemService(any<String>()) } answers { app.getSystemService(firstArg<String>()) }
+        }
+        activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        manager = AudioDeviceManager(context)
+        manager.onAudioDevicesAdded(arrayOf(speaker))
+        drainAudioThread()
+    }
+
+    @After
+    fun tearDown() {
+        manager.close()
+        drainAudioThread()
+        unmockkAll()
+    }
+
+    @Test
+    fun `a device event before any call does not start the keep-alive`() {
+        // setUp() only created the manager and added the speaker; no call has started
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `music picked before the call starts it in MODE_NORMAL without the keep-alive`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+
+        startCall()
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `turning music on mid-call moves a speaker call to MODE_NORMAL and stops the keep-alive`() {
+        startCall()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        clearKeepAliveCalls()
+
+        onAudioThread { manager.requestMusicAudioMode(true) }
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().stop() }
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `turning music off mid-call puts call mode and the keep-alive back`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        clearKeepAliveCalls()
+
+        onAudioThread { manager.requestMusicAudioMode(false) }
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `a Bluetooth headset that connects mid-call in music mode holds call mode with the keep-alive`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        clearKeepAliveCalls()
+
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+
+        // the headset's call link (SCO) only runs in call mode, also in music mode
+        verify { anyConstructed<BluetoothManager>().startScoAudio() }
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        // without the keep-alive, Android can drop call mode and the headset with it
+        verify { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `turning music on with a Bluetooth headset keeps call mode and the keep-alive`() {
+        startCall()
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+        clearKeepAliveCalls()
+
+        onAudioThread { manager.requestMusicAudioMode(true) }
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().stop() }
+    }
+
+    @Test
+    fun `music mode leaves the audio mode to Telecom when Telecom handles the call`() {
+        manager.telecomManagedMode = true
+        startCall()
+        // Telecom keeps the phone in call mode
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+        onAudioThread { manager.requestMusicAudioMode(true) }
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `stop forgets the music request, so the next call starts in voice mode`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+
+        onAudioThread { manager.stop(activity) }
+
+        assertFalse(manager.musicAudioModeRequested)
+    }
+
+    private fun startCall() {
+        onAudioThread { manager.start(activity) }
+        // start() queues a device update on the audio thread
+        drainAudioThread()
+    }
+
+    private fun clearKeepAliveCalls() =
+        clearConstructorMockk(SilentPlaybackKeepAlive::class, answers = false)
+
+    /** Runs [block] on the audio thread, as the module does, and waits for it. */
+    private fun onAudioThread(block: () -> Unit) {
+        val done = CountDownLatch(1)
+        var error: Throwable? = null
+        AudioDeviceManager.runInAudioThread {
+            try {
+                block()
+            } catch (t: Throwable) {
+                error = t
+            } finally {
+                done.countDown()
+            }
+        }
+        check(done.await(5, TimeUnit.SECONDS)) { "audio thread timed out" }
+        error?.let { throw it }
+    }
+
+    /**
+     * Waits for the work queued on the (single, in-order) audio thread. Twice, because a
+     * device event queues updateAudioDeviceState(), which queues its own work again.
+     */
+    private fun drainAudioThread() {
+        onAudioThread {}
+        onAudioThread {}
+    }
+
+    private fun device(id: Int, type: Int, name: String): AudioDeviceInfo =
+        mockk(relaxed = true) {
+            every { this@mockk.id } returns id
+            every { this@mockk.type } returns type
+            every { isSink } returns true
+            every { productName } returns name
+            every { address } returns "address-$id"
+        }
+}
