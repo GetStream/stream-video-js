@@ -13,6 +13,12 @@ export abstract class AudioDeviceManager<
   C = MediaTrackConstraints,
 > extends DeviceManager<S, C> {
   /**
+   * Counts setAudioBitrateProfile() calls, so a failed call can tell whether
+   * a newer call came after it.
+   */
+  private audioBitrateProfileRequest = 0;
+
+  /**
    * Sets the audio bitrate profile and stereo mode.
    *
    * If the mic is on and capturing it with the new profile fails, the
@@ -31,19 +37,33 @@ export abstract class AudioDeviceManager<
       throw new Error('High Fidelity audio is not enabled for this call');
     }
     const readyToApply = this.isReadyToApplyAudioBitrateProfile(); // throws first, nothing saved yet
+    const request = ++this.audioBitrateProfileRequest;
     const previous = this.state.audioBitrateProfile;
     this.doSetAudioBitrateProfile(profile);
     this.state.setAudioBitrateProfile(profile);
-    if (!readyToApply || !this.enabled) return; // before join: saved above, join applies it
+    if (!readyToApply) return; // before join: saved above, join applies it
+    // Race: the mic is turning on. enable() has already read the old profile,
+    // but `enabled` is still false until it finishes, so returning here would
+    // leave the new mic on the old profile. Wait for enable() to finish, then
+    // restart the mic below with the new profile. Waiting queues nothing, so it
+    // can't cancel an enable() that hasn't started yet (queuing a restart would).
+    if (!this.enabled) {
+      await this.statusChangeSettled();
+      if (!this.enabled) return; // still off: the next enable() uses the new profile
+    }
     try {
       await this.applySettingsToStream();
     } catch (error) {
       // React Native Android only (the platform where native code switches
       // the capture): put the previous profile back, so turning the device on
-      // again uses it. Skipped when a newer call has already set another profile.
+      // again uses it.
+      // Race: with quick taps (music, voice, music), the first call can fail
+      // after the last one has set music again. Comparing profiles would see
+      // "music === music" and put back the old voice profile over the newest
+      // call. So we compare request numbers: only the newest call puts back.
       if (
         isReactNativeAndroid() &&
-        this.state.audioBitrateProfile === profile
+        request === this.audioBitrateProfileRequest
       ) {
         this.doSetAudioBitrateProfile(previous);
         this.state.setAudioBitrateProfile(previous);
