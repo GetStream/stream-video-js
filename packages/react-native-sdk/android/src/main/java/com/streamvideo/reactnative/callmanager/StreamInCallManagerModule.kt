@@ -135,11 +135,12 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
                 microphoneMusicMode.apply(music, bypassVoiceProcessing)
                 promise.resolve(null)
             } catch (e: Exception) {
-                // The microphone did not switch, so put the audio mode back to match it: the
-                // previous mode in a started call, voice before start() (a new call's microphone
-                // captures voice). Guarded so a second failure still rejects the promise instead
-                // of leaving JS waiting.
-                runCatching { mAudioDeviceManager.requestMusicAudioMode(audioManagerActivated && !music) }
+                // Failure rule (same as AudioDeviceManager.ts in the client): a failed switch
+                // always ends in voice. A failed music switch goes back to voice, and a failed
+                // voice switch stays in voice; JS then turns the microphone on again in voice,
+                // or leaves it off. Guarded so a second failure still rejects the promise
+                // instead of leaving JS waiting.
+                runCatching { mAudioDeviceManager.requestMusicAudioMode(false) }
                     .onFailure { Log.e(TAG, "setMicrophoneMusicMode(): could not restore the audio mode", it) }
                 promise.reject("E_MICROPHONE_MUSIC_MODE", e)
             }

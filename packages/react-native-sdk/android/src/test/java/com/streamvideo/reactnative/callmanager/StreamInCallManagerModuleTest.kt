@@ -134,7 +134,7 @@ class StreamInCallManagerModuleTest {
     }
 
     @Test
-    fun `a microphone that can't switch puts the previous mode back and rejects`() {
+    fun `a microphone that can't switch to music goes back to voice and rejects`() {
         startCall()
         val error = IllegalStateException("The call has no live audio device module.")
         every { anyConstructed<MicrophoneMusicMode>().apply(any(), any()) } throws error
@@ -151,7 +151,7 @@ class StreamInCallManagerModuleTest {
     }
 
     @Test
-    fun `a failed switch back to voice puts music back in a started call`() {
+    fun `a failed switch back to voice stays in voice in a started call`() {
         startCall()
         musicRequested = true
         every { anyConstructed<MicrophoneMusicMode>().apply(any(), any()) } throws IllegalStateException()
@@ -159,10 +159,10 @@ class StreamInCallManagerModuleTest {
         module.setMicrophoneMusicMode(false, promise)
         drainAudioThread()
 
-        verifyOrder {
-            anyConstructed<AudioDeviceManager>().requestMusicAudioMode(false)
-            anyConstructed<AudioDeviceManager>().requestMusicAudioMode(true)
-        }
+        // a failure always ends in voice, never back in music
+        verify(exactly = 2) { anyConstructed<AudioDeviceManager>().requestMusicAudioMode(false) }
+        verify(exactly = 0) { anyConstructed<AudioDeviceManager>().requestMusicAudioMode(true) }
+        verify { promise.reject("E_MICROPHONE_MUSIC_MODE", any<Throwable>()) }
     }
 
     @Test

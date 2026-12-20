@@ -152,6 +152,17 @@ describe('AudioDeviceManager', () => {
         expect(manager.state.status).toBe('disabled');
         expect(manager.state.audioBitrateProfile).toBe(music);
       });
+
+      it('keeps music when the mic fails to turn on', async () => {
+        allowHiFi();
+        await manager.setAudioBitrateProfile(music);
+        manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
+
+        await expect(manager.enable()).rejects.toThrow('mic busy');
+
+        expect(manager.state.audioBitrateProfile).toBe(music);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
     });
 
     describe('React Native', () => {
@@ -254,57 +265,126 @@ describe('AudioDeviceManager', () => {
         });
       });
 
-      it('puts the previous profile back when the capture fails', async () => {
-        await manager.enable();
-        manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
-
-        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
-          'mic busy',
-        );
-
-        expect(manager.state.status).toBe('disabled');
-        expect(manager.state.audioBitrateProfile).toBe(voice);
-        expect(manager.doSetAudioBitrateProfile).toHaveBeenLastCalledWith(
-          voice,
-        );
-
-        // turning the mic on again captures with the previous profile
-        await manager.enable();
-        expect(manager.captures.at(-1)).toBe(voice);
-        expect(manager.state.status).toBe('enabled');
-      });
-
-      it('puts the native microphone mode back when the capture fails', async () => {
-        call.state.setCallingState(CallingState.JOINED);
-        await manager.enable();
-        manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
-
-        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
-          'mic busy',
-        );
-
-        // getStream() is mocked here, so only the put-back reaches native
-        expect(
-          globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode,
-        ).toHaveBeenCalledExactlyOnceWith(false);
-      });
-
-      it('leaves native alone when the capture fails after leaving', async () => {
-        call.state.setCallingState(CallingState.JOINED);
-        await manager.enable();
-        manager.getStream.mockImplementationOnce(async () => {
-          // the call leaves while the capture runs: native stop() has run
-          call.state.setCallingState(CallingState.LEFT);
-          throw new Error('mic busy');
+      describe('when a capture fails, the call ends in voice', () => {
+        beforeEach(() => {
+          call.state.setCallingState(CallingState.JOINED);
         });
 
-        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
-          'mic busy',
-        );
+        it('music fails mid-call: back to voice, mic on again in voice', async () => {
+          await manager.enable();
+          manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
 
-        expect(
-          globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode,
-        ).not.toHaveBeenCalled();
+          await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+            'mic busy',
+          );
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.doSetAudioBitrateProfile).toHaveBeenLastCalledWith(
+            voice,
+          );
+          expect(manager.state.status).toBe('enabled');
+          expect(manager.captures.at(-1)).toBe(voice);
+        });
+
+        it('music fails, then voice fails too: mic off in voice', async () => {
+          await manager.enable();
+          manager.getStream
+            .mockRejectedValueOnce(new Error('mic busy'))
+            .mockRejectedValueOnce(new Error('still busy'));
+
+          await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+            'mic busy',
+          );
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.state.status).toBe('disabled');
+        });
+
+        it('voice fails mid-call: mic off in voice, as on main', async () => {
+          await manager.setAudioBitrateProfile(music);
+          await manager.enable();
+          manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
+
+          await expect(manager.setAudioBitrateProfile(voice)).rejects.toThrow(
+            'mic busy',
+          );
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.state.status).toBe('disabled');
+        });
+
+        it('music fails after leaving: voice, without turning the mic on again', async () => {
+          await manager.enable();
+          const capturesBefore = manager.captures.length;
+          manager.getStream.mockImplementationOnce(async () => {
+            // the call leaves while the capture runs
+            call.state.setCallingState(CallingState.LEFT);
+            throw new Error('mic busy');
+          });
+
+          await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+            'mic busy',
+          );
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.state.status).toBe('disabled');
+          expect(manager.captures).toHaveLength(capturesBefore);
+        });
+
+        it('music fails when the mic turns on (at join): mic on in voice', async () => {
+          await manager.setAudioBitrateProfile(music);
+          manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
+
+          await manager.enable();
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.state.status).toBe('enabled');
+          expect(manager.captures.at(-1)).toBe(voice);
+        });
+
+        it('music and then voice fail when the mic turns on: mic off in voice', async () => {
+          await manager.setAudioBitrateProfile(music);
+          manager.getStream
+            .mockRejectedValueOnce(new Error('mic busy'))
+            .mockRejectedValueOnce(new Error('still busy'));
+
+          await expect(manager.enable()).rejects.toThrow('mic busy');
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          // the mic never turned on, so its status stays unset, not 'enabled'
+          expect(manager.state.status).not.toBe('enabled');
+        });
+
+        it('music fails when the mic turns on after a newer pick: keeps the newer pick', async () => {
+          await manager.setAudioBitrateProfile(music);
+          let failCapture: ((error: Error) => void) | undefined;
+          manager.getStream.mockImplementationOnce(
+            () => new Promise((_, reject) => (failCapture = reject)),
+          );
+
+          const turningOn = manager.enable();
+          await vi.waitFor(() => expect(failCapture).toBeDefined());
+          // picked while the mic turns on: this newer request owns the profile
+          const newer = manager.setAudioBitrateProfile(music);
+          failCapture!(new Error('mic busy'));
+
+          await expect(turningOn).rejects.toThrow('mic busy');
+          // it waited for the mic to turn on, so it gets the same error
+          await expect(newer).rejects.toThrow('mic busy');
+          expect(manager.state.audioBitrateProfile).toBe(music);
+          expect(manager.captures).not.toContain(voice);
+        });
+
+        it('voice fails when the mic turns on: mic off, as on main', async () => {
+          manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
+
+          await expect(manager.enable()).rejects.toThrow('mic busy');
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          // the mic never turned on, so its status stays unset, not 'enabled'
+          expect(manager.state.status).not.toBe('enabled');
+          expect(manager.getStream).toHaveBeenCalledTimes(1);
+        });
       });
 
       it('applies a profile picked while the mic is turning on', async () => {

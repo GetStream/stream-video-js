@@ -22,9 +22,10 @@ export abstract class AudioDeviceManager<
   /**
    * Sets the audio bitrate profile and stereo mode.
    *
-   * If the mic is on and capturing it with the new profile fails, the
-   * mic stays off and the error is thrown. On React Native Android, the
-   * previous profile is also put back, so turning the mic on again uses it.
+   * If the mic is on and capturing it with the new profile fails, the error
+   * is thrown. On the web the mic stays off with the new profile. On React
+   * Native Android the call ends in voice (see the failure rules on
+   * fallBackToVoice()).
    *
    * On React Native Android, music mode cannot work while the call is handled
    * by Android Telecom (the system calling service), because Telecom keeps the
@@ -39,7 +40,6 @@ export abstract class AudioDeviceManager<
     }
     const readyToApply = this.isReadyToApplyAudioBitrateProfile(); // throws first, nothing saved yet
     const request = ++this.audioBitrateProfileRequest;
-    const previous = this.state.audioBitrateProfile;
     this.doSetAudioBitrateProfile(profile);
     this.state.setAudioBitrateProfile(profile);
     if (!readyToApply) return; // before join: saved above, join applies it
@@ -56,37 +56,81 @@ export abstract class AudioDeviceManager<
       await this.applySettingsToStream();
     } catch (error) {
       // React Native Android only (the platform where native code switches
-      // the capture): put the previous profile back, so turning the device on
-      // again uses it.
+      // the capture): the failure rules on fallBackToVoice().
       // Race: with quick taps (music, voice, music), the first call can fail
       // after the last one has set music again. Comparing profiles would see
-      // "music === music" and put back the old voice profile over the newest
-      // call. So we compare request numbers: only the newest call puts back.
+      // "music === music" and put voice over the newest call. So we compare
+      // request numbers: only the newest call falls back.
       if (
         isReactNativeAndroid() &&
         request === this.audioBitrateProfileRequest
       ) {
-        this.doSetAudioBitrateProfile(previous);
-        this.state.setAudioBitrateProfile(previous);
-        // getStream() may have switched native to the new profile before the
-        // capture failed: put native back too, only in a joined call. Before
-        // the native call starts, start() sends the profile put back above;
-        // after leave, the native call has stopped and the next join sends
-        // the profile again.
-        if (this.call.state.callingState === CallingState.JOINED) {
-          globalThis.streamRNVideoSDK?.callManager
-            .setMicrophoneMusicMode?.(
-              previous === AudioBitrateProfile.MUSIC_HIGH_QUALITY,
-            )
-            .catch((err) =>
-              this.logger.warn(
-                'Could not put the native microphone mode back',
-                err,
-              ),
-            );
-        }
+        await this.fallBackToVoice(profile);
       }
       throw error;
+    }
+  }
+
+  /**
+   * Turns the mic on. On React Native Android, if capturing in music fails
+   * (for example at join, with music picked in the lobby), the mic is turned
+   * on in voice instead; see the failure rules on fallBackToVoice().
+   */
+  override async enable() {
+    const request = this.audioBitrateProfileRequest;
+    const profile = this.state.audioBitrateProfile;
+    try {
+      await super.enable();
+    } catch (error) {
+      const musicFailed =
+        isReactNativeAndroid() &&
+        profile === AudioBitrateProfile.MUSIC_HIGH_QUALITY &&
+        // a profile change made meanwhile owns the profile
+        request === this.audioBitrateProfileRequest;
+      if (!musicFailed) throw error;
+      const micOnInVoice = await this.fallBackToVoice(profile);
+      if (!micOnInVoice) throw error;
+      this.logger.warn(
+        'Music capture failed, so the mic is on in voice',
+        error,
+      );
+    }
+  }
+
+  /**
+   * Failure rules on React Native Android, when capturing the mic fails,
+   * either switching the profile mid-call or turning the mic on:
+   * 1. Music fails: go back to voice, and turn the mic on again in voice once.
+   * 2. Voice fails: the mic stays off, as on main (DeviceManager doesn't turn
+   *    it on again).
+   * Either way the call ends in voice. Native follows the same rules: turning
+   * the mic on in voice sends voice to native (MicrophoneManager.getStream()),
+   * and when the native switch itself fails, the native module goes back to
+   * voice (StreamInCallManagerModule.setMicrophoneMusicMode).
+   *
+   * The mic is turned on again only in a joined call, so a capture that fails
+   * while the call leaves can't open the mic after leave.
+   *
+   * @returns true when the mic is on again in voice.
+   */
+  private async fallBackToVoice(
+    failedProfile: AudioBitrateProfile,
+  ): Promise<boolean> {
+    const voice = AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED;
+    this.doSetAudioBitrateProfile(voice);
+    this.state.setAudioBitrateProfile(voice);
+    if (
+      failedProfile !== AudioBitrateProfile.MUSIC_HIGH_QUALITY ||
+      this.call.state.callingState !== CallingState.JOINED
+    ) {
+      return false;
+    }
+    try {
+      await this.enable();
+      return true;
+    } catch (err) {
+      this.logger.warn('Turning the mic on in voice failed too', err);
+      return false;
     }
   }
 
