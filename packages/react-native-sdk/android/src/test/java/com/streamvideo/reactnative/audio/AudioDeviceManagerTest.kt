@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import com.facebook.react.bridge.ReactApplicationContext
 import com.streamvideo.reactnative.audio.utils.AudioFocusUtil
+import com.streamvideo.reactnative.audio.utils.CallAudioRole
 import com.streamvideo.reactnative.callmanager.ProximityManager
 import io.mockk.clearConstructorMockk
 import io.mockk.every
@@ -63,7 +64,10 @@ class AudioDeviceManagerTest {
         every { anyConstructed<BluetoothManager>().start() } returns true
         every { anyConstructed<BluetoothManager>().stop() } returns true
         every { anyConstructed<BluetoothManager>().updateDevice() } just Runs
-        every { anyConstructed<BluetoothManager>().stopScoAudio() } returns true
+        every { anyConstructed<BluetoothManager>().stopScoAudio() } answers {
+            bluetoothState = BluetoothManager.State.HEADSET_UNAVAILABLE
+            true
+        }
         every { anyConstructed<BluetoothManager>().getDeviceName() } returns "Headset"
         every { anyConstructed<BluetoothManager>().startScoAudio() } answers {
             bluetoothState = BluetoothManager.State.SCO_CONNECTED
@@ -192,6 +196,95 @@ class AudioDeviceManagerTest {
         onAudioThread { manager.stop(activity) }
 
         assertFalse(manager.musicAudioModeRequested)
+    }
+
+    @Test
+    fun `a Bluetooth headset that disconnects mid-call in music mode goes back to MODE_NORMAL without the keep-alive`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        connectHeadset()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        clearKeepAliveCalls()
+
+        manager.onAudioDevicesRemoved(arrayOf(headset))
+        drainAudioThread()
+
+        verify { anyConstructed<BluetoothManager>().stopScoAudio() }
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().stop() }
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `picking the speaker in music mode moves a Bluetooth call to MODE_NORMAL and stops the keep-alive`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        connectHeadset()
+        clearKeepAliveCalls()
+
+        onAudioThread { manager.switchDeviceById(speaker.id.toString()) }
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().stop() }
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `picking a Bluetooth headset in music mode puts call mode and the keep-alive back`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        connectHeadset()
+        onAudioThread { manager.switchDeviceById(speaker.id.toString()) }
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        clearKeepAliveCalls()
+
+        onAudioThread { manager.switchDeviceById(headset.id.toString()) }
+
+        // the headset's call link (SCO) only runs in call mode
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `a listener call stays in MODE_NORMAL and leaves device changes to Android`() {
+        onAudioThread {
+            manager.callAudioRole = CallAudioRole.Listener
+            manager.requestMusicAudioMode(true)
+        }
+        startCall()
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+        onAudioThread { manager.requestMusicAudioMode(false) }
+
+        // no call link to the headset, no call mode, no keep-alive
+        verify(exactly = 0) { anyConstructed<BluetoothManager>().startScoAudio() }
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `with the workaround turned off, the keep-alive never starts`() {
+        onAudioThread { manager.disableCommunicationModeWorkaround = true }
+        startCall()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        onAudioThread { manager.requestMusicAudioMode(false) }
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    /** A Bluetooth headset connects, and the call picks it on its own (SCO connects at once). */
+    private fun connectHeadset() {
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+        verify { anyConstructed<BluetoothManager>().startScoAudio() }
     }
 
     private fun startCall() {
