@@ -37,7 +37,10 @@ import MusicNote from '../../../assets/MusicNote';
 import { AudioOutput } from '../../../assets/AudioOutput';
 import { AudioRoutePickerDrawer } from './AudioRoutePickerDrawer';
 import { useAppI18n } from '../../../hooks/useAppI18n';
-import { useHiFiAudioToggle } from '../../../hooks/useHiFiAudioToggle';
+import {
+  canSwitchHiFiDuringCall,
+  useHiFiAudioToggle,
+} from '../../../hooks/useHiFiAudioToggle';
 
 /**
  * The props for the More Actions Button in the Call Controls.
@@ -240,7 +243,10 @@ export const MoreActionsButton = ({
           },
         ]
       : []),
-    ...(settings?.audio.hifi_audio_enabled && canPublishAudio
+    ...(settings?.audio.hifi_audio_enabled &&
+    canPublishAudio &&
+    call &&
+    canSwitchHiFiDuringCall(call.cid)
       ? [
           {
             id: 'hifi-audio',

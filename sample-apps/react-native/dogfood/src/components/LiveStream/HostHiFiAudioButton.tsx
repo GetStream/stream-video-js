@@ -1,36 +1,42 @@
 import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
   CallControlsButton,
   LivestreamMediaControls,
   type LivestreamMediaControlsProps,
   OwnCapability,
+  useCall,
   useCallSettings,
   useHasPermissions,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
 import MusicNote from '../../assets/MusicNote';
-import { useHiFiAudioToggle } from '../../hooks/useHiFiAudioToggle';
+import {
+  canSwitchHiFiDuringCall,
+  useHiFiAudioToggle,
+} from '../../hooks/useHiFiAudioToggle';
 
 /**
  * Lets the livestream host switch the microphone between voice and HiFi
  * (music) during the stream.
  *
- * Android only: the host joins as soon as the screen opens, and only Android
- * can change the microphone profile after joining. Shown only when the call
+ * The host joins as soon as the screen opens, so this is shown only when the
+ * profile can change after joining (see canSwitchHiFiDuringCall), the call
  * type allows HiFi audio and the host may send audio.
  */
 export const HostHiFiAudioButton = () => {
   const {
     theme: { components, semantics },
   } = useTheme();
+  const call = useCall();
   const settings = useCallSettings();
   const canPublishAudio = useHasPermissions(OwnCapability.SEND_AUDIO);
   const { hifiOn, isTogglePending, toggle } = useHiFiAudioToggle();
 
   if (
-    Platform.OS !== 'android' ||
+    !call ||
+    !canSwitchHiFiDuringCall(call.cid) ||
     !settings?.audio.hifi_audio_enabled ||
     !canPublishAudio
   ) {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import {
   SfuModels,
   useMicrophoneState,
@@ -8,6 +8,19 @@ import { useAppI18n } from './useAppI18n';
 
 const { MUSIC_HIGH_QUALITY, VOICE_STANDARD_UNSPECIFIED } =
   SfuModels.AudioBitrateProfile;
+
+/**
+ * Whether the microphone can switch between voice and HiFi during the call
+ * `cid`. Only Android can switch after joining, and not when Telecom handles
+ * the call (with `enableOngoingCalls`, or a ringing call): then
+ * `setAudioBitrateProfile` throws. Reads the SDK's internal check, as the SDK
+ * has no public API for it yet.
+ */
+export const canSwitchHiFiDuringCall = (cid: string): boolean =>
+  Platform.OS === 'android' &&
+  globalThis.streamRNVideoSDK?.callManager.canSwitchMicrophoneMusicMode?.(
+    cid,
+  ) !== false;
 
 /**
  * Switches the microphone between voice and HiFi (music), the way the mic
