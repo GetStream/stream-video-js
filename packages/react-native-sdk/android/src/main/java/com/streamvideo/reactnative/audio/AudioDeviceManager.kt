@@ -677,21 +677,21 @@ class AudioDeviceManager(
 
                 if (newAudioDevice == AudioDeviceEndpoint.TYPE_BLUETOOTH && bluetoothManager.bluetoothState == BluetoothManager.State.HEADSET_AVAILABLE) {
                     // --- start bluetooth if new is BT and we have a headset
+                    enterCallModeForBluetooth()
                     // Attempt to start Bluetooth SCO audio (takes a few second to start on older platforms).
                     if (!bluetoothManager.startScoAudio()) {
                         revertBTSelection()
                     }
-                    enterCallModeForBluetooth()
 
                     // already selected BT device
                     if (bluetoothManager.bluetoothState == BluetoothManager.State.SCO_CONNECTED) {
                         selectedAudioDeviceEndpoint = activeBluetoothEndpoint()
                         this.selectedAudioDeviceEndpoint = selectedAudioDeviceEndpoint
+                        updateCommunicationModeKeepAlive()
                         deviceSwitched = true
                     } else if (
                     // still connecting (happens on older Android platforms)
                         bluetoothManager.bluetoothState == BluetoothManager.State.SCO_CONNECTING) {
-                        updateCommunicationModeKeepAlive()
                         // on older Android platforms
                         // it will call this update function again, once connected or disconnected
                         // so we can skip executing further
