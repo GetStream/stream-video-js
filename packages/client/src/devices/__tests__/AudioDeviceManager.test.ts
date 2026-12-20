@@ -10,7 +10,7 @@ import {
   TrackType,
 } from '../../gen/video/sfu/models/models';
 import type { OS } from '../../gen/video/sfu/models/models';
-import { ClientState } from '../../store';
+import { CallingState, ClientState } from '../../store';
 import {
   mockAudioDevices,
   mockAudioStream,
@@ -160,7 +160,9 @@ describe('AudioDeviceManager', () => {
         allowHiFi();
         // the hooks the React Native SDK installs on Android
         vi.stubGlobal('streamRNVideoSDK', {
-          callManager: { setMicrophoneMusicMode: vi.fn() },
+          callManager: {
+            setMicrophoneMusicMode: vi.fn().mockResolvedValue(undefined),
+          },
         });
         // what the React Native SDK reports on Android
         setOSInfo({ name: 'android', version: '', architecture: '' });
@@ -270,6 +272,39 @@ describe('AudioDeviceManager', () => {
         await manager.enable();
         expect(manager.captures.at(-1)).toBe(voice);
         expect(manager.state.status).toBe('enabled');
+      });
+
+      it('puts the native microphone mode back when the capture fails', async () => {
+        call.state.setCallingState(CallingState.JOINED);
+        await manager.enable();
+        manager.getStream.mockRejectedValueOnce(new Error('mic busy'));
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'mic busy',
+        );
+
+        // getStream() is mocked here, so only the put-back reaches native
+        expect(
+          globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode,
+        ).toHaveBeenCalledExactlyOnceWith(false);
+      });
+
+      it('leaves native alone when the capture fails after leaving', async () => {
+        call.state.setCallingState(CallingState.JOINED);
+        await manager.enable();
+        manager.getStream.mockImplementationOnce(async () => {
+          // the call leaves while the capture runs: native stop() has run
+          call.state.setCallingState(CallingState.LEFT);
+          throw new Error('mic busy');
+        });
+
+        await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+          'mic busy',
+        );
+
+        expect(
+          globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode,
+        ).not.toHaveBeenCalled();
       });
 
       it('applies a profile picked while the mic is turning on', async () => {

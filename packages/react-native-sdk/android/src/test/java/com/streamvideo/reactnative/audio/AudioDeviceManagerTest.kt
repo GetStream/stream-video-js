@@ -279,6 +279,20 @@ class AudioDeviceManagerTest {
         verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
     }
 
+    @Test
+    fun `a voice request after the call stopped does not start the keep-alive`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        onAudioThread { manager.stop(activity) }
+        clearKeepAliveCalls()
+
+        // a late put-back from JS, after the native call stopped
+        onAudioThread { manager.requestMusicAudioMode(false) }
+
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
     /** A Bluetooth headset connects, and the call picks it on its own (SCO connects at once). */
     private fun connectHeadset() {
         bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE

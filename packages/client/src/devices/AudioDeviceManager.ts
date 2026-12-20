@@ -4,6 +4,7 @@ import { AudioBitrateProfile } from '../gen/video/sfu/models/models';
 import { TrackPublishOptions } from '../rtc';
 import { isReactNative } from '../helpers/platforms';
 import { isReactNativeAndroid } from '../helpers/client-details';
+import { CallingState } from '../store';
 
 /**
  * Base class for High Fidelity enabled Device Managers.
@@ -67,6 +68,23 @@ export abstract class AudioDeviceManager<
       ) {
         this.doSetAudioBitrateProfile(previous);
         this.state.setAudioBitrateProfile(previous);
+        // getStream() may have switched native to the new profile before the
+        // capture failed: put native back too, only in a joined call. Before
+        // the native call starts, start() sends the profile put back above;
+        // after leave, the native call has stopped and the next join sends
+        // the profile again.
+        if (this.call.state.callingState === CallingState.JOINED) {
+          globalThis.streamRNVideoSDK?.callManager
+            .setMicrophoneMusicMode?.(
+              previous === AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+            )
+            .catch((err) =>
+              this.logger.warn(
+                'Could not put the native microphone mode back',
+                err,
+              ),
+            );
+        }
       }
       throw error;
     }
