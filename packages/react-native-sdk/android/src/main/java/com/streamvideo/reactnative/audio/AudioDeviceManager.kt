@@ -621,8 +621,12 @@ class AudioDeviceManager(
 
             if (devicesChanged) {
                 // notify the frontend that the available devices changed
-                this.sendAudioStatusEvent();
+                this.sendAudioStatusEvent()
             }
+
+            // A listener plays as media and Android picks the device itself (see setup()).
+            // Switching here would put the phone in call mode in the middle of the call.
+            if (callAudioRole == CallAudioRole.Listener) return@runInAudioThread
 
             // Double-check if any Bluetooth headset is connected once again (useful for older android platforms)
             // TODO: we can possibly remove this, to be tested on older platforms
@@ -757,6 +761,31 @@ class AudioDeviceManager(
         }
     }
 
+    /**
+     * The Bluetooth link the call uses on [endpoint], a Bluetooth headset:
+     * - "SCO" or "LE Audio": a communicator call has selected this headset, so it is the call
+     *   device and its microphone records;
+     * - "A2DP": a listener call plays to it as media, with no headset microphone;
+     * - null: the call doesn't use this headset.
+     *
+     * Reads the selected device rather than AudioManager.communicationDevice: Android updates
+     * that one later, so right after a switch it still names the old device.
+     */
+    private fun getBluetoothLink(endpoint: AudioDeviceEndpoint): String? {
+        if (!callActive) return null
+        if (callAudioRole == CallAudioRole.Communicator) {
+            if (selectedAudioDeviceEndpoint?.deviceId != endpoint.deviceId) return null
+            return if (Build.VERSION.SDK_INT >= 31 &&
+                endpoint.deviceInfo.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            ) "LE Audio" else "SCO"
+        }
+        // A listener plays as media (USAGE_MEDIA), which Android sends to the headset over A2DP.
+        val a2dpConnected = mAudioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && it.address == endpoint.deviceInfo.address
+        }
+        return if (a2dpConnected) "A2DP" else null
+    }
+
     fun audioStatusMap(): WritableMap {
         val endpoint = this.selectedAudioDeviceEndpoint
         val devices = Arguments.createArray()
@@ -768,6 +797,9 @@ class AudioDeviceManager(
                 "type",
                 AudioDeviceEndpointUtils.endpointTypeToString(device.type)
             )
+            if (device.isBluetoothType()) {
+                getBluetoothLink(device)?.let { deviceMap.putString("bluetoothLink", it) }
+            }
             devices.pushMap(deviceMap)
         }
 
