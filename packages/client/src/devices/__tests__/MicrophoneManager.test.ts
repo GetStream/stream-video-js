@@ -1239,6 +1239,58 @@ describe('MicrophoneManager', () => {
         expect(setMicrophoneMusicMode.mock.calls).toEqual([[true], [false]]);
       });
 
+      describe('the same call joined again after leave', () => {
+        // what Call.leave() does to the mic, then a new join's setup and lobby
+        const leaveAndTurnOnInLobby = async () => {
+          await manager.enable();
+          call.state.setCallingState(CallingState.LEFT);
+          manager.dispose();
+          await manager.disable(true); // stopOnLeave
+          Object.assign(call, { hasMediaEngine: false });
+
+          call.state.setCallingState(CallingState.IDLE);
+          manager.setup();
+          await manager.enable(); // lobby: only saves the intent
+        };
+
+        it('music fails at join: mic on in voice, not blocked by the leave', async () => {
+          await leaveAndTurnOnInLobby();
+          await manager.setAudioBitrateProfile(music);
+          Object.assign(call, { hasMediaEngine: true });
+          call.state.setCallingState(CallingState.JOINED);
+          setMicrophoneMusicMode.mockClear();
+          vi.mocked(getAudioStream).mockRejectedValueOnce(
+            new Error('music capture failed'),
+          );
+
+          await manager.apply(fromPartial({ mic_default_on: true }), true);
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.state.status).toBe('enabled');
+          expect(setMicrophoneMusicMode.mock.calls).toEqual([[true], [false]]);
+        });
+
+        it('music fails mid-call: mic on in voice, not blocked by the leave', async () => {
+          await leaveAndTurnOnInLobby();
+          Object.assign(call, { hasMediaEngine: true });
+          call.state.setCallingState(CallingState.JOINED);
+          await manager.apply(fromPartial({ mic_default_on: true }), true);
+          expect(manager.state.status).toBe('enabled');
+          setMicrophoneMusicMode.mockClear();
+          vi.mocked(getAudioStream).mockRejectedValueOnce(
+            new Error('music capture failed'),
+          );
+
+          await expect(manager.setAudioBitrateProfile(music)).rejects.toThrow(
+            'music capture failed',
+          );
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+          expect(manager.state.status).toBe('enabled');
+          expect(setMicrophoneMusicMode.mock.calls).toEqual([[true], [false]]);
+        });
+      });
+
       it('ends muted when muted while the native switch is pending', async () => {
         await manager.enable();
         let finishSwitch: (() => void) | undefined;

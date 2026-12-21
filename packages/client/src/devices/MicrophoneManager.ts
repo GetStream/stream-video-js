@@ -206,6 +206,8 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
 
   override enable(): Promise<void> {
     if (isReactNative() && !this.call.hasMediaEngine) {
+      // record it, so a mute from an earlier call (leave) doesn't block the voice retry
+      this.lastStatusRequest = 'enable';
       this.state.setPendingStatus('enabled');
       return Promise.resolve();
     }
@@ -219,6 +221,7 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     forceStopOrOptions?: boolean | { forceStop?: boolean },
   ): Promise<void> {
     if (isReactNative() && !this.call.hasMediaEngine) {
+      this.lastStatusRequest = 'disable';
       this.state.setPendingStatus('disabled');
       return;
     }
@@ -233,9 +236,9 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
 
   override toggle(): Promise<void> {
     if (isReactNative() && !this.call.hasMediaEngine) {
-      this.state.setPendingStatus(
-        this.state.optimisticStatus === 'enabled' ? 'disabled' : 'enabled',
-      );
+      const turnOn = this.state.optimisticStatus !== 'enabled';
+      this.lastStatusRequest = turnOn ? 'enable' : 'disable';
+      this.state.setPendingStatus(turnOn ? 'enabled' : 'disabled');
       return Promise.resolve();
     }
 

@@ -20,7 +20,8 @@ export abstract class AudioDeviceManager<
   private audioBitrateProfileRequest = 0;
 
   /**
-   * The last status change asked for: set by enable() and disable().
+   * The last status change asked for: set by enable() and disable(), and by
+   * MicrophoneManager's enable(), disable() and toggle() before join (lobby).
    *
    * Why: when a music capture fails, fallBackToVoice() turns the mic on again
    * in voice. If the user muted while that capture was running, their
@@ -38,7 +39,7 @@ export abstract class AudioDeviceManager<
    *     enable()    → 'enable'    music capture starts
    *     capture fails → fallBackToVoice() sees 'enable' → mic on in voice
    */
-  private lastStatusRequest: 'enable' | 'disable' | undefined;
+  protected lastStatusRequest: 'enable' | 'disable' | undefined;
 
   /**
    * Sets the audio bitrate profile and stereo mode.
