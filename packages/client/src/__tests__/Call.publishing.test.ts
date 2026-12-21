@@ -765,6 +765,45 @@ describe('Publishing and Unpublishing tracks', () => {
         expect(call.state.callingState).toBe(CallingState.JOINED);
       });
 
+      it.each([
+        ['microphone', TrackType.AUDIO, 'getAudioTracks'],
+        ['camera', TrackType.VIDEO, 'getVideoTracks'],
+        ['screenShare', TrackType.SCREEN_SHARE, 'getVideoTracks'],
+      ] as const)(
+        'publishes the %s enabled while reconnecting after a rejoin',
+        async (name, trackType, getTracks) => {
+          const device = call[name];
+          vi.mocked(device.syncPublishedStream).mockRestore();
+          // the no-audio detector lists devices, which this environment lacks
+          call.microphone.setSilenceThreshold(0);
+          const track = new MediaStreamTrack();
+          const mediaStream = new MediaStream();
+          vi.mocked(mediaStream.getTracks).mockReturnValue([track]);
+          vi.mocked(mediaStream[getTracks]).mockReturnValue([track]);
+          vi.spyOn(
+            device as unknown as { getStream: () => Promise<MediaStream> },
+            'getStream',
+          ).mockResolvedValue(mediaStream);
+
+          await device.enable();
+          expect(publisher.publish).not.toHaveBeenCalled();
+
+          vi.spyOn(internals(), 'doJoin').mockImplementation(async () => {
+            call.state.setCallingState(CallingState.JOINED);
+          });
+          await internals().reconnectRejoin();
+
+          await vi.waitFor(() =>
+            expect(publisher.publish).toHaveBeenCalledTimes(1),
+          );
+          const [publishedTrack, publishedType] = vi.mocked(publisher.publish)
+            .mock.calls[0];
+          expect(publishedTrack).toBe(track);
+          expect(publishedType).toBe(trackType);
+          expect(device.state.status).toBe('enabled');
+        },
+      );
+
       it('drops the deferred mute state on a rejoin', async () => {
         await call.stopPublish(TrackType.VIDEO);
         const rejoinedSfuClient = vi.fn() as unknown as StreamSfuClient;

@@ -305,6 +305,19 @@ export type CallLeaveOptions = {
 };
 
 /**
+ * The options of {@link Call.sendData}.
+ */
+export type SendDataOptions = {
+  /**
+   * Sends a message again under the sequence number of an earlier send that
+   * failed: the `seq` property of the error that send threw. The per-topic
+   * counter does not move. Only a number whose send failed during the current
+   * session, and that has not been sent again since, is accepted.
+   */
+  seq?: number;
+};
+
+/**
  * The options to pass to {@link Call} constructor.
  */
 export type CallConstructor = {
