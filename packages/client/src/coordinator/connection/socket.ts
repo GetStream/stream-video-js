@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   CoordinatorSocket,
   CoordinatorSocketError,
   type CoordinatorSocketState,
@@ -12,10 +13,15 @@ export type VideoCoordinatorSocket = CoordinatorSocket<StreamVideoEvent>;
 const OFFLINE_REPORT_DELAY_MS = 5000;
 
 /**
- * The coordinator's code for an auth frame it could not read. It is also sent when the frame did
- * not arrive in time, which another attempt may get past.
+ * Refusals that another attempt with the same credentials may get past:
+ * - 4: an auth frame the coordinator could not read, also sent when it did not arrive in time;
+ * - 41 and 42: a token that is not valid yet by the coordinator's clock, which catches up.
  */
-const UNREADABLE_AUTH_FRAME = 4;
+const RETRYABLE_REFUSALS: ReadonlySet<number | undefined> = new Set([
+  4,
+  API_ERROR_CODES.TOKEN_NOT_VALID_YET,
+  API_ERROR_CODES.TOKEN_USED_BEFORE_ISSUED_AT,
+]);
 
 /**
  * Reports the socket's connection as `connection.changed` events: `online: true` on every
@@ -136,7 +142,7 @@ export const toConnectionError = (error: unknown, final = false): Error => {
     }),
     {
       cause: error,
-      final: final && !(refused && reason.code === UNREADABLE_AUTH_FRAME),
+      final: final && !(refused && RETRYABLE_REFUSALS.has(reason.code)),
     },
   );
 };

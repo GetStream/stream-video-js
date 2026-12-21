@@ -40,18 +40,26 @@ describe('StreamVideoClient.connectUser retries', () => {
     expect(onConnectUserError).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps retrying an auth frame the coordinator could not read', async () => {
-    const refused = new CoordinatorSocketError(
-      'refused',
-      'error reading websocket frame header',
-      { code: 4, statusCode: 400 },
-    );
-    const { connectUser, connected } = setup(toConnectionError(refused, true));
-    await vi.runAllTimersAsync();
+  it.each([
+    [4, 400, 'error reading websocket frame header'],
+    [41, 401, 'JWTAuth error: token not valid yet (nbf)'],
+    [42, 401, 'JWTAuth error: token used before issue at (iat)'],
+  ])(
+    'keeps retrying a refusal with code %i that another attempt may pass',
+    async (code, statusCode, message) => {
+      const refused = new CoordinatorSocketError('refused', message, {
+        code,
+        statusCode,
+      });
+      const { connectUser, connected } = setup(
+        toConnectionError(refused, true),
+      );
+      await vi.runAllTimersAsync();
 
-    expect(await connected).toBeInstanceOf(Error);
-    expect(connectUser).toHaveBeenCalledTimes(5);
-  });
+      expect(await connected).toBeInstanceOf(Error);
+      expect(connectUser).toHaveBeenCalledTimes(5);
+    },
+  );
 
   it('keeps retrying a failure that may pass', async () => {
     const timeout = new CoordinatorSocketError('handshake-timeout', 'late');
