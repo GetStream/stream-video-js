@@ -26,7 +26,7 @@ import {
   sharedAudioContext,
 } from './SharedAudioContext';
 import type { TrackSubscriptionManager } from './TrackSubscriptionManager';
-import { isFirefox, isIOS, isSafari, isWebKit } from './browsers';
+import { isFirefox, isIOS, isWebKit } from './browsers';
 import { hasScreenShare, hasVideo } from './participantUtils';
 import { CallState } from '../store';
 import { SpeakerManager } from '../devices';
@@ -371,7 +371,7 @@ export class DynascaleManager {
         const source = isVideoTrack ? p.videoStream : p.screenShareStream;
         if (videoElement.srcObject === source) return;
         videoElement.srcObject = source ?? null;
-        if (isSafari() || isFirefox()) {
+        if (isWebKit() || isFirefox()) {
           clearTimeout(rebindTimer);
           rebindTimer = setTimeout(async () => {
             videoElement.srcObject = source ?? null;

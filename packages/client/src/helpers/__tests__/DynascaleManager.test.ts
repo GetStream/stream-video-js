@@ -808,6 +808,45 @@ describe('DynascaleManager', () => {
       });
     });
 
+    it('video: a WKWebView (WebKit without the Safari UA token) also forces play', () => {
+      // An iOS WKWebView's user agent has no "Safari" token, so isSafari()
+      // is false there, while isWebKit() is true.
+      globalThis._isSafari = false;
+      globalThis._isWebKit = true;
+      try {
+        vi.useFakeTimers();
+        const play = vi.spyOn(videoElement, 'play').mockResolvedValue();
+
+        // @ts-expect-error incomplete data
+        call.state.updateOrAddParticipant('session-id', {
+          userId: 'user-id',
+          sessionId: 'session-id',
+          publishedTracks: [],
+        });
+
+        const cleanup = dynascaleManager.bindVideoElement(
+          videoElement,
+          'session-id',
+          'videoTrack',
+        );
+
+        const mediaStream = new MediaStream();
+        call.state.updateParticipant('session-id', {
+          publishedTracks: [TrackType.VIDEO],
+          videoStream: mediaStream,
+        });
+
+        vi.runAllTimers();
+
+        expect(play).toHaveBeenCalledOnce();
+        expect(videoElement.srcObject).toBe(mediaStream);
+
+        cleanup?.();
+      } finally {
+        globalThis._isWebKit = undefined;
+      }
+    });
+
     it('video: releases the stream when the element is unbound', () => {
       vi.useFakeTimers();
 
