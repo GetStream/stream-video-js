@@ -6876,7 +6876,7 @@ __metadata:
     "@react-native/metro-config": "npm:^0.86.2"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.2.18"
@@ -6980,7 +6980,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@stream-io/noise-cancellation-react-native@workspace:packages/noise-cancellation-react-native"
   dependencies:
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/typescript-config": "workspace:^"
     react: "npm:19.2.3"
     react-native: "npm:0.86.2"
@@ -6999,7 +6999,7 @@ __metadata:
   dependencies:
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native/babel-preset": "npm:0.86.2"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/typescript-config": "workspace:^"
     "@types/react": "npm:^19.2.18"
     del-cli: "npm:^6.0.0"
@@ -7016,15 +7016,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@stream-io/react-native-webrtc@npm:156.0.1":
-  version: 156.0.1
-  resolution: "@stream-io/react-native-webrtc@npm:156.0.1"
+"@stream-io/react-native-webrtc@npm:156.0.2":
+  version: 156.0.2
+  resolution: "@stream-io/react-native-webrtc@npm:156.0.2"
   dependencies:
     base64-js: "npm:^1.5.1"
     debug: "npm:^4.4.3"
   peerDependencies:
     react-native: ">=0.73.0"
-  checksum: 10/e8a3c376385822f525970cb7d90b1358d20df5ca0280a1d10ca21a8c60cbede35104ff93a83559f8c4e557a7d0e6c56aa6f8b205995d2ff40ceec967ef5f8179
+  checksum: 10/387c4d829f0fbef63e772db46ffa225167c8360031d5cf3c53a4aa2472d0d06feb4b6725fe187021c4292ad37db6d17ee57c0c85b685f1646c2d3b86fe007f18
   languageName: node
   linkType: hard
 
@@ -7124,7 +7124,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@stream-io/video-filters-react-native@workspace:packages/video-filters-react-native"
   dependencies:
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/typescript-config": "workspace:^"
     react: "npm:19.2.3"
     react-native: "npm:0.86.2"
@@ -7296,7 +7296,7 @@ __metadata:
     "@react-navigation/native-stack": "npm:^7.18.6"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@testing-library/react-native": "npm:13.3.3"
@@ -7353,7 +7353,7 @@ __metadata:
     "@react-native-firebase/messaging": "npm:^24.1.1"
     "@react-native/metro-config": "npm:^0.86.2"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.2.18"
     expo: "npm:~57.0.9"
@@ -7397,7 +7397,7 @@ __metadata:
     "@react-native/metro-config": "npm:0.86.2"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/typescript-config": "workspace:^"
     "@stream-io/video-client": "workspace:*"
     "@stream-io/video-filters-react-native": "workspace:^"
