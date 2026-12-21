@@ -46,6 +46,10 @@ class CapturingWebSocket {
     this.listeners.get(event)?.delete(listener);
   }
   close(code?: number, reason?: string) {
+    // Mirror the WebSocket spec: a close reason over 123 UTF-8 bytes throws.
+    if (reason && new TextEncoder().encode(reason).length > 123) {
+      throw new DOMException('close reason too long', 'SyntaxError');
+    }
     this.closeArgs = { code, reason };
     this.readyState = CapturingWebSocket.CLOSED;
   }
@@ -200,6 +204,50 @@ describe('StreamSfuClient.close()', () => {
     expect(ws.closeArgs).toBeDefined();
     expect(ws.closeArgs?.code).toBe(1000);
     expect(ws.readyState).toBe(CapturingWebSocket.CLOSED);
+  });
+
+  it('passes a close reason that fits through unchanged', () => {
+    const sfuClient = buildSfuClient();
+    const ws = CapturingWebSocket.instances.at(-1)!;
+
+    sfuClient.close(1000, 'tearing down');
+
+    expect(ws.closeArgs?.reason).toBe('js-client: tearing down');
+  });
+
+  it('cuts a long close reason to 100 characters', () => {
+    const sfuClient = buildSfuClient();
+    const ws = CapturingWebSocket.instances.at(-1)!;
+    const reason = 'a'.repeat(200);
+
+    expect(() => sfuClient.close(1000, reason)).not.toThrow();
+
+    expect(ws.closeArgs?.reason).toBe(`js-client: ${reason}`.substring(0, 100));
+  });
+
+  it('leaveAndClose resolves and closes the socket when the reason is long', async () => {
+    const sfuClient = buildSfuClient();
+    const ws = CapturingWebSocket.instances.at(-1)!;
+    (
+      sfuClient as unknown as {
+        joinResponseTask: { resolve: (v: unknown) => void };
+      }
+    ).joinResponseTask.resolve({});
+    const notifyLeaveSpy = vi
+      .spyOn(
+        sfuClient as unknown as {
+          notifyLeave: (reason: string) => Promise<void>;
+        },
+        'notifyLeave',
+      )
+      .mockResolvedValue(undefined);
+    const reason = 'x'.repeat(113);
+
+    await expect(sfuClient.leaveAndClose(reason)).resolves.toBeUndefined();
+
+    expect(notifyLeaveSpy).toHaveBeenCalledWith(reason);
+    expect(ws.readyState).toBe(CapturingWebSocket.CLOSED);
+    expect(ws.closeArgs?.reason).toHaveLength(100);
   });
 
   it('rejects a pending joinResponseTask on close so awaiters do not hang', async () => {
