@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { NavigationHeader } from '../components/NavigationHeader';
 import CreateMeetingCall from '../components/CreateMeetingCall';
 import CreateRingingCall from '../components/CreateRingingCall';
+import JoinLivestream from '../components/JoinLivestream';
 
 export default function CreateCallScreen() {
   useEffect(() => {
@@ -53,6 +54,7 @@ export default function CreateCallScreen() {
       <ScrollView style={styles.createCallContainer}>
         <CreateMeetingCall />
         <CreateRingingCall />
+        <JoinLivestream />
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -1,7 +1,10 @@
 import {
   callManager,
   StreamCall,
+  useHlsPlaybackState,
+  usePlaybackType,
   useStreamVideoClient,
+  videoLoggerSystem,
 } from '@stream-io/video-react-native-sdk';
 import type { PropsWithChildren } from 'react';
 import { useEffect } from 'react';
@@ -15,6 +18,8 @@ type ViewerLiveStreamScreenProps = NativeStackScreenProps<
   LiveStreamParamList,
   'ViewerLiveStream'
 >;
+
+const logger = videoLoggerSystem.getLogger('ViewLiveStream');
 
 export const ViewLiveStreamWrapper = ({
   route,
@@ -41,9 +46,11 @@ export const ViewLiveStreamChildren = ({
   route,
 }: ViewerLiveStreamScreenProps) => {
   const {
-    params: { callId },
+    params: { callId, enableHlsPlayback },
   } = route;
   const insets = useSafeAreaInsets();
+  const playbackType = usePlaybackType();
+  const { state: hlsState, error: hlsError } = useHlsPlaybackState();
 
   useEffect(() => {
     callManager.start({ audioRole: 'listener' });
@@ -52,11 +59,31 @@ export const ViewLiveStreamChildren = ({
     };
   }, []);
 
-  /**
-   * Note: Here we provide the `StreamCall` component again. This is done, so that the call used, is created by the anonymous user.
-   */
+  useEffect(() => {
+    if (playbackType.type === 'hls') {
+      logger.debug(`Playback: hls (${playbackType.playlistUrl})`);
+    } else {
+      logger.debug(`Playback: ${playbackType.type}`);
+    }
+  }, [playbackType]);
+
+  useEffect(() => {
+    if (hlsState) logger.debug(`HLS playback state: ${hlsState}`);
+  }, [hlsState]);
+
+  useEffect(() => {
+    if (hlsError) {
+      logger.warn(`HLS playback failed: ${hlsError.code}`, hlsError);
+    }
+  }, [hlsError]);
+
   return (
-    <LivestreamPlayer callId={callId} callType="livestream" insets={insets} />
+    <LivestreamPlayer
+      callId={callId}
+      callType="livestream"
+      enableHlsPlayback={enableHlsPlayback}
+      insets={insets}
+    />
   );
 };
 

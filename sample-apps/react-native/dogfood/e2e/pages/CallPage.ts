@@ -35,5 +35,12 @@ export const CallPage = {
     get microphoneDisabledIcon() {
       return by.id('stream-muted-microphone-icon');
     },
+    /**
+     * A rendered video: the native view of `RTCView` from `@stream-io/react-native-webrtc`. The
+     * video has no testID, and the view shown instead of it differs by layout.
+     */
+    get renderedVideo() {
+      return by.type('com.oney.WebRTCModule.WebRTCView');
+    },
   },
 };

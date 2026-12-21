@@ -436,6 +436,7 @@ describe('HLSPlayer', () => {
 
     it('follows the video', () => {
       const { video, states } = setup();
+      video.controls = true; // the viewer pauses: no auto-resume
       for (const event of ['playing', 'waiting', 'playing', 'pause', 'ended']) {
         dispatchVideoEvent(video, event);
       }
@@ -493,6 +494,7 @@ describe('HLSPlayer', () => {
 
     it('is paused again after a seek of a paused video (hls.js to the live edge)', () => {
       const { video, states } = setup();
+      video.controls = true; // the viewer pauses: no auto-resume
       dispatchVideoEvent(video, 'playing');
       dispatchVideoEvent(video, 'pause');
       dispatchVideoEvent(video, 'seeking');
@@ -544,6 +546,101 @@ describe('HLSPlayer', () => {
       });
       dispatchVideoEvent(video, 'playing');
       expect(states).toEqual([]);
+    });
+  });
+
+  describe('a pause from outside the app (headphones, media keys)', () => {
+    /** A playing stream, and the states it reports from then on. */
+    const setup = () => {
+      const { Hls } = createFakeHls();
+      const video = createVideo();
+      const states: string[] = [];
+      const onAutoplayBlocked = vi.fn();
+      new HLSPlayer(Hls, video, PLAYLIST_URL, {
+        onStateChange: (state) => states.push(state),
+        onAutoplayBlocked,
+      }).start();
+      dispatchVideoEvent(video, 'playing');
+      states.length = 0;
+      vi.mocked(video.play).mockClear();
+      return { video, states, onAutoplayBlocked };
+    };
+
+    afterEach(() => {
+      delete (document as any).visibilityState;
+      delete (document as any).pictureInPictureElement;
+    });
+
+    it('resumes without reporting paused', async () => {
+      const { video, states } = setup();
+      dispatchVideoEvent(video, 'pause');
+      await flush();
+      dispatchVideoEvent(video, 'playing');
+
+      expect(video.play).toHaveBeenCalledTimes(1);
+      expect(states).toEqual([]);
+    });
+
+    it.each([
+      ['ended', (video: HTMLVideoElement) => setVideo(video, { ended: true })],
+      ['with controls', (video: HTMLVideoElement) => (video.controls = true)],
+      [
+        'in Picture-in-Picture',
+        (video: HTMLVideoElement) =>
+          setVideo(document as any, { pictureInPictureElement: video }),
+      ],
+      [
+        'in a hidden page',
+        () => setVideo(document as any, { visibilityState: 'hidden' }),
+      ],
+    ])('does not resume %s', (_, arrange) => {
+      const { video, states } = setup();
+      arrange(video);
+      dispatchVideoEvent(video, 'pause');
+
+      expect(video.play).not.toHaveBeenCalled();
+      expect(states).toEqual(['paused']);
+    });
+
+    it('reports paused and blocked autoplay when the browser refuses the resume', async () => {
+      const { video, states, onAutoplayBlocked } = setup();
+      video.play = vi.fn().mockRejectedValue(autoplayBlocked());
+      dispatchVideoEvent(video, 'pause');
+      await flush();
+      expect(states).toEqual(['paused']);
+      expect(onAutoplayBlocked).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up after 10 resumes in a row, and counts again after 1 s of playback', () => {
+      vi.useFakeTimers();
+      try {
+        const { video, states } = setup();
+        const pauseAndResume = () => {
+          dispatchVideoEvent(video, 'pause');
+          dispatchVideoEvent(video, 'playing');
+        };
+
+        // played for 1 s after each resume: no limit
+        for (let i = 0; i < 12; i++) {
+          pauseAndResume();
+          vi.advanceTimersByTime(1_000);
+        }
+        expect(video.play).toHaveBeenCalledTimes(12);
+        expect(states).toEqual([]);
+
+        // paused again right after each resume
+        vi.mocked(video.play).mockClear();
+        for (let i = 0; i < 11; i++) pauseAndResume();
+        expect(video.play).toHaveBeenCalledTimes(10);
+        expect(states).toEqual(['paused', 'playing']);
+
+        // 1 s of playback resets the count
+        vi.advanceTimersByTime(1_000);
+        dispatchVideoEvent(video, 'pause');
+        expect(video.play).toHaveBeenCalledTimes(11);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

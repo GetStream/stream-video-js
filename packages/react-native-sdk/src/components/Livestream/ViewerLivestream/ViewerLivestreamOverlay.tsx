@@ -21,6 +21,14 @@ export type ViewerLivestreamOverlayProps = {
    */
   setShowControls: (show: boolean) => void;
   /**
+   * Whether the stream is playing, as the play/pause button shows it.
+   */
+  isPlaying: boolean;
+  /**
+   * Called when the viewer taps play or pause.
+   */
+  setIsPlaying: (playing: boolean) => void;
+  /**
    * Bottom safe-area inset.
    */
   bottomInset?: number;
@@ -32,6 +40,8 @@ export type ViewerLivestreamOverlayProps = {
 export const ViewerLivestreamOverlay = ({
   showControls,
   setShowControls,
+  isPlaying,
+  setIsPlaying,
   bottomInset = 0,
 }: ViewerLivestreamOverlayProps) => {
   const {
@@ -39,7 +49,6 @@ export const ViewerLivestreamOverlay = ({
   } = useTheme();
 
   const playPauseTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [isPlaying, setIsPlaying] = useState(true);
   const [showPlayPauseButton, setShowPlayPauseButton] = useState(true);
   const [size, setSize] = useState({ width: 0, height: 0 });
 

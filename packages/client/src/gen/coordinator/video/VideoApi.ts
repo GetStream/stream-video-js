@@ -1,5 +1,6 @@
 import type { ApiClient, StreamResponse } from '../../gen-imports';
 import type {
+  AcceptCallRequest,
   AcceptCallResponse,
   BlockUserRequest,
   BlockUserResponse,
@@ -179,15 +180,16 @@ export class VideoApi {
     );
   }
 
-  acceptCall(pathParams: {
-    type: string;
-    id: string;
-  }): Promise<StreamResponse<AcceptCallResponse>> {
+  acceptCall(
+    pathParams: { type: string; id: string },
+    request?: AcceptCallRequest,
+  ): Promise<StreamResponse<AcceptCallResponse>> {
     return this.apiClient.sendRequest<AcceptCallResponse>(
       'POST',
       '/api/v2/video/call/{type}/{id}/accept',
       pathParams,
       undefined,
+      request ?? {},
     );
   }
 

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   DropDownSelect,
   DropDownSelectOption,
+  getCallExtraOpts,
   hasAudio,
   Icon,
   useCall,
@@ -762,8 +763,12 @@ const RestartPublisher = () => {
 
 const ToggleResumeAfterInterruption = () => {
   const call = useCall();
+  // Unset, the call settings decide, and recovery is on unless they say false.
   const [enabled, setEnabled] = useState(
-    () => call?.microphone.resumeAfterInterruption ?? false,
+    () =>
+      call?.microphone.resumeAfterInterruption ??
+      getCallExtraOpts(call?.state.settings).audio
+        ?.resume_after_interruption !== false,
   );
   return (
     <button

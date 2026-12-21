@@ -1,5 +1,6 @@
 import type { StreamResponse, VideoApi } from '../../gen-imports';
 import type {
+  AcceptCallRequest,
   AcceptCallResponse,
   BlockUserRequest,
   BlockUserResponse,
@@ -115,8 +116,10 @@ export class CallApi {
     );
   }
 
-  accept(): Promise<StreamResponse<AcceptCallResponse>> {
-    return this.videoApi.acceptCall({ id: this.id, type: this.type });
+  accept(
+    request?: AcceptCallRequest,
+  ): Promise<StreamResponse<AcceptCallResponse>> {
+    return this.videoApi.acceptCall({ id: this.id, type: this.type }, request);
   }
 
   blockUser(

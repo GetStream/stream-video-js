@@ -84,7 +84,7 @@
     "react-dom": "19.3.0",
     "semver": "^7.8.5",
     "typescript": "^6.0.3",
-    "vite": "^8.3.4"
+    "vite": "^8.4.4"
   },
   "prettier": "@stream-io/js-config/prettier",
   "lint-staged": {

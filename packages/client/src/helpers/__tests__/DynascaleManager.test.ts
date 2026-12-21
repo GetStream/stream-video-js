@@ -17,6 +17,7 @@ import {
   vi,
 } from 'vitest';
 import type { DynascaleManager } from '../DynascaleManager';
+import { sharedAudioContext } from '../SharedAudioContext';
 import { Call } from '../../Call';
 import { StreamClient } from '../../coordinator/connection/client';
 import { ClientEventReporter } from '../../reporting';
@@ -1557,6 +1558,63 @@ describe('DynascaleManager', () => {
         });
       });
 
+      it('reports the interruption in the call state until it ends', async () => {
+        await withSharedContext(async (setContextState) => {
+          dynascaleManager.keepAudioPlaybackUnlocked();
+          expect(call.state.mediaInterrupted).toBe(false);
+
+          setContextState('interrupted');
+          expect(call.state.mediaInterrupted).toBe(true);
+
+          setContextState('running');
+          expect(call.state.mediaInterrupted).toBe(false);
+          dynascaleManager.releaseAudioPlaybackUnlock();
+        });
+      });
+
+      it('stops reporting the interruption once playback is released', async () => {
+        await withSharedContext(async (setContextState) => {
+          dynascaleManager.keepAudioPlaybackUnlocked();
+          setContextState('interrupted');
+          expect(call.state.mediaInterrupted).toBe(true);
+
+          dynascaleManager.releaseAudioPlaybackUnlock();
+          expect(call.state.mediaInterrupted).toBe(false);
+        });
+      });
+
+      it('reports a closed shared context to its state listeners', async () => {
+        await withSharedContext(async (setContextState) => {
+          const lease = sharedAudioContext.acquire()!;
+          const listener = vi.fn();
+          const unwatch = sharedAudioContext.watchState(listener);
+          setContextState('interrupted');
+          listener.mockClear();
+
+          lease.release();
+          expect(listener).toHaveBeenCalledWith('closed');
+          unwatch();
+        });
+      });
+
+      it('resumeAudio resumes an interrupted context once per tap', async () => {
+        await withSharedContext(async (setContextState, context) => {
+          dynascaleManager.keepAudioPlaybackUnlocked();
+          setContextState('interrupted');
+          context.resume.mockClear();
+
+          // the tap's gesture event resumes first, the click handler skips it
+          document.dispatchEvent(new Event('click'));
+          await call.resumeAudio();
+          expect(context.resume).toHaveBeenCalledTimes(1);
+
+          await vi.advanceTimersByTimeAsync(1000);
+          await call.resumeAudio();
+          expect(context.resume).toHaveBeenCalledTimes(2);
+          dynascaleManager.releaseAudioPlaybackUnlock();
+        });
+      });
+
       it('pauses every remote audio element before playing any of them', async () => {
         await withSharedContext(async (setContextState) => {
           const a = bindPlayingAudioElement('session-a');
@@ -2295,8 +2353,9 @@ describe('DynascaleManager', () => {
         setContextState('interrupted');
         expect(isBlocked()).toBe(false);
 
+        // a tap ends an interruption of a context that was running
         await call.resumeAudio();
-        expect(context.resume).not.toHaveBeenCalled();
+        expect(context.resume).toHaveBeenCalledTimes(1);
         cleanup?.();
       });
     });
@@ -2311,6 +2370,40 @@ describe('DynascaleManager', () => {
         expect(isBlocked()).toBe(false);
 
         await call.resumeAudio();
+        expect(context.resume).not.toHaveBeenCalled();
+        cleanup?.();
+      });
+    });
+
+    it('resumes an interrupted context that was running on a user gesture', async () => {
+      await withContext('running', async (context, setContextState) => {
+        const { cleanup } = bindRemoteAudio();
+        context.resume.mockClear();
+        setContextState('interrupted');
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(context.resume).not.toHaveBeenCalled();
+
+        // a tap fires touchend and then click: one resume
+        document.dispatchEvent(new Event('touchend'));
+        document.dispatchEvent(new Event('click'));
+        expect(context.resume).toHaveBeenCalledTimes(1);
+
+        setContextState('running');
+        context.resume.mockClear();
+        document.dispatchEvent(new Event('click'));
+        expect(context.resume).not.toHaveBeenCalled();
+        cleanup?.();
+      });
+    });
+
+    it('does not resume an interrupted context that never ran on a user gesture', async () => {
+      await withContext('suspended', async (context, setContextState) => {
+        const { cleanup } = bindRemoteAudio();
+        setContextState('interrupted');
+        context.resume.mockClear();
+
+        document.dispatchEvent(new Event('click'));
         expect(context.resume).not.toHaveBeenCalled();
         cleanup?.();
       });

@@ -120,6 +120,11 @@ export type ConfigurationValue = {
     'layout.single-participant.padding_inline'?: string; // ✅
     'layout.single-participant.padding_block'?: string | number; // ✅
     'layout.single-participant.presenter_visible'?: boolean; // ✅
+    // who appears in the camera overlay during a screen share:
+    // "presenter" (default) or "dominant-speaker" (who the layout shows without a screen share;
+    // like there, pinned participants come first and `participant.filter` applies)
+    'layout.single-participant.screenshare_overlay'?:
+      'presenter' | 'dominant-speaker'; // ✅
 
     // spotlight-specific
     'layout.spotlight.participants_bar_position'?: Exclude<

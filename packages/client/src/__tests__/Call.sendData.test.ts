@@ -177,4 +177,189 @@ describe('Call.sendData', () => {
 
     await expect(call.sendData('whiteboard', {})).rejects.toBe(notJoined);
   });
+
+  describe('sending a failed message again', () => {
+    const seqsOnTheWire = (request: ReturnType<typeof fakeCall>['request']) =>
+      sent(request).map(({ body }) => body.seq);
+
+    it('adds the sequence number to the error of a refused message', async () => {
+      const { call, request } = fakeCall('session-1');
+      const refused = rateLimited({ 'retry-after': '1' });
+      await call.sendData('whiteboard', {});
+      request.mockRejectedValueOnce(refused);
+
+      const err = await call.sendData('whiteboard', {}).catch((e) => e);
+
+      expect(err).toBe(refused);
+      expect(err).toBeInstanceOf(ErrorFromResponse);
+      expect(err.seq).toBe(2);
+    });
+
+    it('adds the sequence number to the error of a failed request', async () => {
+      const { call, request } = fakeCall('session-1');
+      const networkError = new Error('Network Error');
+      request.mockRejectedValueOnce(networkError);
+
+      const err = await call.sendData('whiteboard', {}).catch((e) => e);
+
+      expect(err).toBe(networkError);
+      expect(err.seq).toBe(1);
+    });
+
+    it('rethrows an error that has a read-only seq of its own', async () => {
+      const { call, request } = fakeCall('session-1');
+      const failure = new Error('failure');
+      Object.defineProperty(failure, 'seq', { get: () => 7 });
+      request.mockRejectedValueOnce(failure);
+
+      await expect(call.sendData('whiteboard', {})).rejects.toBe(failure);
+      // the number can still be sent again
+      expect(await call.sendData('whiteboard', {}, { seq: 1 })).toEqual({
+        seq: 1,
+      });
+    });
+
+    it('sends the message under the given number without moving the counter', async () => {
+      const { call, request } = fakeCall('session-1');
+      request.mockRejectedValueOnce(rateLimited({ 'retry-after': '1' }));
+      const { seq } = await call
+        .sendData('whiteboard', { op: 'stroke' })
+        .catch((e) => e);
+      await call.sendData('whiteboard', {});
+
+      expect(
+        await call.sendData('whiteboard', { op: 'stroke' }, { seq }),
+      ).toEqual({ seq: 1 });
+      expect(await call.sendData('whiteboard', {})).toEqual({ seq: 3 });
+
+      expect(sent(request).at(2)?.body).toEqual({
+        topic: 'whiteboard',
+        seq: 1,
+        user_session_id: 'session-1',
+        data: { op: 'stroke' },
+      });
+      expect(seqsOnTheWire(request)).toEqual([1, 2, 1, 3]);
+    });
+
+    it('leaves no gap when every refused message is sent again', async () => {
+      const { call, request } = fakeCall('session-1');
+      // every third request is refused, retries included
+      const accepted: number[] = [];
+      let attempt = 0;
+      request.mockImplementation(async (_method, _url, body: any) => {
+        attempt += 1;
+        if (attempt % 3 === 0) throw rateLimited({ 'retry-after': '1' });
+        accepted.push(body.seq);
+        return fromPartial({ data: {} });
+      });
+
+      const pending: number[] = [];
+      for (let i = 0; i < 10; i++) {
+        await call.sendData('whiteboard', { i }).catch((e) => {
+          pending.push(e.seq);
+        });
+      }
+      while (pending.length > 0) {
+        const seq = pending.shift()!;
+        await call.sendData('whiteboard', {}, { seq }).catch((e) => {
+          pending.push(e.seq);
+        });
+      }
+
+      // some messages were refused more than once
+      expect(request.mock.calls.length).toBeGreaterThan(13);
+      expect([...accepted].sort((a, b) => a - b)).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      ]);
+      // the counter did not move for the retries
+      request.mockResolvedValue(fromPartial({ data: {} }));
+      expect(await call.sendData('whiteboard', {})).toEqual({ seq: 11 });
+    });
+
+    it('lets a message that fails again be sent again', async () => {
+      const { call, request } = fakeCall('session-1');
+      request
+        .mockRejectedValueOnce(new Error('Network Error'))
+        .mockRejectedValueOnce(new Error('Network Error'));
+
+      const first = await call.sendData('whiteboard', {}).catch((e) => e);
+      const second = await call
+        .sendData('whiteboard', {}, { seq: first.seq })
+        .catch((e) => e);
+      expect(second.seq).toBe(1);
+
+      expect(
+        await call.sendData('whiteboard', {}, { seq: second.seq }),
+      ).toEqual({ seq: 1 });
+    });
+
+    it.each([
+      ['zero', 0],
+      ['a negative number', -1],
+      ['a fraction', 1.5],
+      ['NaN', NaN],
+      ['a number not issued yet', 3],
+      ['a number that was delivered', 1],
+      ['a failed number that was already sent again', 2],
+    ])('refuses %s before sending', async (_, seq) => {
+      const { call, request } = fakeCall('session-1');
+      await call.sendData('whiteboard', {}); // 1, delivered
+      request.mockRejectedValueOnce(new Error('Network Error'));
+      const failed = await call.sendData('whiteboard', {}).catch((e) => e);
+      await call.sendData('whiteboard', {}, { seq: failed.seq }); // 2, sent again
+      request.mockClear();
+
+      await expect(call.sendData('whiteboard', {}, { seq })).rejects.toThrow(
+        'is not a failed send of the current session',
+      );
+      expect(request).not.toHaveBeenCalled();
+      // the refusal did not use up a number
+      expect(await call.sendData('whiteboard', {})).toEqual({ seq: 3 });
+    });
+
+    it('refuses a failed number from before a rejoin', async () => {
+      const { call, request, joinAs } = fakeCall('session-1');
+      request.mockRejectedValueOnce(new Error('Network Error'));
+      const failed = await call.sendData('whiteboard', {}).catch((e) => e);
+
+      joinAs('session-2');
+      await call.sendData('whiteboard', {});
+      request.mockClear();
+
+      // 1 is already taken in the new session, so it must not be reused
+      await expect(
+        call.sendData('whiteboard', {}, { seq: failed.seq }),
+      ).rejects.toThrow('is not a failed send of the current session');
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('does not offer a number again when its session ended during the request', async () => {
+      const { call, request, joinAs } = fakeCall('session-1');
+      request.mockImplementationOnce(async () => {
+        joinAs('session-2');
+        throw new Error('Network Error');
+      });
+      const failed = await call.sendData('whiteboard', {}).catch((e) => e);
+      expect(failed.seq).toBe(1);
+
+      await call.sendData('whiteboard', {}); // 1 in the new session
+      request.mockClear();
+      await expect(call.sendData('whiteboard', {}, { seq: 1 })).rejects.toThrow(
+        'is not a failed send of the current session',
+      );
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('refuses a second send of the same number while the first is in flight', async () => {
+      const { call, request } = fakeCall('session-1');
+      request.mockRejectedValueOnce(new Error('Network Error'));
+      const failed = await call.sendData('whiteboard', {}).catch((e) => e);
+
+      const first = call.sendData('whiteboard', {}, { seq: failed.seq });
+      await expect(
+        call.sendData('whiteboard', {}, { seq: failed.seq }),
+      ).rejects.toThrow('is not a failed send of the current session');
+      expect(await first).toEqual({ seq: 1 });
+    });
+  });
 });

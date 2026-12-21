@@ -1,9 +1,9 @@
 import type { StyleProp, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
-import { useState } from 'react';
 import {
   useIsCallHLSBroadcastingInProgress,
   useIsCallLive,
+  usePlaybackType,
 } from '@stream-io/video-react-bindings';
 import { ControlButtonIcon, Maximize } from '../../../icons';
 import { VolumeOff, VolumeOn } from '../../../icons/LivestreamControls';
@@ -16,6 +16,8 @@ import { CallControlsButton } from '../../Call/CallControls/Buttons/CallControls
 export type ViewerStatusPanelProps = {
   humanizeFollowerCount?: boolean;
   showControls: boolean;
+  isMuted: boolean;
+  setIsMuted: (muted: boolean) => void;
   setShowControls: (show: boolean) => void;
   style?: StyleProp<ViewStyle>;
 };
@@ -23,6 +25,8 @@ export type ViewerStatusPanelProps = {
 export const ViewerStatusPanel = ({
   humanizeFollowerCount = true,
   showControls,
+  isMuted,
+  setIsMuted,
   setShowControls,
   style,
 }: ViewerStatusPanelProps) => {
@@ -30,7 +34,7 @@ export const ViewerStatusPanel = ({
   const isBroadcasting = useIsCallHLSBroadcastingInProgress();
   const liveOrBroadcasting = isCallLive || isBroadcasting;
 
-  const [isMuted, setIsMuted] = useState(false);
+  const isHls = usePlaybackType().type === 'hls';
 
   const {
     theme: { viewerLivestreamStatusPanel },
@@ -42,7 +46,10 @@ export const ViewerStatusPanel = ({
 
   const toggleAudio = () => {
     const shouldMute = !isMuted;
-    callManager.speaker.setMute(shouldMute);
+    // HLS is muted by its player, through `setIsMuted`
+    if (!isHls) {
+      callManager.speaker.setMute(shouldMute);
+    }
     setIsMuted(shouldMute);
   };
 

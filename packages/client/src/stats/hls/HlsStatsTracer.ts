@@ -16,6 +16,8 @@ type HlsPlaybackTotals = Pick<
  * Counts an HLS player's watch time, stalls and media bitrate, and buffers
  * its events. A stall is waiting for data after playing; it ends on the next
  * state.
+ *
+ * @internal
  */
 export class HlsStatsTracer {
   private readonly events = new Tracer(null, 100);

@@ -1,5 +1,8 @@
 import type { StreamRNVideoSDKGlobals } from '@stream-io/video-client';
-import { videoLoggerSystem } from '@stream-io/video-client';
+import {
+  setHlsPlaybackSupportProvider,
+  videoLoggerSystem,
+} from '@stream-io/video-client';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import NativeStreamInCallManager from '../../native/NativeStreamInCallManager';
 import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
@@ -14,6 +17,7 @@ import {
   registerOutgoingCall,
 } from './callingx/callingx';
 import { registerCallMediaEngine } from './registerMediaEngine';
+import { getHlsVideoBackend } from '../../modules/hls/hlsBackend';
 import { beforeJoin, onJoinFailed, onLeave } from './ringingCallLifecycle';
 import { callManager as publicCallManager } from '../../modules/call-manager';
 
@@ -248,4 +252,5 @@ export function registerSDKGlobals() {
   }
 
   registerCallMediaEngine();
+  setHlsPlaybackSupportProvider(() => !!getHlsVideoBackend());
 }
