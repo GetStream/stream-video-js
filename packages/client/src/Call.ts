@@ -480,7 +480,6 @@ export class Call {
       (trackType) => !!this.publisher?.isPublishing(trackType),
     );
     this.blockedAudioTracker = new BlockedAudioTracker(this.tracer);
-    this.leaveCallHooks.add(this.blockedAudioTracker.reset);
 
     if (typeof document !== 'undefined') {
       this.audioBindingsWatchdog = new AudioBindingsWatchdog(
@@ -958,8 +957,11 @@ export class Call {
       this.reconnectReason = '';
       this.reconnectAttempts = 0;
 
-      // Call all leave call hooks, e.g. to clean up global event handlers
+      this.blockedAudioTracker.reset();
+      // Call all leave call hooks, e.g. to clean up global event handlers.
+      // They belong to this join: a reused call registers its own again.
       this.leaveCallHooks.forEach((hook) => hook());
+      this.leaveCallHooks.clear();
       this.initialized = false;
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
