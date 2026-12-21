@@ -2754,6 +2754,7 @@ export class Call {
     await this.restorePublishedTracks();
     if (this.leaveGeneration !== reconnectLeaveGeneration) return;
     this.restoreSubscribedTracks();
+    this.syncPublishedTracks();
     this.sfuStatsReporter?.sendReconnectionTime(
       WebsocketReconnectStrategy.REJOIN,
       (Date.now() - reconnectStartTime) / 1000,
@@ -3084,10 +3085,11 @@ export class Call {
   };
 
   /**
-   * Brings the published tracks in line with the devices after a FAST or
-   * MIGRATE reconnect, which keep or restore the publisher as it was: a
-   * device enabled in between is published, and the mute state kept in
-   * between is sent.
+   * Brings the published tracks in line with the devices after a reconnect:
+   * a device enabled while the call wasn't JOINED is published, and the mute
+   * state kept in between is sent (a REJOIN has dropped it already). A
+   * REJOIN restores only the track types published before, so it needs
+   * this as well.
    * Runs in the background, as a device may wait for user input (a screen
    * share picker, a permission prompt) before it settles.
    */
