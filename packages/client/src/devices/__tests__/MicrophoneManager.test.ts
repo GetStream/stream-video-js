@@ -1219,6 +1219,26 @@ describe('MicrophoneManager', () => {
         expect(setMicrophoneMusicMode).toHaveBeenCalledWith(true);
       });
 
+      it('music picked in the lobby fails at join: mic on in voice', async () => {
+        // lobby: no media engine yet, so both calls only save
+        Object.assign(call, { hasMediaEngine: false });
+        await manager.setAudioBitrateProfile(music);
+        await manager.enable();
+        expect(getAudioStream).not.toHaveBeenCalled();
+        // join: the media engine exists and apply() opens the mic
+        Object.assign(call, { hasMediaEngine: true });
+        call.state.setCallingState(CallingState.JOINED);
+        vi.mocked(getAudioStream).mockRejectedValueOnce(
+          new Error('music capture failed'),
+        );
+
+        await manager.apply(fromPartial({ mic_default_on: true }), true);
+
+        expect(manager.state.audioBitrateProfile).toBe(voice);
+        expect(manager.state.status).toBe('enabled');
+        expect(setMicrophoneMusicMode.mock.calls).toEqual([[true], [false]]);
+      });
+
       it('ends muted when muted while the native switch is pending', async () => {
         await manager.enable();
         let finishSwitch: (() => void) | undefined;

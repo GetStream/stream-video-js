@@ -14,6 +14,9 @@ import {
   TrackType,
 } from '../../gen/video/sfu/models/models';
 import { Tracer } from '../../stats';
+import { setOSInfo } from '../../helpers/client-details';
+import { fromPartial } from '@total-typescript/shoehorn';
+import type { OS } from '../../gen/video/sfu/models/models';
 
 vi.mock('../devices.ts', () => {
   console.log('MOCKING devices API');
@@ -64,6 +67,51 @@ describe('ScreenShareManager', () => {
 
   it('select device', async () => {
     await expect(manager.select()).rejects.toThrowError();
+  });
+
+  describe('audio profile on React Native Android', () => {
+    beforeEach(() => {
+      vi.stubGlobal('navigator', { product: 'ReactNative' });
+      setOSInfo({ name: 'android', version: '', architecture: '' });
+      manager['call'].state.updateFromCallResponse(
+        fromPartial({
+          egress: {},
+          settings: { audio: { hifi_audio_enabled: true }, screensharing: {} },
+        }),
+      );
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      setOSInfo(undefined as unknown as OS);
+    });
+
+    it('throws during a call, without capturing the screen again', async () => {
+      await manager.enable();
+      vi.mocked(getScreenShareStream).mockClear();
+
+      await expect(
+        manager.setAudioBitrateProfile(
+          AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+        ),
+      ).rejects.toThrow('must be called before joining the call');
+      expect(getScreenShareStream).not.toHaveBeenCalled();
+      expect(manager.state.status).toBe('enabled');
+    });
+
+    it('saves a profile before join, also in a call handled by Telecom', async () => {
+      Object.assign(manager['call'], { hasMediaEngine: false });
+      vi.stubGlobal('streamRNVideoSDK', {
+        callManager: { canSwitchMicrophoneMusicMode: () => false },
+      });
+
+      await manager.setAudioBitrateProfile(
+        AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+      );
+
+      expect(manager.state.audioBitrateProfile).toBe(
+        AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+      );
+    });
   });
 
   it('get stream', async () => {

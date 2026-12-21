@@ -234,6 +234,26 @@ class StreamInCallManagerModuleTest {
     }
 
     @Test
+    fun `a voice switch whose audio mode fails still puts the microphone back to voice`() {
+        startCall()
+        module.setMicrophoneMusicMode(true, promise)
+        drainAudioThread()
+        val error = IllegalStateException("audio mode")
+        // like the real one: the request is saved before the mode change throws
+        every { anyConstructed<AudioDeviceManager>().requestMusicAudioMode(false) } answers {
+            musicRequested = false
+            throw error
+        }
+
+        module.setMicrophoneMusicMode(false, promise)
+        drainAudioThread()
+
+        // the next voice request is skipped as "already voice", so this is the only repair
+        verify(exactly = 1) { anyConstructed<MicrophoneMusicMode>().apply(false, false) }
+        verify { promise.reject("E_MICROPHONE_MUSIC_MODE", error) }
+    }
+
+    @Test
     fun `music asked for before start reaches the audio device manager before the call starts`() {
         // the order JS uses at join: setMicrophoneMusicMode(), then start()
         module.setMicrophoneMusicMode(true, promise)

@@ -144,9 +144,10 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
                 // instead of leaving JS waiting.
                 runCatching { mAudioDeviceManager.requestMusicAudioMode(false) }
                     .onFailure { Log.e(TAG, "setMicrophoneMusicMode(): could not restore the audio mode", it) }
-                // apply() may have changed the filters before it failed, and the next voice
-                // request is skipped as "already voice", so put the microphone back now
-                if (microphoneChanging) runCatching {
+                // The next voice request is skipped as "already voice", so put the microphone
+                // back now when it may not be in voice: apply() ran and may have changed it, or
+                // this was a voice request and the microphone is still set up for music.
+                if (microphoneChanging || !music) runCatching {
                     microphoneMusicMode.apply(false, mAudioDeviceManager.callAudioRole == CallAudioRole.Listener)
                 }.onFailure { Log.e(TAG, "setMicrophoneMusicMode(): could not restore the microphone", it) }
                 promise.reject("E_MICROPHONE_MUSIC_MODE", e)

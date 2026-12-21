@@ -94,16 +94,27 @@ export abstract class AudioDeviceManager<
   }
 
   /**
-   * Turns the mic on. On React Native Android, if capturing in music fails
-   * (for example at join, with music picked in the lobby), the mic is turned
-   * on in voice instead; see the failure rules on fallBackToVoice().
+   * Turns the mic on. On React Native Android, if capturing in music fails,
+   * the mic is turned on in voice instead; see the failure rules on
+   * fallBackToVoice().
    */
   override async enable() {
     this.lastStatusRequest = 'enable';
+    return this.withVoiceFallback(() => super.enable());
+  }
+
+  /**
+   * Runs a capture that turns the mic on, and applies the failure rules
+   * (fallBackToVoice()) when it fails. Used by enable() and by
+   * MicrophoneManager.apply() at join, where React Native opens the mic picked
+   * in the lobby without enable(). The retry runs after the capture has left
+   * the status queue, so it never waits on itself.
+   */
+  protected async withVoiceFallback(capture: () => Promise<void>) {
     const request = this.audioBitrateProfileRequest;
     const profile = this.state.audioBitrateProfile;
     try {
-      await super.enable();
+      await capture();
     } catch (error) {
       const musicFailed =
         isReactNativeAndroid() &&
@@ -177,6 +188,16 @@ export abstract class AudioDeviceManager<
 
   private isReadyToApplyAudioBitrateProfile(): boolean {
     if (!isReactNative()) return true;
+    if (this.trackType !== TrackType.AUDIO) {
+      // Only the mic switches during a call (native code switches only the
+      // mic). Others, like screen share, keep main's rule: before join only.
+      if (this.call.hasMediaEngine) {
+        throw new Error(
+          'setAudioBitrateProfile must be called before joining the call.',
+        );
+      }
+      return false;
+    }
 
     if (!isReactNativeAndroid() && this.call.hasMediaEngine) {
       throw new Error(

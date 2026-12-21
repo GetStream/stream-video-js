@@ -416,7 +416,8 @@ describe('AudioDeviceManager', () => {
             call,
             TrackType.SCREEN_SHARE_AUDIO,
           );
-          await screenShare.setAudioBitrateProfile(music);
+          // saved before join: screen share can't change its profile mid-call
+          screenShare.state.setAudioBitrateProfile(music);
           screenShare.getStream.mockRejectedValueOnce(
             new Error('Permission denied'),
           );

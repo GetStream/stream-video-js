@@ -506,7 +506,8 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     if (isReactNative() && publish && canPublish) {
       // On RN the microphone is enabled/disabled optimistically before JOINED. Reconcile now
       // acquires the track and publishes it, so it fully owns the publish.
-      await this.reconcileOptimisticStatus();
+      // Music picked in the lobby follows the same failure rules as enable().
+      await this.withVoiceFallback(this.reconcileOptimisticStatus);
     } else {
       const { mediaStream } = this.state;
       if (canPublish && publish && this.enabled && mediaStream) {
