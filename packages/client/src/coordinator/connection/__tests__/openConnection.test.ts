@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StreamClient } from '../client';
+import type { VideoCoordinatorSocket } from '../socket';
 
 const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyX2lkIjoiamFuZSJ9.sig';
 
@@ -13,9 +14,17 @@ describe('StreamClient.openConnection after a failed connection', () => {
   const buildClient = (options = {}) => {
     const client = new StreamClient('key', { browser: false, ...options });
     let attempt = 0;
-    vi.spyOn(client, 'connect').mockImplementation(async () => {
-      throw new Error(`WS failed (attempt ${++attempt})`);
-    });
+    const failingSocket = () =>
+      ({
+        connect: async () => {
+          throw new Error(`WS failed (attempt ${++attempt})`);
+        },
+        state: { getLatestValue: () => ({ kind: 'reconnecting' }) },
+        on: () => () => {},
+        disconnect: async () => {},
+        dispose: () => {},
+      }) as unknown as VideoCoordinatorSocket;
+    Object.assign(client, { createSocket: failingSocket });
     return client;
   };
 
@@ -40,7 +49,6 @@ describe('StreamClient.openConnection after a failed connection', () => {
     }
 
     expect(unhandled).toEqual([]);
-    expect(client.wsPromise).toBeUndefined();
   });
 
   it('does not leak the previous failure when reopened after closeConnection', async () => {

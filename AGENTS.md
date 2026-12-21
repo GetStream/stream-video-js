@@ -7,6 +7,7 @@ Goals: API stability, backward compatibility, predictable releases, strong test 
 ## Public repository
 
 This repository is public. Every commit, and every pull request, even a closed one, can be read by anyone, and removing content once it was pushed needs GitHub Support. Never add details of Stream's private backend or internal tooling, in code, docs, scripts, agent instructions or skills:
+
 - database names, schemas, tables and columns;
 - service names, ports, topology and internal hostnames;
 - names, paths and layout of private repositories, and their binaries and flags;
