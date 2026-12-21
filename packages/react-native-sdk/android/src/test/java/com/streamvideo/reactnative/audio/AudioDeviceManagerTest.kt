@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.JavaOnlyArray
+import com.facebook.react.bridge.JavaOnlyMap
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReactApplicationContext
 import com.streamvideo.reactnative.audio.utils.AudioFocusUtil
 import com.streamvideo.reactnative.audio.utils.CallAudioRole
@@ -13,6 +17,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkStatic
 import io.mockk.Runs
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -27,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -291,6 +297,96 @@ class AudioDeviceManagerTest {
 
         verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
         assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
+    fun `a Bluetooth headset whose call link connects later in music mode holds call mode with the keep-alive`() {
+        // older Android: SCO is still connecting when startScoAudio() returns
+        every { anyConstructed<BluetoothManager>().startScoAudio() } answers {
+            bluetoothState = BluetoothManager.State.SCO_CONNECTING
+            true
+        }
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+        clearKeepAliveCalls()
+
+        // SCO connects, and BluetoothManager runs the device update again
+        bluetoothState = BluetoothManager.State.SCO_CONNECTED
+        manager.updateAudioDeviceState()
+        drainAudioThread()
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().start() }
+        // a later music request keeps call mode, since the headset is now the selected device
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+    }
+
+    @Test
+    fun `a Bluetooth call link that fails to start in music mode goes back to MODE_NORMAL`() {
+        every { anyConstructed<BluetoothManager>().startScoAudio() } returns false
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+
+        // the call stays on the speaker, so the call mode set for the headset is undone
+        verify { anyConstructed<BluetoothManager>().startScoAudio() }
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
+    fun `a Bluetooth call link that times out in music mode goes back to MODE_NORMAL`() {
+        // older Android: SCO is still connecting when startScoAudio() returns
+        every { anyConstructed<BluetoothManager>().startScoAudio() } answers {
+            bluetoothState = BluetoothManager.State.SCO_CONNECTING
+            true
+        }
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+
+        // SCO times out: BluetoothManager stops it and runs the device update again
+        bluetoothState = BluetoothManager.State.SCO_DISCONNECTING
+        manager.updateAudioDeviceState()
+        drainAudioThread()
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
+    @Config(sdk = [27])
+    fun `below Android 9 a listener's Bluetooth headset is reported as A2DP`() {
+        mockkStatic(Arguments::class)
+        every { Arguments.createMap() } answers { JavaOnlyMap() }
+        every { Arguments.createArray() } answers { JavaOnlyArray() }
+        onAudioThread { manager.callAudioRole = CallAudioRole.Listener }
+        startCall()
+        bluetoothState = BluetoothManager.State.HEADSET_AVAILABLE
+        manager.onAudioDevicesAdded(arrayOf(headset))
+        drainAudioThread()
+        // the same headset plays the listener's call as media (A2DP)
+        val headsetMedia = device(id = 3, type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, name = "Headset")
+        every { headsetMedia.address } returns headset.address
+        shadowOf(audioManager).setOutputDevices(listOf(headsetMedia))
+
+        // AudioDeviceInfo.address is public SDK only from Android 9, but the method is there before
+        var status: ReadableMap? = null
+        onAudioThread { status = manager.audioStatusMap() }
+
+        val devices = status!!.getArray("devices")!!
+        val headsetStatus = (0 until devices.size()).map { devices.getMap(it)!! }
+            .first { it.getString("name") == "Headset" }
+        assertEquals("A2DP", headsetStatus.getString("bluetoothLink"))
     }
 
     /** A Bluetooth headset connects, and the call picks it on its own (SCO connects at once). */

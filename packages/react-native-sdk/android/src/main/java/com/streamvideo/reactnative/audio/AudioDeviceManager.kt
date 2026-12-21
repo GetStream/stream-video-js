@@ -668,6 +668,9 @@ class AudioDeviceManager(
                 }
                 // change the bt manager to device state from sco connection state
                 bluetoothManager.updateDevice()
+                // enterCallModeForBluetooth() set call mode; with the same route no switch below
+                // resets it, so apply the mode for the current request again
+                if (newAudioDevice == selectedAudioDeviceEndpoint?.type) requestMusicAudioMode(musicAudioModeRequested)
                 Log.d(
                     TAG, ("revertBTSelection newAudioDevice: ${endpointTypeDebug(newAudioDevice)}")
                 )
@@ -714,6 +717,14 @@ class AudioDeviceManager(
                  * */
                 if (newAudioDevice == AudioDeviceEndpoint.TYPE_BLUETOOTH && selectedAudioDeviceEndpoint?.type != AudioDeviceEndpoint.TYPE_BLUETOOTH && bluetoothManager.bluetoothState == BluetoothManager.State.SCO_DISCONNECTING) {
                     revertBTSelection()
+                }
+
+                // Older Android: SCO connected after the first pass returned at SCO_CONNECTING,
+                // so select the headset now, as the SCO_CONNECTED branch above does.
+                if (newAudioDevice == AudioDeviceEndpoint.TYPE_BLUETOOTH && selectedAudioDeviceEndpoint?.type != AudioDeviceEndpoint.TYPE_BLUETOOTH && bluetoothManager.bluetoothState == BluetoothManager.State.SCO_CONNECTED) {
+                    selectedAudioDeviceEndpoint = activeBluetoothEndpoint()
+                    this.selectedAudioDeviceEndpoint = selectedAudioDeviceEndpoint
+                    updateCommunicationModeKeepAlive()
                 }
 
                 if (newAudioDevice != selectedAudioDeviceEndpoint?.type) {

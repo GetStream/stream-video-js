@@ -153,6 +153,24 @@ describe('AudioDeviceManager', () => {
         expect(manager.state.audioBitrateProfile).toBe(music);
       });
 
+      it('saves a profile picked while the mic fails to turn on, without throwing', async () => {
+        allowHiFi();
+        let failCapture: ((error: Error) => void) | undefined;
+        manager.getStream.mockImplementationOnce(
+          () => new Promise((_, reject) => (failCapture = reject)),
+        );
+
+        const turningOn = manager.enable();
+        await vi.waitFor(() => expect(failCapture).toBeDefined());
+        const switching = manager.setAudioBitrateProfile(music);
+        failCapture!(new Error('Permission denied'));
+
+        await expect(turningOn).rejects.toThrow('Permission denied');
+        await expect(switching).resolves.toBeUndefined();
+        expect(manager.state.audioBitrateProfile).toBe(music);
+        expect(manager.state.status).not.toBe('enabled');
+      });
+
       it('keeps music when the mic fails to turn on', async () => {
         allowHiFi();
         await manager.setAudioBitrateProfile(music);
@@ -369,8 +387,8 @@ describe('AudioDeviceManager', () => {
           failCapture!(new Error('mic busy'));
 
           await expect(turningOn).rejects.toThrow('mic busy');
-          // it waited for the mic to turn on, so it gets the same error
-          await expect(newer).rejects.toThrow('mic busy');
+          // the failed enable() reported its error; the profile switch only saves
+          await expect(newer).resolves.toBeUndefined();
           expect(manager.state.audioBitrateProfile).toBe(music);
           expect(manager.captures).not.toContain(voice);
         });

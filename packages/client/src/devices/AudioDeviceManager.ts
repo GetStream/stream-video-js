@@ -49,7 +49,8 @@ export abstract class AudioDeviceManager<
     // restart the mic below with the new profile. Waiting queues nothing, so it
     // can't cancel an enable() that hasn't started yet (queuing a restart would).
     if (!this.enabled) {
-      await this.statusChangeSettled();
+      // a failed enable() already reached its own caller
+      await this.statusChangeSettled().catch(() => {});
       if (!this.enabled) return; // still off: the next enable() uses the new profile
     }
     try {
