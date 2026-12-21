@@ -151,6 +151,20 @@ class StreamInCallManagerModuleTest {
     }
 
     @Test
+    fun `a failed music switch puts the microphone back to voice, filters included`() {
+        startCall()
+        // apply() can fail after it already turned the voice filters off
+        every { anyConstructed<MicrophoneMusicMode>().apply(true, any()) } throws IllegalStateException()
+
+        module.setMicrophoneMusicMode(true, promise)
+        drainAudioThread()
+
+        // the next voice request is skipped as "already voice", so the catch restores it now
+        verify { anyConstructed<MicrophoneMusicMode>().apply(false, false) }
+        verify { promise.reject("E_MICROPHONE_MUSIC_MODE", any<Throwable>()) }
+    }
+
+    @Test
     fun `a failed switch back to voice stays in voice in a started call`() {
         startCall()
         musicRequested = true

@@ -74,8 +74,8 @@ class TestAudioDeviceManager extends AudioDeviceManager<TestAudioDeviceManagerSt
   });
   public getTracks = () => this.state.mediaStream?.getTracks() ?? [];
 
-  constructor(call: Call) {
-    super(call, new TestAudioDeviceManagerState(), TrackType.AUDIO, {
+  constructor(call: Call, trackType = TrackType.AUDIO) {
+    super(call, new TestAudioDeviceManagerState(), trackType, {
       enabled: false,
       storageKey: '',
     });
@@ -391,6 +391,43 @@ describe('AudioDeviceManager', () => {
           await expect(newer).resolves.toBeUndefined();
           expect(manager.state.audioBitrateProfile).toBe(music);
           expect(manager.captures).not.toContain(voice);
+        });
+
+        it('music fails while the user mutes: the mic stays off', async () => {
+          await manager.setAudioBitrateProfile(music);
+          let failCapture: ((error: Error) => void) | undefined;
+          manager.getStream.mockImplementationOnce(
+            () => new Promise((_, reject) => (failCapture = reject)),
+          );
+
+          const turningOn = manager.enable();
+          await vi.waitFor(() => expect(failCapture).toBeDefined());
+          const muting = manager.disable();
+          failCapture!(new Error('mic busy'));
+          await Promise.allSettled([turningOn, muting]);
+          await manager.statusChangeSettled().catch(() => {});
+
+          expect(manager.state.status).not.toBe('enabled');
+          expect(manager.captures).not.toContain(voice);
+        });
+
+        it('screen share audio has no voice fallback', async () => {
+          const screenShare = new TestAudioDeviceManager(
+            call,
+            TrackType.SCREEN_SHARE_AUDIO,
+          );
+          await screenShare.setAudioBitrateProfile(music);
+          screenShare.getStream.mockRejectedValueOnce(
+            new Error('Permission denied'),
+          );
+
+          await expect(screenShare.enable()).rejects.toThrow(
+            'Permission denied',
+          );
+
+          // no second capture prompt, and the profile is left as it was
+          expect(screenShare.getStream).toHaveBeenCalledTimes(1);
+          expect(screenShare.state.audioBitrateProfile).toBe(music);
         });
 
         it('voice fails when the mic turns on: mic off, as on main', async () => {

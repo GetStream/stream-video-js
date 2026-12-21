@@ -1,6 +1,6 @@
 import { DeviceManager } from './DeviceManager';
 import { AudioDeviceManagerState } from './AudioDeviceManagerState';
-import { AudioBitrateProfile } from '../gen/video/sfu/models/models';
+import { AudioBitrateProfile, TrackType } from '../gen/video/sfu/models/models';
 import { TrackPublishOptions } from '../rtc';
 import { isReactNative } from '../helpers/platforms';
 import { isReactNativeAndroid } from '../helpers/client-details';
@@ -18,6 +18,27 @@ export abstract class AudioDeviceManager<
    * a newer call came after it.
    */
   private audioBitrateProfileRequest = 0;
+
+  /**
+   * The last status change asked for: set by enable() and disable().
+   *
+   * Why: when a music capture fails, fallBackToVoice() turns the mic on again
+   * in voice. If the user muted while that capture was running, their
+   * disable() is already queued, so the retry would run after it and turn the
+   * mic back on. The device state can't tell a mute apart from a failed
+   * enable() (both end 'disabled'), so this field remembers the mute.
+   * (main has no voice retry, so it doesn't need this.)
+   *
+   *   user mutes during the capture:
+   *     enable()    → 'enable'    music capture starts
+   *     disable()   → 'disable'   queued behind the capture
+   *     capture fails → fallBackToVoice() sees 'disable' → no retry, mic off
+   *
+   *   no mute:
+   *     enable()    → 'enable'    music capture starts
+   *     capture fails → fallBackToVoice() sees 'enable' → mic on in voice
+   */
+  private lastStatusRequest: 'enable' | 'disable' | undefined;
 
   /**
    * Sets the audio bitrate profile and stereo mode.
@@ -78,6 +99,7 @@ export abstract class AudioDeviceManager<
    * on in voice instead; see the failure rules on fallBackToVoice().
    */
   override async enable() {
+    this.lastStatusRequest = 'enable';
     const request = this.audioBitrateProfileRequest;
     const profile = this.state.audioBitrateProfile;
     try {
@@ -98,6 +120,20 @@ export abstract class AudioDeviceManager<
     }
   }
 
+  override disable(options: { forceStop?: boolean }): Promise<void>;
+  override disable(forceStop?: boolean): Promise<void>;
+  override disable(
+    forceStopOrOptions?: boolean | { forceStop?: boolean },
+  ): Promise<void> {
+    this.lastStatusRequest = 'disable';
+    // forward verbatim to the base, narrowing so the right overload is selected
+    if (forceStopOrOptions === undefined) return super.disable();
+    if (typeof forceStopOrOptions === 'boolean') {
+      return super.disable(forceStopOrOptions);
+    }
+    return super.disable(forceStopOrOptions);
+  }
+
   /**
    * Failure rules on React Native Android, when capturing the mic fails,
    * either switching the profile mid-call or turning the mic on:
@@ -110,19 +146,23 @@ export abstract class AudioDeviceManager<
    * voice (StreamInCallManagerModule.setMicrophoneMusicMode).
    *
    * The mic is turned on again only in a joined call, so a capture that fails
-   * while the call leaves can't open the mic after leave.
+   * while the call leaves can't open the mic after leave, and only when the
+   * last status change asked for wasn't disable(), so the user's mute wins. Only the mic has these rules: native code switches only the
+   * mic, and a second screen share capture would show its prompt again.
    *
    * @returns true when the mic is on again in voice.
    */
   private async fallBackToVoice(
     failedProfile: AudioBitrateProfile,
   ): Promise<boolean> {
+    if (this.trackType !== TrackType.AUDIO) return false;
     const voice = AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED;
     this.doSetAudioBitrateProfile(voice);
     this.state.setAudioBitrateProfile(voice);
     if (
       failedProfile !== AudioBitrateProfile.MUSIC_HIGH_QUALITY ||
-      this.call.state.callingState !== CallingState.JOINED
+      this.call.state.callingState !== CallingState.JOINED ||
+      this.lastStatusRequest === 'disable'
     ) {
       return false;
     }

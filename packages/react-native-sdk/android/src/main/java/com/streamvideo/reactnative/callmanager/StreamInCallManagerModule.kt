@@ -128,10 +128,12 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
             // their call started.
             val bypassVoiceProcessing = music || mAudioDeviceManager.callAudioRole == CallAudioRole.Listener
             Log.d(TAG, "setMicrophoneMusicMode(): music=$music bypassVoiceProcessing=$bypassVoiceProcessing")
+            var microphoneChanging = false
             try {
                 // The audio mode first: some phones pick their recording path from it, so the
                 // microphone, reopened by apply(), opens on the right path.
                 mAudioDeviceManager.requestMusicAudioMode(music)
+                microphoneChanging = true
                 microphoneMusicMode.apply(music, bypassVoiceProcessing)
                 promise.resolve(null)
             } catch (e: Exception) {
@@ -142,6 +144,11 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
                 // instead of leaving JS waiting.
                 runCatching { mAudioDeviceManager.requestMusicAudioMode(false) }
                     .onFailure { Log.e(TAG, "setMicrophoneMusicMode(): could not restore the audio mode", it) }
+                // apply() may have changed the filters before it failed, and the next voice
+                // request is skipped as "already voice", so put the microphone back now
+                if (microphoneChanging) runCatching {
+                    microphoneMusicMode.apply(false, mAudioDeviceManager.callAudioRole == CallAudioRole.Listener)
+                }.onFailure { Log.e(TAG, "setMicrophoneMusicMode(): could not restore the microphone", it) }
                 promise.reject("E_MICROPHONE_MUSIC_MODE", e)
             }
         }
