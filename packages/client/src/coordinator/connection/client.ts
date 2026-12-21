@@ -292,12 +292,11 @@ export class StreamClient {
       );
     }
 
-    const wsPromise = this.wsPromiseSafe?.();
-    if (this.wsConnection?.isConnecting && wsPromise) {
+    if (this.wsConnection?.isConnecting && this.wsPromiseSafe) {
       this.logger.info(
         'client:openConnection() - connection already in progress',
       );
-      return await wsPromise;
+      return await this.wsPromiseSafe();
     }
 
     if (this.wsConnection?.isHealthy && this._hasConnectionID()) {
@@ -337,6 +336,7 @@ export class StreamClient {
 
     this.tokenManager.reset();
 
+    this.wsPromiseSafe = null;
     this.connectionIdPromiseSafe = undefined;
     this.rejectConnectionId = undefined;
     this.resolveConnectionId = undefined;
