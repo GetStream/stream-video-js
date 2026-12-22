@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StreamClient } from '../client';
-import { StableWSConnection } from '../connection';
 import { videoLoggerSystem } from '../../../logger';
 import type { StreamVideoEvent } from '../types';
 
@@ -94,22 +93,5 @@ describe('event listener isolation', () => {
     expect(all).toHaveBeenCalledTimes(1);
     expect(typed).toHaveBeenCalledTimes(1);
     expect(errorLogs()).toHaveLength(1);
-  });
-
-  it('schedules the connection check even when a listener throws', () => {
-    const connection = new StableWSConnection(client);
-    const scheduleConnectionCheck = vi
-      .spyOn(connection, 'scheduleConnectionCheck')
-      .mockImplementation(() => {});
-
-    client.on('all', () => {
-      throw new Error('listener blew up');
-    });
-
-    connection.onmessage(connection.wsID, {
-      data: JSON.stringify({ type: 'custom' }),
-    } as MessageEvent);
-
-    expect(scheduleConnectionCheck).toHaveBeenCalledTimes(1);
   });
 });

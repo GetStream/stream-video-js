@@ -88,7 +88,8 @@ jobs:
     timeout-minutes: 30
     # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
     runs-on:
-      group: github-public-amd64
+      group: stream-public-amd64
+      labels: public-amd64-2core
     permissions:
       contents: write # upload the SBOMs to the GitHub releases
     steps:

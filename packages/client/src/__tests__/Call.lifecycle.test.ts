@@ -1044,6 +1044,42 @@ describe('Call lifecycle wiring', () => {
     expect(callingX.endCall).toHaveBeenCalledWith(call, 'error');
   });
 
+  it('call.leave() runs each setup hook once, also when the call is reused', async () => {
+    const on = call.on;
+    const unsubscribes: Array<ReturnType<typeof vi.fn>> = [];
+    vi.spyOn(call, 'on').mockImplementation(((
+      ...args: Parameters<Call['on']>
+    ) => {
+      const unsubscribe = vi.fn(on(...args));
+      unsubscribes.push(unsubscribe);
+      return unsubscribe;
+    }) as Call['on']);
+
+    await call.setup();
+    const firstCycle = [...unsubscribes];
+    expect(firstCycle.length).toBeGreaterThan(0);
+    await call.leave();
+    for (const unsubscribe of firstCycle) {
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    }
+
+    await call.setup();
+    const secondCycle = unsubscribes.slice(firstCycle.length);
+    expect(secondCycle.length).toBe(firstCycle.length);
+    const audioElement = document.createElement('audio');
+    call.blockedAudioTracker.markBlocked(audioElement, true);
+    expect(call.blockedAudioTracker.isBlocked(audioElement)).toBe(true);
+    await call.leave();
+
+    for (const unsubscribe of firstCycle) {
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    }
+    for (const unsubscribe of secondCycle) {
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    }
+    expect(call.blockedAudioTracker.isBlocked(audioElement)).toBe(false);
+  });
+
   it('call.join() is still allowed after a completed leave()', async () => {
     const doJoin = mockJoin();
 
