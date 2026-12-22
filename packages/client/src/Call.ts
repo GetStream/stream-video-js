@@ -2281,7 +2281,8 @@ export class Call {
       this.enableHlsPlayback &&
       isHlsPlaybackSupported();
 
-    const ringId = this.resolveRingId();
+    // a join that rings must not adopt a stale ring id from a push
+    const ringId = data?.ring ? this.currentRingId : this.resolveRingId();
     const request: JoinCallRequest = {
       ...data,
       ...(ringId && { ring_id: ringId }),

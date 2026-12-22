@@ -497,6 +497,20 @@ describe('Call ring id', () => {
       expect(getPushRingId).not.toHaveBeenCalled();
     });
 
+    it('takes no push ring id for a join that rings', async () => {
+      // e.g. calling back from the call history on a cid that rang before:
+      // join() marks the call ringing before `createdBy` is loaded
+      const { getPushRingId } = install('ring-push');
+      const { join } = mockRequests(call);
+      join.mockResolvedValue(callResponse(call, 'ring-new'));
+
+      await call.doJoinRequest({ ring: true });
+
+      expect(join.mock.calls[0][0]).not.toHaveProperty('ring_id');
+      expect(call.ringId).toBe('ring-new');
+      expect(getPushRingId).not.toHaveBeenCalled();
+    });
+
     it('sends nothing when the push carried no ring id', async () => {
       install(undefined);
       const { accept } = mockRequests(call);
