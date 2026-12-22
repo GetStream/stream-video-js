@@ -29,7 +29,7 @@ export type CallStackParamList = {
 export type LiveStreamParamList = {
   LiveStreamChoose: undefined;
   JoinLiveStream: { mode: 'host' | 'viewer'; scannedCallId?: string };
-  HostLiveStream: { callId: string };
+  HostLiveStream: { callId: string; transcodeMode?: boolean };
   ViewerLiveStream: { callId: string; enableHlsPlayback?: boolean };
   QRScanner: { onScan: (callId: string) => void };
 };
