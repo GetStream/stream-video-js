@@ -533,6 +533,7 @@ export type VoipEventParams = {
       type: string;
       receiver_id: string;
       call_cid: string;
+      ring_id?: string;
       video: string;
     };
   };

@@ -80,6 +80,7 @@ export interface Spec extends TurboModule {
       created_by_display_name?: string;
       call_display_name?: string;
       receiver_id?: string;
+      ring_id?: string;
       video?: string;
       version?: string;
       // `callBackRequested`
@@ -114,6 +115,7 @@ export interface Spec extends TurboModule {
         type: string;
         receiver_id: string;
         call_cid: string;
+        ring_id?: string;
         video: string;
       };
     };
@@ -204,6 +206,7 @@ export interface Spec extends TurboModule {
       created_by_display_name?: string;
       call_display_name?: string;
       receiver_id?: string;
+      ring_id?: string;
       video?: string;
       version?: string;
       // `callBackRequested`
@@ -238,6 +241,7 @@ export interface Spec extends TurboModule {
         type: string;
         receiver_id: string;
         call_cid: string;
+        ring_id?: string;
         video: string;
       };
     };
