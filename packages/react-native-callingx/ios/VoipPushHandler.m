@@ -96,6 +96,8 @@ static void reportIncomingCallFromStreamPayload(NSDictionary *streamPayload,
         return;
     }
 
+    [RingIdStore recordFromPayload:streamPayload forCid:callCid];
+
     if (![Callingx canRegisterCall]) {
         if (completion) {
             completion();
@@ -146,6 +148,8 @@ static void reportIncomingCallFromStreamPayload(NSDictionary *streamPayload,
         }
         return;
     }
+
+    [RingIdStore recordFromPayload:streamPayload forCid:callCid];
 
     NSString *type = @"PKPushTypeVoIP";
     BOOL mustReport = metadata ? metadata.mustReport : YES;

@@ -161,6 +161,16 @@ class CallingxModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getRingId(callId: String): String {
+        return impl.getRingId(callId)
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun clearRingId(callId: String, ringId: String): Boolean {
+        return impl.clearRingId(callId, ringId)
+    }
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
     fun hasRegisteredCall(): Boolean {
         return impl.hasRegisteredCall()
     }

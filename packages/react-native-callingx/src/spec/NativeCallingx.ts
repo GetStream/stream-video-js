@@ -83,6 +83,7 @@ export interface Spec extends TurboModule {
       created_by_display_name?: string;
       call_display_name?: string;
       receiver_id?: string;
+      ring_id?: string;
       video?: string;
       version?: string;
     };
@@ -112,6 +113,7 @@ export interface Spec extends TurboModule {
         type: string;
         receiver_id: string;
         call_cid: string;
+        ring_id?: string;
         video: string;
       };
     };
@@ -152,6 +154,10 @@ export interface Spec extends TurboModule {
   ): Promise<void>;
 
   isCallTracked(callId: string): boolean;
+
+  getRingId(callId: string): string;
+
+  clearRingId(callId: string, ringId: string): boolean;
 
   hasRegisteredCall(): boolean;
 
@@ -195,6 +201,7 @@ export interface Spec extends TurboModule {
       created_by_display_name?: string;
       call_display_name?: string;
       receiver_id?: string;
+      ring_id?: string;
       video?: string;
       version?: string;
     };
@@ -224,6 +231,7 @@ export interface Spec extends TurboModule {
         type: string;
         receiver_id: string;
         call_cid: string;
+        ring_id?: string;
         video: string;
       };
     };

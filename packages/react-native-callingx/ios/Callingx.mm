@@ -414,6 +414,26 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(isCallTracked:(NSString *)callId) {
 }
 #endif
 
+#pragma mark - Ring id
+
+#ifdef RCT_NEW_ARCH_ENABLED
+- (NSString *)getRingId:(nonnull NSString *)callId {
+  return [_moduleImpl getRingId:callId];
+}
+
+- (NSNumber *)clearRingId:(nonnull NSString *)callId ringId:(nonnull NSString *)ringId {
+  return @([_moduleImpl clearRingId:callId ringId:ringId]);
+}
+#else
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getRingId:(NSString *)callId) {
+  return [_moduleImpl getRingId:callId];
+}
+
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(clearRingId:(NSString *)callId ringId:(NSString *)ringId) {
+  return @([_moduleImpl clearRingId:callId ringId:ringId]);
+}
+#endif
+
 #pragma mark - hasRegisteredCall
 
 #ifdef RCT_NEW_ARCH_ENABLED
