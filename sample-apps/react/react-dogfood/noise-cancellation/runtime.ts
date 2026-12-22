@@ -57,16 +57,16 @@ const fetchAsset = async (
 const WEIGHTS_VERSION = 1;
 
 /**
- * Checks the header of a Tacet weights file: the magic `TACT` and the
+ * Checks the header of a Sotto weights file: the magic `SOTT` and the
  * version, each 4 bytes. The engine checks the rest.
  */
 const checkWeights = (weights: ArrayBuffer, url: string) => {
   const header = new Uint8Array(weights, 0, Math.min(8, weights.byteLength));
   if (
     header.length < 8 ||
-    String.fromCharCode(...header.subarray(0, 4)) !== 'TACT'
+    String.fromCharCode(...header.subarray(0, 4)) !== 'SOTT'
   ) {
-    throw new Error(`${url} is not a Tacet weights file`);
+    throw new Error(`${url} is not a Sotto weights file`);
   }
   const version = new DataView(weights).getUint32(4, true);
   if (version !== WEIGHTS_VERSION) {
@@ -113,7 +113,7 @@ const addProcessorModule = (ctx: AudioContext, url: string) =>
  *
  * Loads `engine-relaxed.wasm` where relaxed SIMD is supported, and
  * `engine.wasm` elsewhere. Both compute the same output; the relaxed build
- * uses a fused multiply-add and takes about 40% less CPU.
+ * uses a fused multiply-add and takes about a third less CPU.
  *
  * The caller bounds the load with `signal`: aborting it cancels the fetches
  * and rejects with a generic error (the caller knows the cause).

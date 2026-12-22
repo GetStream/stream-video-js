@@ -79,9 +79,9 @@ const supportsWasmSimd = () => {
 };
 
 /**
- * Options to pass to the TacetNoiseCancellation instance.
+ * Options to pass to the SottoNoiseCancellation instance.
  */
-export type TacetNoiseCancellationOptions = {
+export type SottoNoiseCancellationOptions = {
   /**
    * Where the app serves `processor.js` and `models/<model>/`
    * (see scripts/copy-fastenhancer-models.mjs).
@@ -116,14 +116,14 @@ export type TacetNoiseCancellationOptions = {
 };
 
 /**
- * Pronto-only noise cancellation running Stream's Tacet model, in an
+ * Pronto-only noise cancellation running Stream's Sotto model, in an
  * AudioWorklet in a 48 kHz audio context. Adds about 19 ms of latency while
  * filtering.
  *
- * Adapted from the SDK's `FastEnhancerNoiseCancellation`, so Tacet can be
+ * Adapted from the SDK's `FastEnhancerNoiseCancellation`, so Sotto can be
  * tried here without an SDK release. See README.md.
  */
-export class TacetNoiseCancellation extends BaseNoiseCancellation {
+export class SottoNoiseCancellation extends BaseNoiseCancellation {
   readonly engine = 'stream';
   private workletNode?: AudioWorkletNode;
   private rawGain?: GainNode;
@@ -180,7 +180,7 @@ export class TacetNoiseCancellation extends BaseNoiseCancellation {
     withSafariSupport,
     restoreTimeoutMs = 15000,
     restoreAttempts = 3,
-  }: TacetNoiseCancellationOptions) {
+  }: SottoNoiseCancellationOptions) {
     super();
     this.basePath = basePath;
     this.model = model;
@@ -254,7 +254,7 @@ export class TacetNoiseCancellation extends BaseNoiseCancellation {
     const deadlineId = window.setTimeout(() => {
       abort(
         new Error(
-          `TacetNoiseCancellation did not initialize within ${INIT_TIMEOUT_MS} ms`,
+          `SottoNoiseCancellation did not initialize within ${INIT_TIMEOUT_MS} ms`,
         ),
       );
     }, INIT_TIMEOUT_MS);
@@ -460,7 +460,7 @@ export class TacetNoiseCancellation extends BaseNoiseCancellation {
       const trackRate = audioTrack.getSettings().sampleRate ?? 'unknown';
       this.handleStreamFailed(`toFilter ${message}`);
       throw new Error(
-        `TacetNoiseCancellation can't connect the stream (${trackRate} Hz)` +
+        `SottoNoiseCancellation can't connect the stream (${trackRate} Hz)` +
           ` to its ${SAMPLE_RATE} Hz audio context: ${message}`,
         { cause: err },
       );

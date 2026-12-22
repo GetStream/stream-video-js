@@ -1,5 +1,5 @@
 /**
- * The noise cancellation AudioWorkletProcessor. Runs the Tacet engine
+ * The noise cancellation AudioWorkletProcessor. Runs the Sotto engine
  * (C compiled to standalone WebAssembly, no imports) on the audio thread.
  * Adapted from the SDK's FastEnhancer processor.
  *
@@ -103,7 +103,7 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
     try {
       this.release();
       // Synchronous: the worklet scope has no `compileStreaming`, and the
-      // module is small (~45 KB). Its memory is a fixed 32 MB.
+      // module is small (~55 KB). Its memory is a fixed 32 MB.
       const module = new WebAssembly.Module(wasmBytes);
       const engine = new WebAssembly.Instance(module, {}).exports;
       if (engine._initialize) engine._initialize();
@@ -114,7 +114,7 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
       let state;
       try {
         new Uint8Array(engine.memory.buffer).set(weights, ptr);
-        // the first argument is a model id, which the Tacet engine ignores:
+        // the first argument is a model id, which the Sotto engine ignores:
         // the weights file describes the model
         state = engine.fe_init(0, ptr, weights.length);
       } finally {

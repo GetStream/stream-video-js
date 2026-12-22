@@ -42,18 +42,18 @@ rmSync(destination, { recursive: true, force: true });
 cpSync(source, destination, { recursive: true });
 console.log(`[copy-fastenhancer-models] copied ${source} to ${destination}`);
 
-// The app's own Tacet model and its worklet (noise-cancellation/),
+// The app's own Sotto model and its worklet (noise-cancellation/),
 // served from public/noise-cancellation.
-const tacetSource = join(appDir, 'noise-cancellation');
-const tacetDestination = join(appDir, 'public', 'noise-cancellation');
-rmSync(tacetDestination, { recursive: true, force: true });
-cpSync(join(tacetSource, 'models'), join(tacetDestination, 'models'), {
+const sottoSource = join(appDir, 'noise-cancellation');
+const sottoDestination = join(appDir, 'public', 'noise-cancellation');
+rmSync(sottoDestination, { recursive: true, force: true });
+cpSync(join(sottoSource, 'models'), join(sottoDestination, 'models'), {
   recursive: true,
 });
 cpSync(
-  join(tacetSource, 'processor.js'),
-  join(tacetDestination, 'processor.js'),
+  join(sottoSource, 'processor.js'),
+  join(sottoDestination, 'processor.js'),
 );
 console.log(
-  `[copy-fastenhancer-models] copied ${tacetSource} to ${tacetDestination}`,
+  `[copy-fastenhancer-models] copied ${sottoSource} to ${sottoDestination}`,
 );

@@ -9,7 +9,7 @@ export type NoiseCancellationModel =
   | 'fastenhancer-tiny'
   | 'fastenhancer-base'
   | 'fastenhancer-small'
-  | 'tacet';
+  | 'sotto';
 
 export const NOISE_CANCELLATION_MODELS: NoiseCancellationModel[] = [
   'auto',
@@ -17,7 +17,7 @@ export const NOISE_CANCELLATION_MODELS: NoiseCancellationModel[] = [
   'fastenhancer-tiny',
   'fastenhancer-base',
   'fastenhancer-small',
-  'tacet',
+  'sotto',
 ];
 
 /**
@@ -70,17 +70,17 @@ const getNoiseCancellationOptions = (
 
 /**
  * Creates the noise cancellation for the model picked in the settings.
- * `tacet` runs Stream's Tacet model, vendored in this app (see
+ * `sotto` runs Stream's Sotto model, vendored in this app (see
  * noise-cancellation/README.md), whatever the call settings pick; the others
  * go through the SDK's `NoiseCancellation` router.
  */
 export const createNoiseCancellation = async (
   model: NoiseCancellationModel,
 ): Promise<INoiseCancellation> => {
-  if (model === 'tacet') {
-    const { TacetNoiseCancellation } =
-      await import('../noise-cancellation/TacetNoiseCancellation');
-    return new TacetNoiseCancellation({
+  if (model === 'sotto') {
+    const { SottoNoiseCancellation } =
+      await import('../noise-cancellation/SottoNoiseCancellation');
+    return new SottoNoiseCancellation({
       basePath: `${process.env.NEXT_PUBLIC_BASE_PATH || ''}/noise-cancellation`,
     });
   }

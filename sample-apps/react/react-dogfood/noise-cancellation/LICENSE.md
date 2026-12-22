@@ -1,9 +1,9 @@
 # Licenses
 
-## Tacet engine and weights
+## Sotto engine and weights
 
-The engine (`models/*/engine*.wasm`, compiled from `engine/tacet.c` in the
-Tacet repository) and the model weights (`models/*/weights.bin`) were written
+The engine (`models/*/engine*.wasm`, compiled from `engine/` in the Sotto
+repository) and the model weights (`models/*/weights.bin`) were written
 and trained by Stream. The model was trained from a random start: no weights
 were initialised from, or distilled from, another model. It doesn't use any
 FastEnhancer code or weights.
