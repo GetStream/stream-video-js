@@ -265,7 +265,7 @@ export const ParticipantDetails = ({
               className="str-video__participant-details__name--pinned"
             />
           )}
-          {indicatorsVisible && <SpeechIndicator />}
+          {indicatorsVisible && hasAudioTrack && <SpeechIndicator />}
         </div>
       </div>
       {indicatorsVisible && (

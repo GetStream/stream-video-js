@@ -13,8 +13,14 @@ $scope-name: 'str-video__participant-view';
   justify-content: center;
   border-radius: var(--str-video__radius-2xl);
 
-  &--speaking {
-    outline: var(--str-video__w200) solid var(--str-video__accent-primary);
+  &--speaking::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: var(--str-video__w200) solid var(--str-video__accent-primary);
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 1;
   }
 
   .str-video__participant-view__menu-button {
@@ -27,7 +33,7 @@ $scope-name: 'str-video__participant-view';
     position: absolute;
     inset: auto auto var(--str-video__space-8) var(--str-video__space-8);
     min-block-size: var(--str-video__size-32);
-    max-inline-size: 256px;
+    max-inline-size: min(256px, 100% - 52px);
     display: flex;
     align-items: center;
     gap: var(--str-video__spacing-xs);
@@ -37,6 +43,7 @@ $scope-name: 'str-video__participant-view';
     backdrop-filter: blur(12.5px);
 
     .str-video__participant-details__name {
+      overflow: hidden;
       display: flex;
       align-items: center;
       gap: var(--str-video__spacing-xxs);
@@ -47,8 +54,11 @@ $scope-name: 'str-video__participant-view';
       font-weight: var(--str-video__typography-font-weight-regular);
       color: var(--str-video__participant-label--color);
 
+      &:not(:has(.str-video__speech-indicator)) {
+        padding-inline-end: var(--str-video__space-8);
+      }
+
       .str-video__participant-details__name-text {
-        max-inline-size: 160px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;

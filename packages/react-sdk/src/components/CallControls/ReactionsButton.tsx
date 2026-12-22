@@ -69,12 +69,10 @@ const ToggleReactionsMenuButton = forwardRef<
   ToggleMenuButtonProps
 >(function ToggleReactionsMenuButtonRender({ menuShown }, ref) {
   const { t } = useI18n();
+  const title = t('callControls.reactionsButton.reactions.title', 'Reactions');
   return (
-    <WithTooltip
-      title={t('callControls.reactionsButton.reactions.title', 'Reactions')}
-      tooltipDisabled={menuShown}
-    >
-      <CompositeButton ref={ref} active={menuShown}>
+    <WithTooltip title={title} tooltipDisabled={menuShown}>
+      <CompositeButton ref={ref} active={menuShown} aria-label={title}>
         <Icon icon="reactions" />
       </CompositeButton>
     </WithTooltip>

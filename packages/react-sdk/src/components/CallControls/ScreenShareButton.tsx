@@ -51,6 +51,10 @@ export const ScreenShareButton = (props: ScreenShareButtonProps) => {
     }
   });
 
+  const title =
+    caption ??
+    t('callControls.screenShareButton.shareScreen.title', 'Share screen');
+
   return (
     <Restricted requiredGrants={[OwnCapability.SCREENSHARE]}>
       <PermissionNotification
@@ -69,18 +73,11 @@ export const ScreenShareButton = (props: ScreenShareButtonProps) => {
           'You can no longer share your screen.',
         )}
       >
-        <WithTooltip
-          title={
-            caption ??
-            t(
-              'callControls.screenShareButton.shareScreen.title',
-              'Share screen',
-            )
-          }
-        >
+        <WithTooltip title={title}>
           <CompositeButton
             active={isSomeoneScreenSharing || amIScreenSharing}
             caption={caption}
+            aria-label={title}
             variant={
               isSomeoneScreenSharing || amIScreenSharing
                 ? 'primary'

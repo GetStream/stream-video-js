@@ -99,7 +99,7 @@
   &--primary,
   &--destructive {
     .str-video__composite-button__action.str-video__button[aria-pressed='true'] {
-      --str-video__button-selected: transparent;
+      --str-video__button-selected: initial;
     }
   }
 
@@ -117,9 +117,12 @@
 }
 
 .str-video__composite-button.str-video__device-unavailable {
-  .str-video__composite-button__action,
-  .str-video__composite-button__caret {
-    --str-video__button-overlay: var(--str-video__background-utility-disabled);
-    color: var(--str-video__text-disabled);
+  --str-video__composite-button-caret-bg: transparent;
+  --str-video__composite-button-caret-fg: var(--str-video__text-disabled);
+
+  .str-video__composite-button__action {
+    --str-video__button-bg: var(--str-video__background-utility-disabled);
+    --str-video__button-fg: var(--str-video__text-disabled);
+    --str-video__button-fg-on-fill: var(--str-video__text-disabled);
   }
 }
