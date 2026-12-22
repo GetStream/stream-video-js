@@ -79,6 +79,7 @@ await call.join();
 - **Removal comes in per-epoch and per-user forms, and the names must stay distinct.** `removeKey(userId, keyIndex)` retires one epoch; `removeAllKeys(userId)` revokes the participant entirely. Do not render these as overloads of one name: dropping the index argument would then silently mean "revoke everything", which is the opposite of the caller's intent and impossible to catch in review.
 - **Every key operation's outcome is tabulated in Appendix B.** Implement the edge cases (removing the latest or active epoch, a failed import, an absent index) from that table rather than from prose.
 - **Join request carries `e2ee: true`** so the backend knows the call is encrypted.
+- **The SFU join request carries `CLIENT_CAPABILITY_SFU_FRAME_MARKER`** if, and only if, a manager is attached and it can remove the marker of §7.1. A manager supplied by the app cannot be assumed to.
 - The internal attach points (`encrypt(sender, codec, trackType)` / `decrypt(receiver, userId, trackType)`) are called by the RTC layer, not by apps. The publisher creates an E2EE sender without a track and attaches media only after `encrypt` returns and sender parameters succeed. `encrypt` must synchronously attach the transform or throw, and must support a sender whose `track` is null. A failed initialization retires that transceiver so retries cannot bypass attachment. Keeping these points behind a small interface lets an integrator plug in a different scheme (e.g. SFrame).
 
 ---
@@ -285,6 +286,12 @@ The decoder is **codec-agnostic**: the format is self-describing. Do not pass a 
 on frame:
   if frame.payload is empty: forward unchanged
 
+  // Frames the SFU made itself, §7.1. Before the trailer is read.
+  if marker is set and frame ends with marker:
+      payload = frame without its last marker.length bytes
+      if payload is a known SFU-made frame: forward payload, emit nothing; return
+      drop, emit nothing; return
+
   trailer = readTrailer(frame)          // magic == 0xE2EEFEED && version == 1
   if trailer == null:
       // Two different conditions; the frozen suffix (§5.2) tells them apart.
@@ -320,6 +327,62 @@ Everything else that fails `readTrailer` (short frame, magic mismatch, `clearByt
 The magic is a heuristic, not a guarantee: any 4-byte value collides with random data at 2^-32. `0xE2EEFEED` is chosen to be an unlikely accident rather than a common one - a widespread debug fill such as `0xDEADBEEF` shows up in real buffers far more often than a value nothing else uses. No byte of it is `0x00` or `<= 0x03` either, which is what keeps the start-code-safe trailer tail safe (§5.4).
 
 > **Consequence worth knowing.** The magic still collides with random data at 2^-32, so a cleartext frame can be mistaken for ours. If its version byte happens not to be 1 it is dropped rather than forwarded, at that same rate - no worse than the existing behavior for a collision whose version byte _is_ 1, which reaches a decrypt and fails.
+
+### 7.1 Frames the SFU makes itself
+
+The SFU sends a few frames that no participant encoded: Opus silence for a moment after a track is muted or closed, and a blank key frame when a VP8 or H.264 track is closed. They stop the sound cleanly and clear the last picture. The SFU holds no keys, so they arrive without E2EE framing, and by §7 alone each one looks like a downgrade.
+
+The SFU therefore marks them, for receivers that ask for it.
+
+**Negotiation**
+
+- The client sends `CLIENT_CAPABILITY_SFU_FRAME_MARKER` in the `capabilities` of the SFU `JoinRequest` (§2).
+- The SFU answers with `sfu_frame_marker` in `JoinResponse`: random bytes that stay the same for the call on that SFU. It is sent on every join response, including the one that resumes a session after a fast reconnect.
+- An empty `sfu_frame_marker` means that nothing is marked. Decode as if this section did not exist. An SFU that does not know the capability leaves the field empty, and a client that does not send it gets the same frames unmarked.
+
+**The marker is opaque.** Use it at whatever length it was received; do not assume one.
+
+**It belongs to one SFU connection.** During a migration the old and the new subscriber connection are both alive, with different markers. Hold it per connection or per receiver, never as one global value that the next join overwrites. If a fast reconnect returns a different marker, use it for the receivers that are already attached.
+
+**Layout**, as the frame transform sees it, after depacketization:
+
+```
+[ SFU-made payload ][ marker ]
+```
+
+**Receiver rule**, applied before the E2EE trailer is read:
+
+1. No marker is set, or the frame does not end with it: continue with §7, unchanged.
+2. The frame ends with the marker: remove it.
+   - The rest is one of the known frames below: forward it to the decoder. Do not emit `unencrypted_frame`.
+   - Anything else, including an empty rest: **drop it**. Do not forward it, do not try to decrypt it.
+
+The drop is what keeps E2EE intact. The marker is not a secret: the SFU knows it, and so may others in the call. If a marked frame could carry any payload, whoever holds the marker could play plaintext media to a receiver without raising a signal. For the same reason the list below is fixed in this document and never sent by the SFU.
+
+A peer's encrypted frame never ends with the marker by accident: encrypted frames end with the magic (§5.2), and the SFU never picks a marker that ends with it. An SFU that broke this rule could only make frames drop, which it can do anyway.
+
+**Known frames.** Each comparison is byte for byte, over the whole payload.
+
+Opus, 80 bytes: `f8 ff fe`, then 77 bytes of `00`.
+
+VP8, 31 bytes, without the RTP payload descriptor:
+
+```
+10 02 00 9d 01 2a 08 00 08 00 00 47 08 85 85 88
+85 84 88 02 02 00 0c 0d 60 00 fe ff ab 50 80
+```
+
+H.264, exactly three NAL units in this order, each preceded by a 3-byte (`00 00 01`) or 4-byte (`00 00 00 01`) start code, with nothing before, between or after them:
+
+```
+SPS  67 42 c0 1f 0f d9 1f 88 88 84 00 00 03 00 04 00 00 03 00 c8 3c 60 c9 20
+PPS  68 87 cb 83 cb 20
+IDR  65 88 84 0a f2 62 80 00 a7 be
+```
+
+The `00 00 03` runs in the SPS are part of the bytes to compare; do not un-escape them. `libwebrtc` can rewrite the SPS of a received stream, but it leaves this one as it is: Chrome and Safari hand the transform exactly these bytes, with 4-byte start codes. The marker follows the last IDR byte.
+
+VP9 and AV1 have no SFU-made frame.
 
 ---
 
@@ -403,7 +466,7 @@ Event names are listed below unprefixed. On the wire and in the JS API they carr
 | `decryption_resumed`            | `userId`, `trackType`             | that track decrypts again                                                                        | clear the warning raised by `decryption_failed`                               |
 | `encryption_failed`             | `userId`, `trackType`, `reason`   | an outgoing frame could not be encrypted                                                         | that track is publishing nothing                                              |
 | `decryption_stalled`            | `userId`, `keyIndex`, `trackType` | 10+ consecutive failures for `(track, keyIndex)`                                                 | surface to the user; redistribute keys                                        |
-| `unencrypted_frame`             | `userId`, `trackType`             | a remote frame carried no E2EE framing and was forwarded as-is                                   | expected when the call's mode allows plain publishers; otherwise a downgrade  |
+| `unencrypted_frame`             | `userId`, `trackType`             | a remote frame carried no E2EE framing and was forwarded as-is; not for a marked frame (§7.1)    | expected when the call's mode allows plain publishers; otherwise a downgrade  |
 | `unsupported_version`           | `userId`, `version`, `trackType`  | a remote frame carried our framing at a version this build cannot read; **the frame is dropped** | prompt the local user to update **this** app, not the peer; no key can fix it |
 | `perf_report`                   | per-track encode/decode samples   | once per second when perf reporting is on                                                        | diagnostics                                                                   |
 | `key_state`                     | `KeyStateReport`                  | in response to `requestKeyState`                                                                 | diagnostics                                                                   |

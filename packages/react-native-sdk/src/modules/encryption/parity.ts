@@ -34,8 +34,16 @@ type PublicSurface<T> = { [K in keyof T]: T[K] };
  * `TypedEventEmitter`. Dispatching a forged E2EE event is not part of the
  * documented API — `SPEC.md` §2 lists `on`/`off` and nothing else — so it is
  * excluded here rather than mirrored on this side.
+ *
+ * `setSfuFrameMarker` is called by the RTC layer, never by a host. Here frames
+ * are decrypted natively, and the native decryptor cannot remove the marker
+ * yet. Adding the method makes the client ask the SFU for marked frames, so it
+ * must stay absent until the native side supports them.
  */
-type WebSurface = Omit<PublicSurface<WebEncryptionManager>, 'emit'>;
+type WebSurface = Omit<
+  PublicSurface<WebEncryptionManager>,
+  'emit' | 'setSfuFrameMarker'
+>;
 type NativeSurface = PublicSurface<EncryptionManager>;
 
 /** Every documented web member exists here, with a compatible signature. */

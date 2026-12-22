@@ -1,6 +1,7 @@
 import { BasePeerConnection } from './BasePeerConnection';
 import { BasePeerConnectionOpts, ReconnectReason } from './types';
 import { NegotiationError } from './NegotiationError';
+import type { StreamSfuClient } from '../StreamSfuClient';
 import {
   PeerType,
   TrackType,
@@ -70,6 +71,17 @@ export class Subscriber extends BasePeerConnection {
     super.detachEventHandlers();
     this.pc.removeEventListener('track', this.handleOnTrack);
     this.resolveOfferWait(true);
+  }
+
+  /**
+   * Sets the SFU client to use, and moves the live receivers to its marker.
+   */
+  setSfuClient(sfuClient: StreamSfuClient) {
+    super.setSfuClient(sfuClient);
+    if (!this.e2ee?.setSfuFrameMarker) return;
+    for (const receiver of this.pc.getReceivers()) {
+      this.e2ee.setSfuFrameMarker(receiver, sfuClient.sfuFrameMarker);
+    }
   }
 
   /**
@@ -175,6 +187,10 @@ export class Subscriber extends BasePeerConnection {
       this.trackedStreams ??= new WeakSet<MediaStream>();
       this.trackedStreams.add(primaryStream);
     }
+
+    // Before the decryptor is attached, which for an orphaned track happens
+    // elsewhere, once its participant is known.
+    this.e2ee?.setSfuFrameMarker?.(e.receiver, this.sfuClient.sfuFrameMarker);
 
     if (!participantToUpdate) {
       this.logger.warn(

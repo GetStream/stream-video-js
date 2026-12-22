@@ -101,6 +101,7 @@ const drive = async (
   codec: string | undefined,
   frames: Frame[],
   trackType?: string,
+  receiverId?: number,
 ): Promise<Frame[]> => {
   const out: Frame[] = [];
   const readable = new ReadableStream<Frame>({
@@ -126,6 +127,7 @@ const drive = async (
     userId,
     codec,
     trackType,
+    receiverId,
   });
   await done;
   return out;
@@ -835,5 +837,212 @@ describe('h264 trailer start-code safety', () => {
     for (const f of decrypted) {
       expect(Array.from(new Uint8Array(f.data))).toEqual(h264ZeroTail);
     }
+  });
+});
+
+// SPEC section 7.1. The payloads are written out here instead of imported, so a
+// typo in the decoder's own list fails the test.
+describe('SFU-made frames', () => {
+  const hex = (s: string): number[] =>
+    s.match(/../g)!.map((byte) => parseInt(byte, 16));
+
+  const MARKER = hex('a1b2c3d4e5f60718293a4b5c6d7e8f90');
+  const OTHER_MARKER = hex('0102030405060708090a0b0c0d0e0f10');
+
+  const SPS = hex('6742c01f0fd91f888884000003000400000300c83c60c920');
+  const PPS = hex('6887cb83cb20');
+  const IDR = hex('6588840af2628000a7be');
+  const LONG = [0, 0, 0, 1];
+  const SHORT = [0, 0, 1];
+  const OPUS = [...hex('f8fffe'), ...new Array<number>(77).fill(0)];
+  const VP8 = hex(
+    '1002009d012a080008000047088585888584880202000c0d6000feffab5080',
+  );
+  const H264 = [...LONG, ...SPS, ...LONG, ...PPS, ...LONG, ...IDR];
+
+  const KNOWN: Array<[string, number[], Frame['type']]> = [
+    ['opus silence', OPUS, undefined],
+    ['vp8 key frame', VP8, 'key'],
+    ['h264 key frame', H264, 'key'],
+    [
+      'h264 key frame with 3-byte start codes',
+      [...SHORT, ...SPS, ...SHORT, ...PPS, ...SHORT, ...IDR],
+      'key',
+    ],
+  ];
+
+  let nextReceiver = 0;
+  const receiverWith = (marker?: number[]): number => {
+    const receiverId = nextReceiver++;
+    message({
+      type: 'cmd.set_sfu_frame_marker',
+      receiverId,
+      marker: marker && new Uint8Array(marker),
+    });
+    return receiverId;
+  };
+  const decode = async (
+    receiverId: number | undefined,
+    bytes: number[],
+    type: Frame['type'],
+    user = freshUser(),
+  ) => {
+    const out = await drive(
+      'decode',
+      user,
+      undefined,
+      [frame(bytes, type)],
+      'AUDIO',
+      receiverId,
+    );
+    return out.map((f) => Array.from(new Uint8Array(f.data)));
+  };
+  const unencrypted = expect.objectContaining({
+    type: 'e2ee.unencrypted_frame',
+  });
+
+  it.each(KNOWN)('forwards a marked %s silently', async (_name, raw, type) => {
+    const out = await decode(receiverWith(MARKER), [...raw, ...MARKER], type);
+    expect(out).toEqual([raw]);
+    expect(posted).toEqual([]);
+  });
+
+  it('takes the marker as opaque bytes of any length', async () => {
+    for (const marker of [[0x7f], [...MARKER, ...OTHER_MARKER, 0x11]]) {
+      const out = await decode(
+        receiverWith(marker),
+        [...OPUS, ...marker],
+        undefined,
+      );
+      expect(out).toEqual([OPUS]);
+    }
+    expect(posted).toEqual([]);
+  });
+
+  it.each<[string, number[]]>([
+    ['nothing before the marker', []],
+    ['plaintext media', [0x78, 1, 2, 3, 4]],
+    ['a truncated known frame', OPUS.slice(0, -1)],
+    ['a known frame with a byte appended', [...OPUS, 0]],
+    ['a known frame with a byte changed', [...VP8.slice(0, -1), 0x81]],
+    ['a known frame marked twice', [...OPUS, ...MARKER]],
+    ['h264 without its PPS', [...LONG, ...SPS, ...LONG, ...IDR]],
+    ['h264 without a start code', [...SPS, ...LONG, ...PPS, ...LONG, ...IDR]],
+    ['h264 with a leading zero', [0, ...H264]],
+    ['h264 with a trailing zero', [...H264, 0]],
+    [
+      'h264 in another order',
+      [...LONG, ...PPS, ...LONG, ...SPS, ...LONG, ...IDR],
+    ],
+    [
+      'h264 with a slice appended',
+      [...H264, ...LONG, 0x41, 0x9a, 0x02, 0x03, 0x04],
+    ],
+  ])('drops %s, marked', async (_name, raw) => {
+    const out = await decode(receiverWith(MARKER), [...raw, ...MARKER], 'key');
+    expect(out).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  it('drops a valid encrypted frame that carries the marker', async () => {
+    const user = freshUser();
+    await setKey(user);
+    const [encrypted] = await drive('encode', user, 'opus', [
+      frame(OPUS, undefined),
+    ]);
+    const bytes = Array.from(new Uint8Array(encrypted.data));
+    const receiverId = receiverWith(MARKER);
+
+    // Never decrypted: the marker says "not encrypted", and the frame is not on
+    // the list.
+    expect(
+      await decode(receiverId, [...bytes, ...MARKER], undefined, user),
+    ).toEqual([]);
+    // The same frame without the marker decrypts, so its replay slot is unused.
+    expect(await decode(receiverId, bytes, undefined, user)).toEqual([OPUS]);
+    expect(posted).toEqual([]);
+  });
+
+  it.each<[string, () => number | undefined, number[]]>([
+    ['the frame has no marker', () => receiverWith(MARKER), OPUS],
+    [
+      'the frame has only the end of the marker',
+      () => receiverWith(MARKER),
+      [...OPUS, ...MARKER.slice(1)],
+    ],
+    ['the frame is shorter than the marker', () => receiverWith(MARKER), [1]],
+    [
+      'the receiver has no marker',
+      () => receiverWith(undefined),
+      [...OPUS, ...MARKER],
+    ],
+    [
+      'the receiver has an empty marker',
+      () => receiverWith([]),
+      [...OPUS, ...MARKER],
+    ],
+    ['the receiver is unknown', () => undefined, [...OPUS, ...MARKER]],
+  ])(
+    'forwards the bytes unchanged and signals it when %s',
+    async (_name, receiver, bytes) => {
+      expect(await decode(receiver(), bytes, undefined)).toEqual([bytes]);
+      expect(posted).toEqual([unencrypted]);
+    },
+  );
+
+  it('keeps the markers of two receivers of one user apart', async () => {
+    const user = freshUser();
+    const oldSfu = receiverWith(MARKER);
+    const newSfu = receiverWith(OTHER_MARKER);
+
+    const marked = [...OPUS, ...MARKER];
+    const otherMarked = [...OPUS, ...OTHER_MARKER];
+    expect(await decode(oldSfu, marked, undefined, user)).toEqual([OPUS]);
+    expect(await decode(newSfu, otherMarked, undefined, user)).toEqual([OPUS]);
+    expect(posted).toEqual([]);
+
+    expect(await decode(newSfu, marked, undefined, user)).toEqual([marked]);
+    expect(posted).toEqual([unencrypted]);
+  });
+
+  it('applies a changed or cleared marker to a transform that is running', async () => {
+    const receiverId = receiverWith(MARKER);
+    const { readable, writable } = new TransformStream<Frame, Frame>();
+    const sink = new TransformStream<Frame, Frame>();
+    message({
+      type: 'cmd.setup_transform',
+      readable,
+      writable: sink.writable,
+      operation: 'decode',
+      userId: freshUser(),
+      receiverId,
+    });
+    const input = writable.getWriter();
+    const output = sink.readable.getReader();
+    const next = async (bytes: number[]) => {
+      input.write(frame(bytes, undefined)).catch(() => undefined);
+      const { value } = await output.read();
+      return Array.from(new Uint8Array(value!.data));
+    };
+
+    expect(await next([...OPUS, ...MARKER])).toEqual(OPUS);
+
+    const set = async (marker: number[] | undefined) => {
+      message({
+        type: 'cmd.set_sfu_frame_marker',
+        receiverId,
+        marker: marker && new Uint8Array(marker),
+      });
+      await flush();
+    };
+    await set(OTHER_MARKER);
+    expect(await next([...OPUS, ...OTHER_MARKER])).toEqual(OPUS);
+    expect(posted).toEqual([]);
+
+    await set(undefined);
+    const bytes = [...OPUS, ...OTHER_MARKER];
+    expect(await next(bytes)).toEqual(bytes);
+    expect(posted).toEqual([unencrypted]);
+    await input.close();
   });
 });

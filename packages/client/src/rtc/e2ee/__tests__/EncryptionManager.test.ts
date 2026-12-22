@@ -202,7 +202,12 @@ describe('EncryptionManager', () => {
         'decrypt',
         (t: unknown) =>
           manager.decrypt(t as RTCRtpReceiver, 'remote-user', 'AUDIO'),
-        { operation: 'decode', userId: 'remote-user', trackType: 'AUDIO' },
+        {
+          operation: 'decode',
+          userId: 'remote-user',
+          trackType: 'AUDIO',
+          receiverId: 0,
+        },
       ],
     ])(
       '%s attaches a transform carrying its options',
@@ -224,6 +229,37 @@ describe('EncryptionManager', () => {
       expect(
         (sender.transform as Record<string, unknown>).options,
       ).toMatchObject({ codec: 'av1' });
+    });
+  });
+
+  describe('setSfuFrameMarker', () => {
+    it('ties a marker to the transform of the same receiver only', () => {
+      const attach = (marker: Uint8Array | undefined) => {
+        const receiver = { transform: null } as unknown as RTCRtpReceiver;
+        manager.setSfuFrameMarker(receiver, marker);
+        manager.decrypt(receiver, 'remote-user');
+        const { receiverId } = (
+          receiver.transform as unknown as { options: { receiverId: number } }
+        ).options;
+        expect(getWorker(manager).postMessage).toHaveBeenLastCalledWith({
+          type: 'cmd.set_sfu_frame_marker',
+          receiverId,
+          marker,
+        });
+        return { receiver, receiverId };
+      };
+
+      // Two connections are alive during a migration, with a marker each.
+      const first = attach(new Uint8Array([1, 2, 3]));
+      const second = attach(new Uint8Array([4, 5, 6]));
+      expect(first.receiverId).not.toBe(second.receiverId);
+
+      manager.setSfuFrameMarker(first.receiver, undefined);
+      expect(getWorker(manager).postMessage).toHaveBeenLastCalledWith({
+        type: 'cmd.set_sfu_frame_marker',
+        receiverId: first.receiverId,
+        marker: undefined,
+      });
     });
   });
 
@@ -284,6 +320,7 @@ describe('EncryptionManager', () => {
               type: 'cmd.setup_transform',
               operation: 'decode',
               userId: 'remote-user',
+              receiverId: 0,
               readable,
               writable,
             },
@@ -455,6 +492,9 @@ describe('EncryptionManager', () => {
       // (e.g. rejoining a Call that kept it) must not look like it is working.
       expect(() => manager.encrypt(sender, 'vp8')).toThrow(/is disposed/);
       expect(() => manager.decrypt(receiver, 'remote-user')).toThrow(
+        /is disposed/,
+      );
+      expect(() => manager.setSfuFrameMarker(receiver, undefined)).toThrow(
         /is disposed/,
       );
       expect(() =>

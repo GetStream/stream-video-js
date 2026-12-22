@@ -15,6 +15,7 @@ import {
 } from '../../gen/video/sfu/models/models';
 import { NegotiationError } from '../NegotiationError';
 import { ReconnectReason } from '../types';
+import type { E2EEManager } from '../e2ee/E2EEManager';
 import { IceTrickleBuffer } from '../IceTrickleBuffer';
 import { StreamClient } from '../../coordinator/connection/client';
 import { fromPartial } from '@total-typescript/shoehorn';
@@ -669,6 +670,103 @@ describe('Subscriber', () => {
         'real-user-id',
         'VIDEO',
       );
+    });
+  });
+
+  describe('SFU frame marker', () => {
+    const createSubscriber = (
+      e2ee: E2EEManager,
+      sfuFrameMarker: Uint8Array | undefined,
+      callState = new CallState(),
+    ) =>
+      new Subscriber({
+        sfuClient: { ...sfuClient, sfuFrameMarker } as StreamSfuClient,
+        dispatcher,
+        state: callState,
+        connectionConfig: { iceServers: [] },
+        tag: 'test',
+        enableTracing: false,
+        e2ee,
+      });
+    const receiveTrack = (target: Subscriber) => {
+      const mediaStream = new MediaStream();
+      const receiver = {} as RTCRtpReceiver;
+      // @ts-expect-error - mock
+      mediaStream.id = 'prefix:TRACK_TYPE_AUDIO';
+      const track = new MediaStreamTrack();
+      // @ts-expect-error - incomplete mock
+      target['handleOnTrack']({ streams: [mediaStream], track, receiver });
+      return receiver;
+    };
+    const createManager = () => ({
+      encrypt: vi.fn(),
+      decrypt: vi.fn(),
+      setSfuFrameMarker: vi.fn(),
+    });
+
+    it('sets the marker before the decryptor is attached', async () => {
+      const e2ee = createManager();
+      const callState = new CallState();
+      callState.updateOrAddParticipant(
+        'session-id',
+        fromPartial({ userId: 'user-id', trackLookupPrefix: 'prefix' }),
+      );
+      const marker = new Uint8Array([1, 2, 3]);
+      const sub = createSubscriber(e2ee, marker, callState);
+
+      const receiver = receiveTrack(sub);
+
+      expect(e2ee.setSfuFrameMarker).toHaveBeenCalledWith(receiver, marker);
+      expect(e2ee.decrypt).toHaveBeenCalledOnce();
+      expect(e2ee.setSfuFrameMarker.mock.invocationCallOrder[0]).toBeLessThan(
+        e2ee.decrypt.mock.invocationCallOrder[0],
+      );
+      await sub.dispose();
+    });
+
+    it('gives the receivers of two live connections their own marker', async () => {
+      const e2ee = createManager();
+      const oldMarker = new Uint8Array([1, 2, 3]);
+      const newMarker = new Uint8Array([4, 5, 6]);
+      const migratingFrom = createSubscriber(e2ee, oldMarker);
+      const migratingTo = createSubscriber(e2ee, newMarker);
+
+      // Tracks of an unknown participant: the decryptor is attached later, by
+      // code that does not know the connection.
+      const newReceiver = receiveTrack(migratingTo);
+      const oldReceiver = receiveTrack(migratingFrom);
+
+      expect(e2ee.decrypt).not.toHaveBeenCalled();
+      expect(e2ee.setSfuFrameMarker.mock.calls).toEqual([
+        [newReceiver, newMarker],
+        [oldReceiver, oldMarker],
+      ]);
+      await migratingFrom.dispose();
+      await migratingTo.dispose();
+    });
+
+    it('moves live receivers to the marker of a replaced SFU client', async () => {
+      const e2ee = createManager();
+      const sub = createSubscriber(e2ee, new Uint8Array([1, 2, 3]));
+      const receiver = receiveTrack(sub);
+      vi.mocked(sub['pc'].getReceivers).mockReturnValueOnce([receiver]);
+
+      const marker = new Uint8Array([4, 5, 6]);
+      sub.setSfuClient({
+        ...sfuClient,
+        sfuFrameMarker: marker,
+      } as StreamSfuClient);
+
+      expect(e2ee.setSfuFrameMarker).toHaveBeenLastCalledWith(receiver, marker);
+      await sub.dispose();
+    });
+
+    it('works with a manager that does not know the marker', async () => {
+      const e2ee = { encrypt: vi.fn(), decrypt: vi.fn() };
+      const sub = createSubscriber(e2ee, new Uint8Array([1, 2, 3]));
+      expect(() => receiveTrack(sub)).not.toThrow();
+      expect(() => sub.setSfuClient(sfuClient)).not.toThrow();
+      await sub.dispose();
     });
   });
 

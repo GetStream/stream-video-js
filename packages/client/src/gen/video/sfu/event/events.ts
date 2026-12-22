@@ -610,6 +610,23 @@ export interface JoinResponse {
    * @generated from protobuf field: repeated stream.video.sfu.models.PublishOption publish_options = 4;
    */
   publishOptions: PublishOption[];
+  /**
+   * Marks the frames that the SFU makes itself (silence, blank key frames) on an
+   * end-to-end encrypted call. The SFU has no keys, so it sends them unencrypted
+   * with these bytes at the very end of the frame.
+   *
+   * Set only when the call is end-to-end encrypted and the client sent
+   * CLIENT_CAPABILITY_SFU_FRAME_MARKER. Empty means that no frame is marked.
+   *
+   * Treat it as opaque bytes of any length. It belongs to this SFU connection:
+   * during a migration the old and the new connection have different markers.
+   *
+   * A frame that ends with the marker is not encrypted. Remove the marker and
+   * decode the rest only if it is a known SFU-made frame, otherwise drop it.
+   *
+   * @generated from protobuf field: bytes sfu_frame_marker = 5;
+   */
+  sfuFrameMarker: Uint8Array;
 }
 /**
  * ParticipantJoined is fired when a user joins a call
@@ -1555,6 +1572,12 @@ class JoinResponse$Type extends MessageType<JoinResponse> {
         kind: 'message',
         repeat: 2 /*RepeatType.UNPACKED*/,
         T: () => PublishOption,
+      },
+      {
+        no: 5,
+        name: 'sfu_frame_marker',
+        kind: 'scalar',
+        T: 12 /*ScalarType.BYTES*/,
       },
     ]);
   }
