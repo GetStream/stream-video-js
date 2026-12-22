@@ -6,8 +6,8 @@ import io.getstream.rn.callingx.debugLog
  * The ring id (`ring_id`) of the latest ring push per call cid.
  *
  * Written natively as soon as a ring push arrives, before any JS runs, so the id is not lost while
- * JS boots. JS reads it when it answers the ring and removes it when the call is left; native only
- * replaces entries and evicts the oldest one past [CAPACITY]. Kept in memory for the process
+ * JS boots. JS removes it as soon as a call takes it, or when a call that has the same id is left;
+ * native only replaces entries and evicts the oldest one past [CAPACITY]. Kept in memory for the process
  * lifetime, and deliberately not cleared on a JS teardown or with the Telecom call: the end of a
  * call reaches JS after its native teardown, and JS still needs the id then.
  */

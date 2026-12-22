@@ -151,8 +151,8 @@ export interface ICallingxModule {
   getRingId(callId: string): string | undefined;
 
   /**
-   * Removes the call's ring id once the call is done with it. Does nothing if a newer ring push
-   * has replaced it in the meantime.
+   * Removes the call's ring id once a call has taken it. Does nothing if a newer ring push has
+   * replaced it in the meantime.
    * @param callId - The call id.
    * @param ringId - The ring id the call used.
    */

@@ -4,9 +4,9 @@ import Foundation
 ///
 /// Written natively as soon as a ring push arrives, before any JS runs, so the
 /// id is not lost while JS boots (e.g. a call answered from CallKit while the
-/// app was killed). JS reads it when it answers the ring and removes it when
-/// the call is left; native only replaces entries and evicts the oldest one
-/// past `capacity`. Kept in memory for the process lifetime: it is not tied to
+/// app was killed). JS removes it as soon as a call takes it, or when a call
+/// that has the same id is left; native only replaces entries and evicts the
+/// oldest one past `capacity`. Kept in memory for the process lifetime: it is not tied to
 /// the CallKit call, whose end is reported to JS after its native teardown.
 @objc public final class RingIdStore: NSObject {
     static let capacity = 25

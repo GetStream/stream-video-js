@@ -405,7 +405,9 @@ describe('Call ring id', () => {
       pushRingId?: string,
       callingX: Record<string, unknown> = {},
     ) => {
-      const getPushRingId = vi.fn((_cid: string) => pushRingId);
+      const getPushRingId = vi.fn<(cid: string) => string | undefined>(
+        () => pushRingId,
+      );
       const releasePushRingId = vi.fn();
       globalThis.streamRNVideoSDK = {
         callingX: {
@@ -521,13 +523,26 @@ describe('Call ring id', () => {
       expect(call.ringId).toBeUndefined();
     });
 
-    it('releases the push ring id of a ring that was never answered', async () => {
+    it('releases the push ring id as soon as it adopts it', async () => {
       const { releasePushRingId } = install('ring-push');
+      mockRequests(call);
+
+      await call.accept();
+
+      expect(releasePushRingId).toHaveBeenCalledWith(call.cid, 'ring-push');
+      expect(call.ringId).toBe('ring-push');
+    });
+
+    it('does not read the push store on leave()', async () => {
+      // a ring that was never answered: the store may already hold the id of
+      // a newer ring of this cid, which leave() must not release
+      const { getPushRingId, releasePushRingId } = install('ring-newer');
       mockRequests(call);
 
       await call.leave();
 
-      expect(releasePushRingId).toHaveBeenCalledWith(call.cid, 'ring-push');
+      expect(getPushRingId).not.toHaveBeenCalled();
+      expect(releasePushRingId).not.toHaveBeenCalled();
       expect(call.ringId).toBeUndefined();
     });
 

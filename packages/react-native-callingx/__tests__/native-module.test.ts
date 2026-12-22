@@ -25,8 +25,8 @@ const nativeModule = {
   onNewVoipEvent: jest.fn(() => subscription),
   setShouldRejectCallWhenBusy: jest.fn(() => true),
   setupAndroid: jest.fn(() => true),
-  getRingId: jest.fn((_callId: string) => ''),
-  clearRingId: jest.fn((_callId: string, _ringId: string) => true),
+  getRingId: jest.fn<string, [string]>(() => ''),
+  clearRingId: jest.fn<boolean, [string, string]>(() => true),
 };
 const getEnforcing = jest.fn(() => nativeModule);
 const platform = { OS: 'android' };

@@ -964,13 +964,13 @@ export class Call {
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
       this.unifiedSessionId = undefined;
-      // the ring is over: release its push id too (resolved first, so a ring
-      // that was never answered still claims the push's id and drops it)
-      const ringId = this.resolveRingId();
-      if (ringId) {
+      // the ring is over: release a push copy of its id (e.g. one that came
+      // with the call.ring event). Never look the store up here: it may
+      // already hold a newer ring's id.
+      if (this.currentRingId) {
         globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
           this.cid,
-          ringId,
+          this.currentRingId,
         );
       }
       this.currentRingId = undefined;
@@ -1083,7 +1083,14 @@ export class Call {
         this.cid,
       );
       // never `setRingId(undefined)`: that clears the id
-      if (pushRingId) this.setRingId(pushRingId);
+      if (pushRingId) {
+        this.setRingId(pushRingId);
+        // the call owns it now: release it so no later call adopts it
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          pushRingId,
+        );
+      }
     }
     return this.currentRingId;
   };
