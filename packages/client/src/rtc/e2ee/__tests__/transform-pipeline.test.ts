@@ -963,6 +963,30 @@ describe('SFU-made frames', () => {
     expect(posted).toEqual([]);
   });
 
+  it('drops a blank frame that ends an interrupted encrypted one, and forwards the next', async () => {
+    // A video track that closes in the middle of a frame.
+    const user = freshUser();
+    await setKey(user);
+    const media = Array.from({ length: 64 }, (_, i) => i + 1);
+    const [vp8] = await drive('encode', user, 'vp8', [frame(media, 'key')]);
+    const [h264] = await drive('encode', user, 'h264', [
+      frame([...LONG, 0x65, 0x88, ...media], 'key'),
+    ]);
+    for (const [encrypted, blank] of [
+      [vp8, VP8],
+      [h264, H264],
+    ] as const) {
+      const partial = Array.from(new Uint8Array(encrypted.data)).slice(0, 40);
+      const receiverId = receiverWith(MARKER);
+      const interrupted = [...partial, ...blank, ...MARKER];
+      expect(await decode(receiverId, interrupted, 'key', user)).toEqual([]);
+      expect(
+        await decode(receiverId, [...blank, ...MARKER], 'key', user),
+      ).toEqual([blank]);
+    }
+    expect(posted).toEqual([]);
+  });
+
   it.each<[string, () => number | undefined, number[]]>([
     ['the frame has no marker', () => receiverWith(MARKER), OPUS],
     [

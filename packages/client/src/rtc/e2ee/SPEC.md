@@ -338,6 +338,7 @@ The SFU therefore marks them, for receivers that ask for it.
 
 - The client sends `CLIENT_CAPABILITY_SFU_FRAME_MARKER` in the `capabilities` of the SFU `JoinRequest` (§2).
 - The SFU answers with `sfu_frame_marker` in `JoinResponse`: random bytes that stay the same for the call on that SFU. It is sent on every join response, including the one that resumes a session after a fast reconnect.
+- `FastJoinResponse` carries the same field. A fast-join client can receive marked frames before its `JoinResponse`, so it takes the marker from the fast join response, before it answers the subscriber offer.
 - An empty `sfu_frame_marker` means that nothing is marked. Decode as if this section did not exist. An SFU that does not know the capability leaves the field empty, and a client that does not send it gets the same frames unmarked.
 
 **The marker is opaque.** Use it at whatever length it was received; do not assume one.
@@ -358,6 +359,8 @@ The SFU therefore marks them, for receivers that ask for it.
    - Anything else, including an empty rest: **drop it**. Do not forward it, do not try to decrypt it.
 
 The drop is what keeps E2EE intact. The marker is not a secret: the SFU knows it, and so may others in the call. If a marked frame could carry any payload, whoever holds the marker could play plaintext media to a receiver without raising a signal. For the same reason the list below is fixed in this document and never sent by the SFU.
+
+One marked frame that is not on the list is normal. When a video track closes in the middle of a frame, the SFU ends that frame with its first blank one, so the receiver sees part of an encrypted frame, then the blank frame, then the marker. Drop it like any other. The blank frames that follow arrive whole.
 
 A peer's encrypted frame never ends with the marker by accident: encrypted frames end with the magic (§5.2), and the SFU never picks a marker that ends with it. An SFU that broke this rule could only make frames drop, which it can do anyway.
 
