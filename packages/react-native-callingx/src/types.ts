@@ -143,6 +143,22 @@ export interface ICallingxModule {
   isCallTracked(callId: string): boolean;
 
   /**
+   * The ring id (`ring_id`) of the latest ring push for the call. Stored natively as soon as the
+   * push arrives, so it is available however late JS starts. Kept until {@link clearRingId}.
+   * @param callId - The call id.
+   * @returns The ring id, or `undefined` when no ring push for the call carried one.
+   */
+  getRingId(callId: string): string | undefined;
+
+  /**
+   * Removes the call's ring id once a call has taken it. Does nothing if a newer ring push has
+   * replaced it in the meantime.
+   * @param callId - The call id.
+   * @param ringId - The ring id the call used.
+   */
+  clearRingId(callId: string, ringId: string): void;
+
+  /**
    * Check if there is a registered call.
    * @returns The boolean value.
    */
@@ -423,6 +439,8 @@ export type RingCallPushPayload = {
   created_by_display_name?: string;
   call_display_name?: string;
   receiver_id?: string;
+  /** The id of this ring of the call, sent back when the call is accepted, declined or joined. */
+  ring_id?: string;
   video?: string;
   version?: string;
 };
@@ -515,6 +533,7 @@ export type VoipEventParams = {
       type: string;
       receiver_id: string;
       call_cid: string;
+      ring_id?: string;
       video: string;
     };
   };

@@ -158,6 +158,14 @@
   return @([_moduleImpl isCallTracked:callId]);
 }
 
+- (NSString *)getRingId:(NSString *)callId {
+  return [_moduleImpl getRingId:callId];
+}
+
+- (NSNumber *)clearRingId:(NSString *)callId ringId:(NSString *)ringId {
+  return @([_moduleImpl clearRingId:callId ringId:ringId]);
+}
+
 - (NSNumber *)hasRegisteredCall {
   return @([CallingxImpl hasRegisteredCall]);
 }
