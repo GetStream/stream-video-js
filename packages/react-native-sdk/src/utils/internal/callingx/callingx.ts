@@ -173,7 +173,16 @@ export async function joinCallingxCall(
   const registerCall = async () => {
     // A reused Call may still be LEFT until setup(). Only the caller knows
     // whether this join was cancelled while waiting.
-    if (isCancelled?.() || join.endReason) return;
+    if (isCancelled?.() || join.endReason) {
+      // Ended before registering, so endIOSJoin had no handle and ended
+      // nothing. Inside the queue the previous registration for this cid has
+      // finished its cleanup, so a call still tracked under the cid belongs
+      // to this ring (e.g. reported by the VoIP push): end it by cid.
+      if (register) {
+        endCallingxCallByCid(call, join.endReason ?? 'canceled');
+      }
+      return;
+    }
     try {
       const args = getCallingxCallArgs(call);
       const incoming = call.ringing && !call.isCreatedByMe;
@@ -230,6 +239,10 @@ export async function endCallingxCall(call: Call, reason?: EndCallReason) {
     endIOSJoin(join, reason ?? 'local');
     return;
   }
+  endCallingxCallByCid(call, reason);
+}
+
+const endCallingxCallByCid = (call: Call, reason?: EndCallReason) => {
   if (!CallingxModule || !CallingxModule.isSetup) {
     return;
   }
@@ -245,4 +258,4 @@ export async function endCallingxCall(call: Call, reason?: EndCallReason) {
       error,
     );
   }
-}
+};
