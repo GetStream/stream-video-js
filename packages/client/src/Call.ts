@@ -480,7 +480,6 @@ export class Call {
       (trackType) => !!this.publisher?.isPublishing(trackType),
     );
     this.blockedAudioTracker = new BlockedAudioTracker(this.tracer);
-    this.leaveCallHooks.add(this.blockedAudioTracker.reset);
 
     if (typeof document !== 'undefined') {
       this.audioBindingsWatchdog = new AudioBindingsWatchdog(
@@ -958,8 +957,11 @@ export class Call {
       this.reconnectReason = '';
       this.reconnectAttempts = 0;
 
-      // Call all leave call hooks, e.g. to clean up global event handlers
+      this.blockedAudioTracker.reset();
+      // Call all leave call hooks, e.g. to clean up global event handlers.
+      // They belong to this join: a reused call registers its own again.
       this.leaveCallHooks.forEach((hook) => hook());
+      this.leaveCallHooks.clear();
       this.initialized = false;
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
@@ -2754,6 +2756,7 @@ export class Call {
     await this.restorePublishedTracks();
     if (this.leaveGeneration !== reconnectLeaveGeneration) return;
     this.restoreSubscribedTracks();
+    this.syncPublishedTracks();
     this.sfuStatsReporter?.sendReconnectionTime(
       WebsocketReconnectStrategy.REJOIN,
       (Date.now() - reconnectStartTime) / 1000,
@@ -3084,10 +3087,11 @@ export class Call {
   };
 
   /**
-   * Brings the published tracks in line with the devices after a FAST or
-   * MIGRATE reconnect, which keep or restore the publisher as it was: a
-   * device enabled in between is published, and the mute state kept in
-   * between is sent.
+   * Brings the published tracks in line with the devices after a reconnect:
+   * a device enabled while the call wasn't JOINED is published, and the mute
+   * state kept in between is sent (a REJOIN has dropped it already). A
+   * REJOIN restores only the track types published before, so it needs
+   * this as well.
    * Runs in the background, as a device may wait for user input (a screen
    * share picker, a permission prompt) before it settles.
    */
