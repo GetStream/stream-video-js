@@ -24,7 +24,14 @@ export async function initAndroidPushToken(
     return;
   }
   const logger = videoLoggerSystem.getLogger('initAndroidPushToken');
+  // After onPushLogout(), don't register the device again until the next connect.
+  const logoutCountAtInit = logoutCount;
+  const isLoggedOut = () => logoutCount !== logoutCountAtInit;
   const setDeviceToken = async (token: string) => {
+    if (isLoggedOut()) {
+      logger.debug('Skipped sending firebase token after push logout');
+      return;
+    }
     const userId = client.streamClient._user?.id ?? '';
     if (client.streamClient.anonymous) {
       logger.debug('Skipped sending firebase token for anonymous user');

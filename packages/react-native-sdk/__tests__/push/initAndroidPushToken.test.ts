@@ -213,6 +213,42 @@ describe('initAndroidPushToken — foreground token sync', () => {
     expect(fcmSubscription.remove).toHaveBeenCalledTimes(1);
     expect(appStateSubscription.remove).toHaveBeenCalledTimes(1);
   });
+
+  it('does not register the device again on foreground after push logout', async () => {
+    const { init, setAppState, logout, client } = setup();
+    await init();
+
+    await logout();
+    await setAppState('active');
+
+    expect(client.removeDevice).toHaveBeenCalledWith({ id: 'token-1' });
+    expect(client.addDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not register a rotated token after push logout', async () => {
+    const { init, logout, callingx, client } = setup();
+    await init();
+    const onTokenRefresh = (
+      callingx.addEventListener.mock.calls[0] as unknown[]
+    )[1] as (e: { token: string }) => void;
+
+    await logout();
+    onTokenRefresh({ token: 'token-2' });
+    await flush();
+
+    expect(client.addDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('registers the token again on the next connect after push logout', async () => {
+    const { init, logout, client } = setup();
+    await init();
+
+    await logout();
+    await init();
+
+    expect(client.addDevice).toHaveBeenCalledTimes(2);
+    expect(client.addDevice).toHaveBeenLastCalledWith(deviceFor('token-1'));
+  });
 });
 
 export {};
