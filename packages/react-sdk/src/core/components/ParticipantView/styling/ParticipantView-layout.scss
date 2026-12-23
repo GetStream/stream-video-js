@@ -13,14 +13,8 @@ $scope-name: 'str-video__participant-view';
   justify-content: center;
   border-radius: var(--str-video__radius-2xl);
 
-  &--speaking::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border: var(--str-video__w200) solid var(--str-video__accent-primary);
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 1;
+  &--speaking {
+    outline: var(--str-video__w200) solid var(--str-video__accent-primary);
   }
 
   .str-video__participant-view__menu-button {

@@ -26,9 +26,9 @@ $scope-name: 'str-video__speaker-layout';
     height: 100%;
 
     .str-video__participant-view--speaking:has(
-        .str-video__video--screen-share
-      )::before {
-      content: none;
+      .str-video__video--screen-share
+    ) {
+      outline: none;
     }
 
     .str-video__video {

@@ -15,7 +15,12 @@ export const BaseVideoPlaceholder = forwardRef<
   return (
     <div className="str-video__video-placeholder" style={style} ref={ref}>
       {(participant.image || name) && (
-        <Avatar size="2xl" imageSrc={participant.image} name={name} />
+        <Avatar
+          size="2xl"
+          showOutline
+          imageSrc={participant.image}
+          name={name}
+        />
       )}
       {!participant.image && !name && (
         <div className="str-video__video-placeholder__no-video-label">

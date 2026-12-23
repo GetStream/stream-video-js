@@ -1,6 +1,7 @@
 .str-video__livestream-layout__wrapper {
   flex-grow: 1;
   overflow-y: hidden;
+  padding: var(--str-video__spacing-xxxs); // to see "speaking" outline
 
   display: flex;
   justify-content: center;

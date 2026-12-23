@@ -84,6 +84,20 @@
     min-height: 0;
     overflow: hidden;
 
+    &--speaking {
+      outline: none;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border: var(--str-video__w200) solid var(--str-video__accent-primary);
+        border-radius: var(--str-video__radius-2xl);
+        pointer-events: none;
+        z-index: 1;
+      }
+    }
+
     .str-video__notification {
       display: none;
     }
