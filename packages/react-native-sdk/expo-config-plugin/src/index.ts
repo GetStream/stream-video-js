@@ -11,7 +11,6 @@ import withMainActivity from './withMainActivity';
 import withMainApplication from './withMainApplication';
 import withIosScreenCapture from './withIosScreenCapture';
 import withCallResources from './withCallResources';
-import withAndroidMessagingService from './withAndroidMessagingService';
 import withAndroidMavenRepo from './withAndroidMavenRepo';
 import { type ConfigProps } from './common/types';
 
@@ -33,7 +32,6 @@ const withStreamVideoReactNativeSDK: ConfigPlugin<ConfigProps> = (
     () => withMainActivity(config, props),
     () => withMainApplication(config, props),
     () => withCallResources(config, props),
-    () => withAndroidMessagingService(config, props),
     () => withAndroidMavenRepo(config, props),
   ]);
 };
