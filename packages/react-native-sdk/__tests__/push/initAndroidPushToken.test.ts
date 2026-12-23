@@ -25,11 +25,12 @@ const setup = (initialToken = 'token-1') => {
     addEventListener: jest.fn(() => fcmSubscription),
     getFcmToken: jest.fn().mockResolvedValue(initialToken),
   };
-  const client = {
+  const createClient = () => ({
     streamClient: { _user: { id: 'user-1' }, anonymous: false },
     addDevice: jest.fn().mockResolvedValue(undefined),
     removeDevice: jest.fn().mockResolvedValue(undefined),
-  };
+  });
+  const client = createClient();
 
   let initAndroidPushToken!: typeof import('../../src/utils/push/android').initAndroidPushToken;
   let StreamVideoRN!: typeof import('../../src/utils/StreamVideoRN').StreamVideoRN;
@@ -84,8 +85,8 @@ const setup = (initialToken = 'token-1') => {
   });
 
   let unsubscribe = () => {};
-  const init = () =>
-    initAndroidPushToken(client as never, PUSH_CONFIG as never, (fn) => {
+  const init = (withClient = client) =>
+    initAndroidPushToken(withClient as never, PUSH_CONFIG as never, (fn) => {
       unsubscribe = fn;
     });
   const setAppState = async (state: string) => {
@@ -101,6 +102,7 @@ const setup = (initialToken = 'token-1') => {
     unsubscribe: () => unsubscribe(),
     callingx,
     client,
+    createClient,
     appStateSubscription,
     fcmSubscription,
   };
@@ -300,6 +302,20 @@ describe('initAndroidPushToken — foreground token sync', () => {
     await logout();
 
     expect(client.removeDevice).toHaveBeenCalledWith({ id: 'token-1' });
+  });
+
+  it('removes the device through the latest client queued for the same user and token', async () => {
+    const { init, logout, client, createClient } = setup();
+    client.addDevice.mockRejectedValueOnce(new Error('network'));
+    await expect(init()).rejects.toThrow('network');
+
+    const newClient = createClient();
+    await init(newClient);
+    await logout();
+
+    expect(newClient.removeDevice).toHaveBeenCalledTimes(1);
+    expect(newClient.removeDevice).toHaveBeenCalledWith({ id: 'token-1' });
+    expect(client.removeDevice).not.toHaveBeenCalled();
   });
 });
 
