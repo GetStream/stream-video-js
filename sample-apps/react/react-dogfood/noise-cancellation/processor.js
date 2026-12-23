@@ -81,6 +81,9 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
     this.passthroughFrame = new Float32Array(this.hopSize);
     this.lastFramePassthrough = false;
     this.heap = undefined;
+    // Set while the engine's state is older than the audio it is about to
+    // get (see `runEngine`).
+    this.stale = false;
 
     this.port.onmessage = (e) => this.handleMessage(e.data);
   }
@@ -90,9 +93,14 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
       case 'init':
         this.init(msg);
         break;
-      case 'set_bypass':
-        this.bypass = !!msg.enabled;
+      case 'set_bypass': {
+        const enabled = !!msg.enabled;
+        // the engine doesn't run while bypassed, so what it remembers by the
+        // time the bypass ends is audio from before it
+        if (this.bypass && !enabled) this.stale = true;
+        this.bypass = enabled;
         break;
+      }
       case 'destroy':
         this.destroy();
         break;
@@ -134,6 +142,7 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
       this.overruns = 0;
       this.successes = 0;
       this.probeCounter = 0;
+      this.stale = false;
       this.port.postMessage({ type: 'ready', hopSize: this.hopSize });
     } catch (err) {
       this.release();
@@ -172,6 +181,13 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
   runEngine() {
     this.lastFramePassthrough = false;
     const { engine, state, hopSize } = this;
+    if (this.stale) {
+      // The engine's output is its input one hop late, and it overlaps
+      // frames: run on after a gap, it would first play the end of whatever
+      // it heard last. Start it afresh instead; its first hop is silence.
+      engine.fe_reset(state);
+      this.stale = false;
+    }
     const t0 = now();
     const heap = this.heapF32();
     heap.set(
@@ -224,6 +240,14 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
     if (!this.engine || !input) {
       if (input) output.set(input);
       else output.fill(0);
+      if (!input && this.engine) {
+        // Nothing is connected (the stream was stopped or is being swapped):
+        // drop the part of a hop buffered so far and play nothing of the
+        // last frame once audio is back.
+        this.stale = true;
+        this.inputPos = 0;
+        this.outputPos = this.hopSize;
+      }
       return true;
     }
 
