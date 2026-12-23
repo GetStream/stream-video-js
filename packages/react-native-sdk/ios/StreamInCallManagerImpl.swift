@@ -41,7 +41,7 @@ private enum AudioDeviceId {
     /// Resolves the live `WebRTCModule` through the adapter's module registry.
     @objc public var webRTCModuleProvider: (() -> WebRTCModule?)?
 
-    private let audioSessionQueue = DispatchQueue(label: "io.getstream.rn.audioSessionQueue")
+    private let audioSessionQueue: DispatchQueue
 
     private var callAudioRole: CallAudioRole = .communicator
     private var defaultAudioDevice: DefaultAudioDevice = .speaker
@@ -59,10 +59,14 @@ private enum AudioDeviceId {
     ///
     /// Held from `start()` to `stop()`, not tied to the engine: the engine can be fully disabled and
     /// rebuilt mid-call (a REJOIN reconnect recreates the peer connections) and must find the session
-    /// still active. Repaired after interruptions and by the diagnostics tracer.
+    /// still active. Re-activated through `sessionKeeper` when iOS cleared it.
     /// Gate calls into the core (`callWillStart` / `sessionDidActivate`): only from
     /// `audioSessionQueue`, never inside `AudioSessionConfigLock.run`.
     private var weActivatedSession = false
+
+    /// Keeps the regular call's session active between `start()` and `stop()`. Built in `init`
+    /// (not `lazy`): it is reached from several threads.
+    private let sessionKeeper: AudioSessionKeeper
 
     private var enableStereo: Bool = false
     private var previousVolume: Float = 0.75
@@ -70,6 +74,15 @@ private enum AudioDeviceId {
     private var stereoRefreshWorkItem: DispatchWorkItem?
 
     private let soundPlayer = SoundPlayer()
+
+    /// No side effects: also runs for the throwaway provider instance (see `initialize()`).
+    override public init() {
+        let queue = DispatchQueue(label: "io.getstream.rn.audioSessionQueue")
+        audioSessionQueue = queue
+        sessionKeeper = AudioSessionKeeper(queue: queue)
+        super.init()
+        sessionKeeper.delegate = self
+    }
 
     /// Called from the TurboModule's `RCTInitializing.initialize`, i.e. only on the instance React
     /// Native wires to JS. Keep process-wide side effects out of `init`: the generated
@@ -83,12 +96,19 @@ private enum AudioDeviceId {
             name: AVAudioSession.routeChangeNotification,
             object: nil
         )
-        log("initialize: audio session delegate set, route change observer registered")
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAppDidBecomeActive(_:)),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        log("initialize: audio session delegate set, route change and app active observers registered")
     }
 
     @objc public func invalidate() {
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
-        log("invalidate: route change observer removed")
+        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
+        log("invalidate: route change and app active observers removed")
         stopSound()
         stop()
     }
@@ -194,46 +214,6 @@ private enum AudioDeviceId {
         return (true, reactivated)
     }
 
-    /// Diagnostics tracer recovery. The ADM cannot restart its engine against an inactive
-    /// session (no hardware format), and WebRTC re-activates the session only once per
-    /// interruption end: re-activate it here when iOS cleared it, then open the engine gate
-    /// (a no-op when `start()` already opened it; replays the playout/recording requests left
-    /// gated by a `start()` whose activation failed). Resolves whether the session is active
-    /// afterwards (`false` when the call manager is not started or callingx owns the session);
-    /// rejects with the AVAudioSession error, e.g. `561017449` ('!int') while another app still
-    /// owns the audio.
-    @objc public func reactivateAudioSession(resolve: @escaping (Bool) -> Void, reject: @escaping (NSError) -> Void) {
-        audioSessionQueue.async { [self] in
-            guard ownsSession else {
-                log("reactivateAudioSession: skipped, no regular call owns the session")
-                resolve(false)
-                return
-            }
-            do {
-                let (activated, isActive) = try AudioSessionConfigLock.run { session in
-                    (try activateSessionIfNeeded(session).activated, session.isActive)
-                }
-                log("reactivateAudioSession: activated=\(activated) isActive=\(isActive)")
-                if isActive {
-                    // Opens the gate (ignored while a system call owns the session).
-                    StreamAudioSession.shared.sessionDidActivate(.sdk)
-                }
-                if activated {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.sendAudioSessionDiagnostic("sessionReactivated")
-                    }
-                }
-                resolve(isActive)
-            } catch {
-                log("reactivateAudioSession error: \(String(describing: error))")
-                DispatchQueue.main.async { [weak self] in
-                    self?.sendAudioSessionDiagnostic("sessionReactivateError", error: error)
-                }
-                reject(error as NSError)
-            }
-        }
-    }
-
     /// Releases our session activation, if we hold one (`stop()` only). Idempotent; never throws.
     /// Runs even when a system call owns the session: it can take the session over after we
     /// activated, and skipping would leak our activation. The system's own activation also counts
@@ -291,6 +271,7 @@ private enum AudioDeviceId {
             }
 
             var sessionActive = false
+            var activationError: Error?
             do {
                 // A configuration failure skips the activation, like an activation failure.
                 if let configurationError {
@@ -304,10 +285,11 @@ private enum AudioDeviceId {
                 sendAudioSessionDiagnostic("sessionActivated", extra: ["activated": activated])
             } catch {
                 // The gate stays closed: the engine must not start against an inactive session.
-                // `reactivateAudioSession` (diagnostics tracer) activates and opens it later.
+                // `sessionKeeper` activates and opens it later.
                 // String(describing:) shows the real error; localizedDescription prints "error 0".
                 log("start error: \(String(describing: error))")
                 sendAudioSessionDiagnostic("startError", error: error)
+                activationError = error
             }
 
             DispatchQueue.main.async {
@@ -317,6 +299,7 @@ private enum AudioDeviceId {
 
             // Makes a second start() a no-op and arms stop()'s teardown.
             hasCallState = true
+            sessionKeeper.callStarted(activationError: activationError)
             if sessionActive {
                 // Opens the gate (ignored if a system call took the session over meanwhile).
                 StreamAudioSession.shared.sessionDidActivate(.sdk)
@@ -362,6 +345,7 @@ private enum AudioDeviceId {
             deactivateSessionIfNeeded(source: "stop")
             StreamAudioSession.shared.callDidEnd(.sdk)
             hasCallState = false
+            sessionKeeper.callStopped()
             // Cancel any pending debounced stereo refresh
             stereoRefreshWorkItem?.cancel()
             stereoRefreshWorkItem = nil
@@ -523,7 +507,8 @@ private enum AudioDeviceId {
             "options": session.categoryOptions.rawValue,
             "isActive": RTCAudioSession.sharedInstance().isActive,
             "isOtherAudioPlaying": session.isOtherAudioPlaying,
-            "callingxOwnsSession": StreamAudioSession.shared.isSystemOwned,
+            "sessionOwner": StreamAudioSession.shared.currentOwner?.rawValue ?? "none",
+            "isInterrupted": StreamAudioSession.shared.isInterrupted,
             "route": "\(inputs)>\(outputs)",
             "micPermission": micPermissionState(),
         ]
@@ -640,37 +625,14 @@ private enum AudioDeviceId {
         }
     }
 
-    // MARK: - Interruption Repair
+    // MARK: - App Active
 
-    /// Interruption-ended repair: RTCAudioSession re-activates the session once (synchronously,
-    /// before the notification reaches the core) and the ADM then restarts its engine; when that
-    /// re-activation failed (`isActive` false while our activation count is held), the engine
-    /// would restart against an inactive session for the rest of the call. Re-activate on
-    /// `audioSessionQueue`; no ADM calls (the gate is already open, the ADM restarts by itself).
-    private func repairSessionAfterInterruption() {
-        audioSessionQueue.async { [self] in
-            guard ownsSession else {
-                log("interruptionEnded: repair skipped, no regular call owns the session")
-                return
-            }
-            let reactivated: Bool
-            do {
-                reactivated = try AudioSessionConfigLock.run { session in
-                    guard weActivatedSession, !session.isActive else { return false }
-                    return try activateSessionIfNeeded(session).reactivated
-                }
-            } catch {
-                log("interruptionEnded reactivate error: \(String(describing: error))")
-                sendAudioSessionDiagnostic("sessionReactivateError", error: error, extra: ["trigger": "interruptionEnded"])
-                return
-            }
-            if reactivated {
-                log("interruptionEnded: re-activated the session")
-                sendAudioSessionDiagnostic("sessionReactivated", extra: ["trigger": "interruptionEnded"])
-            } else {
-                log("interruptionEnded: session active, no repair needed")
-            }
-        }
+    /// Ends a pending interruption in the core (as WebRTC does) and repairs a regular call's
+    /// session: the app that held the audio may have released it while we were in the background.
+    @objc
+    private func handleAppDidBecomeActive(_ notification: Notification) {
+        StreamAudioSession.shared.applicationDidBecomeActive()
+        sessionKeeper.ensureActive(trigger: "appActive")
     }
 
     // MARK: - Route Change Handling
@@ -699,6 +661,9 @@ private enum AudioDeviceId {
         switch owner {
         case .sdk:
             handleRegularCallRouteChange(reason)
+            // The other app that refused us the session may have released the hardware (e.g. an
+            // iPad FaceTime window ending while the app stays in the foreground).
+            sessionKeeper.ensureActive(trigger: "audioRouteChanged")
         case .system:
             audioSessionQueue.async { [weak self] in
                 // The owner may have changed meanwhile (system call ended).
@@ -866,15 +831,16 @@ extension StreamInCallManagerImpl: StreamAudioSessionDelegate {
         return webrtcModule.currentAudioDeviceModuleOrNil()
     }
 
-    /// A diagnostic event from the core (engine enable results of a regular call). Called on the
-    /// WebRTC worker thread, so it hops to main.
+    /// A diagnostic event from the core (engine enable results of a regular call, a system call's
+    /// activation). Called on the WebRTC worker thread or a system callback's thread, so it hops
+    /// to main.
     func audioSessionDidReport(_ event: String, error: Error?, extra: [String: Any]) {
         DispatchQueue.main.async { [weak self] in
             self?.sendAudioSessionDiagnostic(event, error: error, extra: extra)
         }
     }
 
-    /// Reports to JS; on `ended`, repairs a regular call's activation.
+    /// Reports to JS; on `ended`, repairs a regular call's activation (`sessionKeeper`).
     func audioSessionInterruption(
         _ phase: StreamAudioSessionInterruptionPhase,
         owner: StreamAudioSessionOwner,
@@ -896,8 +862,26 @@ extension StreamInCallManagerImpl: StreamAudioSessionDelegate {
             eventEmitter?.emitAudioInterruption(payload)
             log("Audio interruption ended (owner=\(owner), shouldResume=\(shouldResume)). WebRTC restarts the engine.")
             if owner == .sdk {
-                repairSessionAfterInterruption()
+                // RTCAudioSession re-activated the session once (before this notification reached
+                // the core) and the ADM restarts its engine; repair a failed re-activation.
+                sessionKeeper.ensureActive(trigger: "interruptionEnded")
             }
         }
+    }
+}
+
+// MARK: - AudioSessionKeeperDelegate
+
+extension StreamInCallManagerImpl: AudioSessionKeeperDelegate {
+    /// On `audioSessionQueue` (the keeper's queue).
+    func audioSessionKeeperActivateSession() throws -> Bool {
+        try AudioSessionConfigLock.run { session in
+            try activateSessionIfNeeded(session).activated
+        }
+    }
+
+    /// On `audioSessionQueue` (the keeper's queue).
+    func audioSessionKeeper(didReport event: String, error: Error?, extra: [String: Any]) {
+        sendAudioSessionDiagnostic(event, error: error, extra: extra)
     }
 }

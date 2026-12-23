@@ -26,9 +26,9 @@ extension StreamAudioSession {
     /// The state of the call that owns the session. Pure: no locks, no audio session, no WebRTC.
     /// `StreamAudioSession` keeps one instance behind `stateLock` (`withState`).
     ///
-    /// The inputs, output pick and interrupted flag belong to the owning call: a new claim starts
-    /// with the claiming call's inputs and none of the others, and the move to `.none` drops all
-    /// three, so nothing carries over to the next call.
+    /// The inputs, output pick and the two flags belong to the owning call: a new claim starts
+    /// with the claiming call's inputs and none of the others, and the move to `.none` drops them
+    /// all, so nothing carries over to the next call.
     struct State {
         private(set) var activation: Activation = .none
         /// The configuration inputs of the owning call, given at its claim.
@@ -36,9 +36,12 @@ extension StreamAudioSession {
         /// The user's output pick for the owning call; `nil` uses the category default.
         private(set) var outputRoute: AudioOutputRoute?
         /// Set when a live system call loses its session (interruption began, or
-        /// `didDeactivate(callEnded: false)`). The next `didActivate` is then a recovery and restores
-        /// the output pick.
-        private(set) var systemSessionInterrupted = false
+        /// `didDeactivate(callEnded: false)`): iOS drops the route override with the session, so
+        /// the next `didActivate` restores the output pick.
+        private(set) var pickRestorePending = false
+        /// Set while an interruption holds the owning call's audio (either owner): from `began`
+        /// until `ended`, the next activation or the app's return to the foreground.
+        private(set) var audioInterrupted = false
 
         /// The call that owns the session (active or not), `nil` when none does.
         var owner: StreamAudioSessionOwner? { activation.owner }
@@ -61,8 +64,9 @@ extension StreamAudioSession {
 
         /// Moves to `next` when `condition` holds for the current activation.
         /// - A claim (`inputs` given) stores the call's inputs and starts it with no output pick and
-        ///   no pending recovery.
-        /// - Moving to `.none` drops the released call's inputs, pick and pending recovery.
+        ///   no pending pick restore or interruption.
+        /// - Moving to `.none` drops the released call's inputs, pick, pending pick restore and
+        ///   interruption.
         /// - Returns: the activation before the call and whether it moved.
         mutating func move(
             to next: Activation,
@@ -75,11 +79,13 @@ extension StreamAudioSession {
             if let newInputs {
                 inputs = newInputs
                 outputRoute = nil
-                systemSessionInterrupted = false
+                pickRestorePending = false
+                audioInterrupted = false
             } else if next == .none {
                 inputs = nil
                 outputRoute = nil
-                systemSessionInterrupted = false
+                pickRestorePending = false
+                audioInterrupted = false
             }
             return (previous, true)
         }
@@ -105,11 +111,19 @@ extension StreamAudioSession {
             return true
         }
 
-        /// Sets the interrupted flag.
+        /// Sets whether the next system `didActivate` restores the output pick.
         /// - Returns: its previous value.
-        mutating func setInterrupted(_ interrupted: Bool) -> Bool {
-            let previous = systemSessionInterrupted
-            systemSessionInterrupted = interrupted
+        mutating func setPickRestorePending(_ pending: Bool) -> Bool {
+            let previous = pickRestorePending
+            pickRestorePending = pending
+            return previous
+        }
+
+        /// Sets the audio interrupted flag.
+        /// - Returns: its previous value.
+        mutating func setAudioInterrupted(_ interrupted: Bool) -> Bool {
+            let previous = audioInterrupted
+            audioInterrupted = interrupted
             return previous
         }
     }

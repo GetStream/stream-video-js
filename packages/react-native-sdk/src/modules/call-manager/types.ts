@@ -61,7 +61,10 @@ export type IOSAudioSessionState = {
   options: number;
   isActive: boolean;
   isOtherAudioPlaying: boolean;
-  callingxOwnsSession: boolean;
+  /** The call that owns the session: a regular call, a CallKit/LCK call, or none. */
+  sessionOwner: 'sdk' | 'system' | 'none';
+  /** An interruption (phone call, Siri, alarm) holds the owning call's audio. */
+  isInterrupted: boolean;
   /** Input port types `>` output port types, e.g. `MicrophoneBuiltIn>Speaker`. */
   route: string;
   /** Anything but `granted` makes the SDK use an output-only `.playback` session. */
@@ -69,13 +72,19 @@ export type IOSAudioSessionState = {
 };
 
 /**
- * Emitted by the iOS in-call manager when it configures or activates the audio
- * session for a (non-CallKit) call, or when an audio device module call fails.
- * Failures would otherwise only be visible in the native device logs.
+ * Emitted by the iOS in-call manager when it configures, activates or
+ * re-activates the audio session of a regular call, when a CallKit/LCK call's
+ * session becomes active (`sessionActivated`), or when an audio device module
+ * call fails. Failures would otherwise only be visible in the native device
+ * logs.
  */
 export type IOSAudioSessionDiagnosticEvent = Partial<IOSAudioSessionState> & {
   event:
     | 'sessionActivated'
+    | 'sessionReactivated'
+    | 'sessionReactivateError'
+    | 'sessionReactivateRefused'
+    | 'sessionTimeout'
     | 'startError'
     | 'startNoAudioDeviceModule'
     | 'engineEnableApplied'
@@ -91,6 +100,10 @@ export type IOSAudioSessionDiagnosticEvent = Partial<IOSAudioSessionState> & {
   enabled?: boolean;
   /** Native result code of the failed call. */
   result?: number;
+  /** `sessionReactivate*` only: the signal that ran the re-activation. */
+  trigger?: string;
+  /** `sessionReactivateError` only: failed re-activations in a row. */
+  attempt?: number;
 };
 
 export type StreamInCallManagerConfig =

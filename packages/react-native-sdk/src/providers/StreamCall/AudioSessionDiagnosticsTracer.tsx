@@ -17,8 +17,8 @@ import { callManager } from '../../modules/call-manager';
 import type {
   IOSAudioInterruptionEvent,
   IOSAudioSessionDiagnosticEvent,
+  IOSAudioSessionState,
 } from '../../modules/call-manager';
-import { getCallingxLibIfAvailable } from '../../utils/push/libs/callingx';
 
 /**
  * Recovery attempts per failure episode. An episode ends with a healthy
@@ -27,16 +27,11 @@ import { getCallingxLibIfAvailable } from '../../utils/push/libs/callingx';
 const MAX_EPISODE_ATTEMPTS = 3;
 /** Recovery attempts per call. */
 const MAX_CALL_ATTEMPTS = 6;
-/** AVAudioSession '!int': another app owns the audio, activation refused. */
-const CANNOT_INTERRUPT_OTHERS_CODE = '561017449';
 /** Minimum time between two recovery attempts. */
 const ATTEMPT_INTERVAL_MS = 3000;
 /** Engine error lines attached to a failed recovery trace. */
 const MAX_TRACED_ERRORS = 10;
 const MAX_ERROR_MESSAGE_LENGTH = 200;
-/** Time after the first JOINED to wait for an active audio session. */
-const SESSION_TIMEOUT_MS = 10000;
-const SESSION_TIMEOUT_TRIGGER = 'sessionTimeout';
 
 const isEngineHealthy = (
   state: AudioEngineStateSnapshot,
@@ -59,14 +54,12 @@ const isMicPermissionGranted = async () => {
  *
  * WebRTC's iOS ADM can keep a failed engine start as "running", which leaves
  * the mic (or the playout) dead for the rest of the call. On every trigger
- * (join, mic enabled, CallKit activation, interruption end, app foreground,
- * route change, reconnect) the engine state is sampled, except during an
- * audio interruption. An unhealthy engine with an inactive audio session gets
- * one SDK re-activation (`reactivateAudioSession`); when iOS refuses it
- * (another app owns the audio) the tracer waits for the next interruption
- * end, session activation or app foreground, keeping its budget; any other
- * re-activation failure is re-checked on a budget of its own (same size and
- * spacing as the engine recovery below). Otherwise an unhealthy engine
+ * (join, mic enabled, session activation or re-activation, interruption end,
+ * app foreground, route change, reconnect) the engine state is sampled, except
+ * during an audio interruption. The session itself is native's: the in-call
+ * manager re-activates a regular call's session when iOS cleared it (the
+ * system a CallKit/LCK call's) and reports it, so an unhealthy engine with an
+ * inactive session waits for that report. Otherwise an unhealthy engine
  * is restarted with `AudioDeviceModule.recoverEngineIfNeeded`, at most
  * {@link MAX_EPISODE_ATTEMPTS} times per failure episode (re-checked
  * {@link ATTEMPT_INTERVAL_MS} after each failed attempt) and
@@ -77,9 +70,9 @@ const isMicPermissionGranted = async () => {
  * Healthy samples are traced too (minimal payload) so the failure rate is
  * measurable.
  *
- * It also traces the ADM engine errors (the actual failure reasons), and an
- * `audio.session.timeout` when the SDK-owned audio session is still inactive
- * {@link SESSION_TIMEOUT_MS} after joining.
+ * It also traces the ADM engine errors (the actual failure reasons), the
+ * native session diagnostics, and native's `sessionTimeout` (a regular call's
+ * session still inactive 10 s after it started) as `audio.session.timeout`.
  */
 export const AudioSessionDiagnosticsTracer = () => {
   const call = useCall();
@@ -91,7 +84,6 @@ export const AudioSessionDiagnosticsTracer = () => {
     ((trigger: string, delayMs: number) => void) | undefined
   >(undefined);
   const initialCheckScheduledRef = useRef(false);
-  const sessionTimeoutScheduledRef = useRef(false);
   // set once the call leaves JOINED, until the next JOINED
   const leftJoinedRef = useRef(false);
   const prevMicStatusRef = useRef(micStatus);
@@ -110,12 +102,6 @@ export const AudioSessionDiagnosticsTracer = () => {
       if (disposed || pendingChecks.has(trigger)) return;
       const timeout = setTimeout(() => {
         pendingChecks.delete(trigger);
-        if (trigger === SESSION_TIMEOUT_TRIGGER) {
-          checkSessionActive().catch((error: unknown) => {
-            logger.warn('audio session timeout check failed', error);
-          });
-          return;
-        }
         runCheck(trigger);
       }, delayMs);
       pendingChecks.set(trigger, timeout);
@@ -128,31 +114,26 @@ export const AudioSessionDiagnosticsTracer = () => {
     let episodeAttempts = 0;
     let callAttempts = 0;
     let lastAttemptAt: number | undefined;
-    // session re-activations: a budget of their own (a successful one must
-    // leave the engine recovery its full budget)
-    let activationAttempts = 0;
-    let lastActivationAt: number | undefined;
     // the native recovery blocks (up to ~2 s): one check at a time, a trigger
     // arriving meanwhile is kept (the latest one) and checked once afterwards
     let inFlight: Promise<void> | undefined;
     let pendingTrigger: string | undefined;
-    // iOS owns the audio during an interruption (phone call, Siri, alarm): no
-    // checks until the interruption ends or the app is active again (WebRTC
-    // treats the latter as an interruption end too)
-    let interrupted = false;
-    // iOS refused to activate the session (another app holds non-mixable
-    // audio, e.g. a FaceTime or phone call): no checks until a signal says the
-    // holder is gone. A route change is the only signal when the app stays in
-    // the foreground (iPad FaceTime window, the other party hanging up): no
-    // interruption is delivered to a session that was never active.
-    let sessionRefused = false;
-    // release signals are counted: one arriving while a re-activation is
-    // pending must not be undone by that attempt's refusal (the check it
-    // scheduled would skip and no further signal may come)
-    let releaseSignals = 0;
-    const onReleaseSignal = () => {
-      sessionRefused = false;
-      releaseSignals += 1;
+
+    const readSessionState = (): IOSAudioSessionState | undefined => {
+      try {
+        return callManager.ios.getAudioSessionState();
+      } catch (error: unknown) {
+        logger.warn('failed to read the audio session state', error);
+        return undefined;
+      }
+    };
+    // iOS owns the audio during an interruption (phone call, Siri, alarm),
+    // and the ADM cannot restart its engine against an inactive session (no
+    // hardware format): native reports when the audio is back. An unreadable
+    // state does not block (the recovery checks the engine itself).
+    const isSessionUsable = () => {
+      const session = readSessionState();
+      return !session || (session.isActive && !session.isInterrupted);
     };
 
     const runCheck = (trigger: string) => {
@@ -175,10 +156,9 @@ export const AudioSessionDiagnosticsTracer = () => {
 
     const checkEngine = async (trigger: string) => {
       if (call.state.callingState !== CallingState.JOINED) return;
-      if (interrupted || sessionRefused) {
-        logger.debug(
-          `check '${trigger}' skipped, the audio is interrupted or the session is inactive`,
-        );
+      const session = readSessionState();
+      if (session?.isInterrupted) {
+        logger.debug(`check '${trigger}' skipped, the audio is interrupted`);
         return;
       }
       const wantsRecording = call.microphone.state.status === 'enabled';
@@ -197,7 +177,6 @@ export const AudioSessionDiagnosticsTracer = () => {
       };
       if (isEngineHealthy(state, wantsRecording)) {
         episodeAttempts = 0;
-        activationAttempts = 0;
         lastUnhealthyKey = undefined;
         const key = JSON.stringify(minimalState);
         if (key === lastHealthyKey) return;
@@ -214,12 +193,6 @@ export const AudioSessionDiagnosticsTracer = () => {
       const changed = unhealthyKey !== lastUnhealthyKey;
       lastUnhealthyKey = unhealthyKey;
       if (changed) {
-        let session;
-        try {
-          session = callManager.ios.getAudioSessionState();
-        } catch (error: unknown) {
-          logger.warn('failed to read the audio session state', error);
-        }
         const unhealthyState = { trigger, wantsRecording, ...state, session };
         call.tracer.trace('ios.audioRecording.state', unhealthyState);
         logger.warn(
@@ -229,63 +202,24 @@ export const AudioSessionDiagnosticsTracer = () => {
       }
 
       if (state.sessionActive === false) {
-        // the ADM cannot restart its engine against an inactive session (no
-        // hardware format) and a rejoin would build a half-initialised ADM:
-        // re-activate it (WebRTC's own re-activation on interruption end runs
-        // once), and wait for the next signal when iOS refuses
-        const sinceLastActivation =
-          lastActivationAt === undefined
-            ? Infinity
-            : Date.now() - lastActivationAt;
-        if (sinceLastActivation < ATTEMPT_INTERVAL_MS) {
-          scheduleCheck('recheck', ATTEMPT_INTERVAL_MS - sinceLastActivation);
-          return;
+        // a rejoin would build a half-initialised ADM: native re-activates a
+        // regular call's session (the system a CallKit/LCK call's) and its
+        // `sessionActivated` / `sessionReactivated` report checks again
+        if (changed) {
+          call.tracer.trace('ios.audioEngine.recovery', {
+            trigger,
+            result: 'skipped',
+            reason: 'sessionInactive',
+            attempt: episodeAttempts + 1,
+          });
         }
-        lastActivationAt = Date.now();
-        const signalsBefore = releaseSignals;
-        const reason = await reactivateSession();
-        if (disposed) return;
-        if (reason) {
-          if (changed) {
-            call.tracer.trace('ios.audioEngine.recovery', {
-              trigger,
-              result: 'skipped',
-              reason,
-              attempt: activationAttempts + 1,
-            });
-          }
-          logger.debug(`recovery '${trigger}' postponed, ${reason}`);
-          if (reason === 'sessionRefused') {
-            if (releaseSignals === signalsBefore) sessionRefused = true;
-            return;
-          }
-          // bounded re-check (no rejoin against an inactive session); later
-          // triggers (mic enabled, app active) keep checking
-          activationAttempts += 1;
-          if (activationAttempts < MAX_EPISODE_ATTEMPTS) {
-            scheduleCheck('recheck', ATTEMPT_INTERVAL_MS);
-          } else {
-            activationAttempts = 0;
-          }
-          return;
-        }
-        activationAttempts = 0;
+        logger.debug(
+          `recovery '${trigger}' postponed, the session is inactive`,
+        );
+        return;
       }
 
       await recoverEngine(trigger, wantsRecording, changed);
-    };
-
-    /** `undefined` when the session is active afterwards, else the skip reason. */
-    const reactivateSession = async () => {
-      try {
-        const active = await callManager.ios.reactivateAudioSession();
-        return active ? undefined : 'sessionInactive';
-      } catch (error: unknown) {
-        const code = String((error as { code?: unknown })?.code ?? '');
-        if (code === CANNOT_INTERRUPT_OTHERS_CODE) return 'sessionRefused';
-        logger.warn('failed to re-activate the audio session', error);
-        return 'sessionInactive';
-      }
     };
 
     const recoverEngine = async (
@@ -325,10 +259,9 @@ export const AudioSessionDiagnosticsTracer = () => {
       // the sample is stale after the awaits: a recovery with the old mic
       // intent would unmute a muted ADM (the mic toggle checks on its own)
       if (
-        interrupted ||
-        sessionRefused ||
         call.state.callingState !== CallingState.JOINED ||
-        (call.microphone.state.status === 'enabled') !== wantsRecording
+        (call.microphone.state.status === 'enabled') !== wantsRecording ||
+        !isSessionUsable()
       ) {
         logger.debug(`recovery '${trigger}' skipped, the state changed`);
         return;
@@ -370,11 +303,10 @@ export const AudioSessionDiagnosticsTracer = () => {
       episodeAttempts = 0;
       const canRejoin =
         !rejoined &&
-        !interrupted &&
-        !sessionRefused &&
         call.state.callingState === CallingState.JOINED &&
         AppState.currentState === 'active' &&
-        call.microphone.state.status === 'enabled';
+        call.microphone.state.status === 'enabled' &&
+        isSessionUsable();
       if (!canRejoin) {
         logger.warn('audio engine recovery failed, giving up', {
           result: lastResult,
@@ -426,27 +358,8 @@ export const AudioSessionDiagnosticsTracer = () => {
       if (failed) logger.warn(`audio engine recovery: ${result}`, recovery);
     };
 
-    // same name as the stream-video-swift trace; trace only, a rejoin would
-    // not activate a session that iOS refuses to activate
-    const checkSessionActive = async () => {
-      if (call.state.callingState !== CallingState.JOINED) return;
-      // CallKit activates a callingx-owned session, possibly much later
-      try {
-        if (callManager.ios.getAudioSessionState().callingxOwnsSession) return;
-      } catch (error: unknown) {
-        logger.warn('failed to read the audio session state', error);
-      }
-      const state = await AudioDeviceModule.getEngineState();
-      if (disposed || state?.sessionActive !== false) return;
-      call.tracer.trace('audio.session.timeout', {
-        category: state.sessionCategory,
-      });
-      logger.warn('the audio session is not active after joining', state);
-    };
-
     scheduleCheckRef.current = scheduleCheck;
     initialCheckScheduledRef.current = false;
-    sessionTimeoutScheduledRef.current = false;
     leftJoinedRef.current = false;
 
     // the ADM's own error lines: the actual reasons of a failed engine start
@@ -465,30 +378,43 @@ export const AudioSessionDiagnosticsTracer = () => {
     const removeDiagnosticListener =
       callManager.ios.addAudioSessionDiagnosticListener(
         (event: IOSAudioSessionDiagnosticEvent) => {
+          if (event.event === 'sessionTimeout') {
+            // same name as the stream-video-swift trace
+            call.tracer.trace('audio.session.timeout', {
+              category: event.category,
+            });
+            logger.warn('the audio session is not active after joining', event);
+            return;
+          }
           call.tracer.trace(`ios.audioSession.${event.event}`, event);
           if (event.error || event.event.endsWith('Error')) {
             logger.warn(`ios.audioSession.${event.event}`, event);
+          }
+          // delayed so the activation-driven engine start can run first. A
+          // regular call's first activation is covered by the join check.
+          if (
+            event.event === 'sessionActivated' &&
+            event.sessionOwner === 'system'
+          ) {
+            scheduleCheck('audioSessionActivated', 1000);
+          } else if (event.event === 'sessionReactivated') {
+            scheduleCheck('sessionReactivated', 1000);
           }
         },
       );
 
     // delayed so WebRTC's engine restart can run first
-    const onInterruption = (event: IOSAudioInterruptionEvent) => {
-      if (event.phase === 'began') {
-        interrupted = true;
-      } else if (event.phase === 'ended') {
-        interrupted = false;
-        onReleaseSignal();
-        scheduleCheck('interruptionEnded', 1000);
-      }
-    };
     const removeInterruptionListener =
-      callManager.ios.addAudioInterruptionListener(onInterruption);
+      callManager.ios.addAudioInterruptionListener(
+        (event: IOSAudioInterruptionEvent) => {
+          if (event.phase === 'ended') {
+            scheduleCheck('interruptionEnded', 1000);
+          }
+        },
+      );
 
     const removeRouteListener = callManager.audioDevices.addChangeListener(
       () => {
-        // the holder of a refused session released the hardware
-        onReleaseSignal();
         scheduleCheck('audioRouteChanged', 1000);
       },
     );
@@ -497,26 +423,9 @@ export const AudioSessionDiagnosticsTracer = () => {
       'change',
       (appState) => {
         if (appState !== 'active') return;
-        interrupted = false;
-        onReleaseSignal();
         scheduleCheck('appActive', 1000);
       },
     );
-
-    const callingx = getCallingxLibIfAvailable();
-    const subscriptions = callingx?.isSetup
-      ? [
-          callingx.addEventListener(
-            'didActivateAudioSession',
-            // delayed so the activation-driven engine start can run first
-            () => {
-              interrupted = false;
-              onReleaseSignal();
-              scheduleCheck('audioSessionActivated', 1000);
-            },
-          ),
-        ]
-      : [];
 
     return () => {
       disposed = true;
@@ -526,7 +435,6 @@ export const AudioSessionDiagnosticsTracer = () => {
       removeInterruptionListener();
       removeRouteListener();
       appStateSubscription.remove();
-      subscriptions.forEach((s) => s.remove());
       pendingChecks.forEach(clearTimeout);
       pendingChecks.clear();
     };
@@ -549,11 +457,6 @@ export const AudioSessionDiagnosticsTracer = () => {
     if (!scheduleCheck) return;
     const reconnected = leftJoinedRef.current;
     leftJoinedRef.current = false;
-
-    if (!sessionTimeoutScheduledRef.current) {
-      sessionTimeoutScheduledRef.current = true;
-      scheduleCheck(SESSION_TIMEOUT_TRIGGER, SESSION_TIMEOUT_MS);
-    }
 
     if (!initialCheckScheduledRef.current) {
       if (micStatus !== 'enabled') return;

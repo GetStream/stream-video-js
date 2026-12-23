@@ -164,11 +164,6 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
         }
     }
 
-    override fun reactivateAudioSession(promise: Promise) {
-        // iOS only
-        promise.resolve(false)
-    }
-
     override fun getAudioDeviceStatus(promise: Promise) {
         promise.resolve(mAudioDeviceManager.audioStatusMap())
     }

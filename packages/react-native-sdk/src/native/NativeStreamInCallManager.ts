@@ -32,13 +32,6 @@ export interface Spec extends TurboModule {
   start(): void;
   stop(): void;
 
-  /**
-   * iOS only. Re-activates the SDK-owned audio session when iOS cleared it
-   * (interruption). Resolves whether the session is active afterwards, rejects
-   * with the AVAudioSession error code (e.g. `'561017449'` while another app
-   * owns the audio). Resolves `false` on Android.
-   */
-  reactivateAudioSession(): Promise<boolean>;
   /** iOS only. */
   showAudioRoutePicker(): void;
 
@@ -63,7 +56,9 @@ export interface Spec extends TurboModule {
     options?: number;
     isActive?: boolean;
     isOtherAudioPlaying?: boolean;
-    callingxOwnsSession?: boolean;
+    /** `sdk` / `system` / `none` */
+    sessionOwner?: string;
+    isInterrupted?: boolean;
     route?: string;
     micPermission?: string;
   };
@@ -102,7 +97,9 @@ export interface Spec extends TurboModule {
     options?: number;
     isActive?: boolean;
     isOtherAudioPlaying?: boolean;
-    callingxOwnsSession?: boolean;
+    /** `sdk` / `system` / `none` */
+    sessionOwner?: string;
+    isInterrupted?: boolean;
     route?: string;
     micPermission?: string;
   }>;
