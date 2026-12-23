@@ -19,7 +19,6 @@ const flush = async () => {
 
 const setup = (initialToken = 'token-1') => {
   let appStateListener: ((state: string) => void) | undefined;
-  let logoutCallback: (() => Promise<void>) | undefined;
   const appStateSubscription = { remove: jest.fn() };
   const fcmSubscription = { remove: jest.fn() };
   const callingx = {
@@ -33,6 +32,7 @@ const setup = (initialToken = 'token-1') => {
   };
 
   let initAndroidPushToken!: typeof import('../../src/utils/push/android').initAndroidPushToken;
+  let StreamVideoRN!: typeof import('../../src/utils/StreamVideoRN').StreamVideoRN;
   jest.isolateModules(() => {
     jest.doMock('react-native', () => ({
       Platform: { OS: 'android' },
@@ -59,13 +59,28 @@ const setup = (initialToken = 'token-1') => {
     jest.doMock('../../src/utils/push/libs', () => ({
       getCallingxLibIfAvailable: () => callingx,
     }));
-    jest.doMock('../../src/utils/internal/pushLogoutCallback', () => ({
-      setPushLogoutCallback: jest.fn((fn: () => Promise<void>) => {
-        logoutCallback = fn;
-      }),
+    // StreamVideoRN is loaded for its real onPushLogout(); keep its native and push setup out.
+    jest.doMock('../../src/native/NativeStreamInCallManager', () => ({
+      __esModule: true,
+      default: undefined,
+    }));
+    jest.doMock('../../src/utils/push/setupIosVoipPushEvents', () => ({
+      setupIosVoipPushEvents: jest.fn(),
+    }));
+    jest.doMock('../../src/utils/push/setupAndroidPushEvents', () => ({
+      setupAndroidPushEvents: jest.fn(),
+    }));
+    jest.doMock('../../src/utils/push/setupCallingExpEvents', () => ({
+      setupCallingExpEvents: jest.fn(),
+    }));
+    jest.doMock('../../src/utils/push/libs/callingx', () => ({
+      extractCallingExpOptions: jest.fn(),
+      getCallingxLib: jest.fn(),
+      getCallingxLibIfAvailable: jest.fn(),
     }));
     initAndroidPushToken =
       require('../../src/utils/push/android').initAndroidPushToken;
+    StreamVideoRN = require('../../src/utils/StreamVideoRN').StreamVideoRN;
   });
 
   let unsubscribe = () => {};
@@ -81,7 +96,8 @@ const setup = (initialToken = 'token-1') => {
   return {
     init,
     setAppState,
-    logout: () => logoutCallback?.(),
+    logout: () => StreamVideoRN.onPushLogout(),
+    clearLogoutCallbacks: () => StreamVideoRN.clearPushLogoutCallbacks(),
     unsubscribe: () => unsubscribe(),
     callingx,
     client,
@@ -248,6 +264,42 @@ describe('initAndroidPushToken — foreground token sync', () => {
 
     expect(client.addDevice).toHaveBeenCalledTimes(2);
     expect(client.addDevice).toHaveBeenLastCalledWith(deviceFor('token-1'));
+  });
+
+  it('does not register the device after a logout that ran before any token was read', async () => {
+    const { init, setAppState, logout, callingx, client } = setup();
+    callingx.getFcmToken.mockResolvedValueOnce('');
+    await init();
+
+    await logout();
+    await setAppState('active');
+
+    expect(client.addDevice).not.toHaveBeenCalled();
+  });
+
+  it('removes the device once after repeated failed registrations', async () => {
+    const { init, setAppState, logout, client } = setup();
+    client.addDevice.mockRejectedValue(new Error('network'));
+    await expect(init()).rejects.toThrow('network');
+    await setAppState('active');
+    await setAppState('active');
+    expect(client.addDevice).toHaveBeenCalledTimes(3);
+
+    await logout();
+
+    expect(client.removeDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues the logout again after the logout callbacks were cleared', async () => {
+    const { init, logout, clearLogoutCallbacks, client } = setup();
+    client.addDevice.mockRejectedValueOnce(new Error('network'));
+    await expect(init()).rejects.toThrow('network');
+
+    clearLogoutCallbacks();
+    await init();
+    await logout();
+
+    expect(client.removeDevice).toHaveBeenCalledWith({ id: 'token-1' });
   });
 });
 

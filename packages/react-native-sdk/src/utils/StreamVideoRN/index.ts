@@ -1,6 +1,9 @@
 import type { RingingCallLifecycleHooks, StreamVideoConfig } from './types';
 import { setRingingCallLifecycleHooks as storeRingingCallLifecycleHooks } from '../internal/ringingCallLifecycle';
-import pushLogoutCallbacks from '../internal/pushLogoutCallback';
+import pushLogoutCallbacks, {
+  markPushLogout,
+  resetPushLogoutCallbacks,
+} from '../internal/pushLogoutCallback';
 import { setupIosVoipPushEvents } from '../push/setupIosVoipPushEvents';
 import { setupAndroidPushEvents } from '../push/setupAndroidPushEvents';
 import { setupCallingExpEvents } from '../push/setupCallingExpEvents';
@@ -172,16 +175,17 @@ export class StreamVideoRN {
    * Typically used on user logout.
    */
   static onPushLogout() {
+    markPushLogout();
     const callbacks = pushLogoutCallbacks.current;
     if (!callbacks) {
       return Promise.resolve();
     }
-    pushLogoutCallbacks.current = [];
+    resetPushLogoutCallbacks();
     return Promise.all(callbacks.map((callback) => callback())).then(() => {});
   }
 
   static clearPushLogoutCallbacks() {
-    pushLogoutCallbacks.current = [];
+    resetPushLogoutCallbacks();
   }
 
   /**

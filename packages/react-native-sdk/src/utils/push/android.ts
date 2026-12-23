@@ -2,12 +2,14 @@ import { StreamVideoClient, videoLoggerSystem } from '@stream-io/video-client';
 import { AppState, Platform } from 'react-native';
 import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import { getCallingxLibIfAvailable } from './libs';
-import { setPushLogoutCallback } from '../internal/pushLogoutCallback';
+import {
+  getPushLogoutCount,
+  setPushLogoutCallback,
+} from '../internal/pushLogoutCallback';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
 let lastFirebaseToken = { token: '', userId: '' };
-let logoutCount = 0;
 
 /** Send token to stream  */
 export async function initAndroidPushToken(
@@ -25,8 +27,8 @@ export async function initAndroidPushToken(
   }
   const logger = videoLoggerSystem.getLogger('initAndroidPushToken');
   // After onPushLogout(), don't register the device again until the next connect.
-  const logoutCountAtInit = logoutCount;
-  const isLoggedOut = () => logoutCount !== logoutCountAtInit;
+  const logoutCountAtInit = getPushLogoutCount();
+  const isLoggedOut = () => getPushLogoutCount() !== logoutCountAtInit;
   const setDeviceToken = async (token: string) => {
     if (isLoggedOut()) {
       logger.debug('Skipped sending firebase token after push logout');
@@ -48,7 +50,6 @@ export async function initAndroidPushToken(
     }
 
     setPushLogoutCallback(async () => {
-      logoutCount++;
       lastFirebaseToken = { token: '', userId: '' };
       try {
         logger.debug(`Logout removeDeviceToken: ${token}`);
@@ -56,11 +57,11 @@ export async function initAndroidPushToken(
       } catch (err) {
         logger.warn('Failed to remove firebase token from stream', err);
       }
-    });
+    }, `android:${userId}:${token}`);
 
     const push_provider_name = pushConfig.android?.pushProviderName;
     logger.debug(`sending firebase token: ${token} for userId: ${userId}`);
-    const logoutCountAtStart = logoutCount;
+    const logoutCountAtStart = getPushLogoutCount();
     await client.addDevice({
       id: token,
       push_provider: 'firebase',
@@ -69,7 +70,7 @@ export async function initAndroidPushToken(
     // Remembered only once registered, so a failed registration is retried on the next check.
     // Not remembered when a logout ran meanwhile: it removed the device, so the next login of the
     // same user must register the token again.
-    if (logoutCountAtStart === logoutCount) {
+    if (logoutCountAtStart === getPushLogoutCount()) {
       lastFirebaseToken = { token, userId };
     }
   };
