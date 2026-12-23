@@ -111,7 +111,7 @@ class NoiseCancellationProcessor extends AudioWorkletProcessor {
     try {
       this.release();
       // Synchronous: the worklet scope has no `compileStreaming`, and the
-      // module is small (~55 KB). Its memory is a fixed 32 MB.
+      // module is small (~51 KB). Its memory is a fixed 32 MB.
       const module = new WebAssembly.Module(wasmBytes);
       const engine = new WebAssembly.Instance(module, {}).exports;
       if (engine._initialize) engine._initialize();
