@@ -117,7 +117,7 @@ export function parseConnectionString(connectionString: string): Credentials {
   // callType:callId@apiKey:userToken
   // callId@apiKey:userToken (default call type)
   const connectionStringRegex =
-    /^((?<callType>[\w-]+):)?(?<callId>[\w-]+)@(?<apiKey>[a-z0-9]+):(?<userToken>[\w-.]+)$/i;
+    /^((?<callType>[\w-]+):)?(?<callId>[\w-]+)@(?<apiKey>[a-z0-9_]+):(?<userToken>[\w-.]+)$/i;
   const matches = connectionString.match(connectionStringRegex);
 
   if (!matches || !matches.groups) {

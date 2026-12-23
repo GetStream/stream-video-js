@@ -25,6 +25,8 @@ const nativeModule = {
   onNewVoipEvent: jest.fn(() => subscription),
   setShouldRejectCallWhenBusy: jest.fn(() => true),
   setupAndroid: jest.fn(() => true),
+  getRingId: jest.fn<string, [string]>(() => ''),
+  clearRingId: jest.fn<boolean, [string, string]>(() => true),
 };
 const getEnforcing = jest.fn(() => nativeModule);
 const platform = { OS: 'android' };
@@ -265,6 +267,26 @@ describe('setup (iOS)', () => {
     load().setup({ ios: { useLiveCommunicationKit: true } });
     expect(setupiOS).toHaveBeenCalledWith(
       expect.objectContaining({ useLiveCommunicationKit: true }),
+    );
+  });
+});
+
+describe('ring id', () => {
+  test('returns the stored ring id', () => {
+    nativeModule.getRingId.mockReturnValueOnce('ring-1');
+    expect(load().getRingId('default:call')).toBe('ring-1');
+    expect(nativeModule.getRingId).toHaveBeenCalledWith('default:call');
+  });
+
+  test('maps the native empty string to undefined', () => {
+    expect(load().getRingId('default:call')).toBeUndefined();
+  });
+
+  test('clears the ring id the call used', () => {
+    load().clearRingId('default:call', 'ring-1');
+    expect(nativeModule.clearRingId).toHaveBeenCalledWith(
+      'default:call',
+      'ring-1',
     );
   });
 });

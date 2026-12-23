@@ -139,6 +139,14 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         return impl.isCallTracked(callId)
     }
 
+    override fun getRingId(callId: String): String {
+        return impl.getRingId(callId)
+    }
+
+    override fun clearRingId(callId: String, ringId: String): Boolean {
+        return impl.clearRingId(callId, ringId)
+    }
+
     override fun hasRegisteredCall(): Boolean {
         return impl.hasRegisteredCall()
     }

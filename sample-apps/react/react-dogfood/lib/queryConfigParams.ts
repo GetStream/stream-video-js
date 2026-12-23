@@ -21,6 +21,11 @@ export const getQueryConfigParams = (query: NextRouter['query']) => {
     cameraOverride: query['camera'] as string | undefined,
     microphoneOverride: query['mic'] as string | undefined,
     encryptionKey: query['encryption_key'] as string | undefined,
+    // `?transcode=true` asks to join in WebRTC transcode (broadcaster) mode:
+    // publish one high-quality layer that a server-side transcoder turns into
+    // the quality ladder. Only honoured when the call type's transcoding mode
+    // is `available` and the user has the `transcode-call` capability.
+    transcodeMode: query['transcode'] === 'true',
   };
 };
 
@@ -42,6 +47,7 @@ export const applyQueryConfigParams = async (
     maxSimulcastLayers,
     cameraOverride,
     microphoneOverride,
+    transcodeMode,
   } = config;
   const { allowEncryption = false, encryptionKey } = options;
 
@@ -87,6 +93,8 @@ export const applyQueryConfigParams = async (
     e2ee.setSharedKey(SHARED_KEY_INDEX, rawKey);
     call.setE2EEManager(e2ee);
   }
+
+  if (transcodeMode) call.setTranscodeModeEnabled(true);
 
   call.updatePublishOptions({
     dangerouslyForceCodec: forceCodec,

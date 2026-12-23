@@ -55,6 +55,14 @@ override fun onNewToken(token: String) {
 }
 ```
 
+#### `gradle.properties`
+
+Adds Stream's Maven repository to `android.extraMavenRepos`. `@stream-io/react-native-webrtc` 156.0.0 and later depends on `io.getstream:stream-video-webrtc-android`, which is published there instead of Maven Central. Repositories already listed in the property are kept.
+
+```properties
+android.extraMavenRepos=[{"url":"https://stream-io-repo.com"}]
+```
+
 ### iOS
 
 ### `Info.plist`

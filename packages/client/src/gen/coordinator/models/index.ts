@@ -183,6 +183,13 @@ export interface AbsentMetric {
   reason: string;
 }
 
+export interface AcceptCallRequest {
+  /**
+   * The ring being accepted, as received in the call.ring event or push notification
+   */
+  ring_id?: string;
+}
+
 export interface AcceptCallResponse {
   /**
    * Duration of the request in milliseconds
@@ -1249,6 +1256,7 @@ export interface CallSettingsRequest {
   screensharing?: ScreensharingSettingsRequest;
   session?: SessionSettingsRequest;
   thumbnails?: ThumbnailsSettingsRequest;
+  transcoding?: TranscodingSettingsRequest;
   transcription?: TranscriptionSettingsRequest;
   video?: VideoSettingsRequest;
 }
@@ -1281,6 +1289,10 @@ export interface CallSettingsResponse {
   screensharing: ScreensharingSettingsResponse;
   session: SessionSettingsResponse;
   thumbnails: ThumbnailsSettingsResponse;
+  /**
+   * TranscodingSettings is the payload for server-side WebRTC transcoding settings
+   */
+  transcoding: TranscodingSettingsResponse;
   transcription: TranscriptionSettingsResponse;
   video: VideoSettingsResponse;
   extra_opts?: Record<string, any>;
@@ -2171,6 +2183,10 @@ export interface GetOrCreateCallResponse {
    */
   call: CallResponse;
   /**
+   * The ring this request sent, present only when the request had ring=true and a ring was sent
+   */
+  ring_id?: string;
+  /**
    * MemberResponse is the payload for a member of a call.
    */
   membership?: MemberResponse;
@@ -2473,6 +2489,14 @@ export interface JoinCallRequest {
    */
   ring?: boolean;
   /**
+   * The ring this join answers, as received in the call.ring event, push notification or ring response
+   */
+  ring_id?: string;
+  /**
+   * whether the client intends to publish a single high-quality layer for server-side transcoding; only honoured when the call's transcoding mode is available
+   */
+  transcode?: boolean;
+  /**
    * SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
    */
   unified_session_id?: string;
@@ -2502,6 +2526,10 @@ export interface JoinCallResponse {
   call: CallResponse;
   credentials: Credentials;
   stats_options: StatsOptions;
+  /**
+   * The ring this request sent, present only when the request had ring=true and a ring was sent
+   */
+  ring_id?: string;
   /**
    * MemberResponse is the payload for a member of a call.
    */
@@ -2753,6 +2781,7 @@ export const OwnCapability = {
   STOP_RAW_RECORD_CALL: 'stop-raw-record-call',
   STOP_RECORD_CALL: 'stop-record-call',
   STOP_TRANSCRIPTION_CALL: 'stop-transcription-call',
+  TRANSCODE_CALL: 'transcode-call',
   UPDATE_CALL: 'update-call',
   UPDATE_CALL_MEMBER: 'update-call-member',
   UPDATE_CALL_PERMISSIONS: 'update-call-permissions',
@@ -3589,6 +3618,10 @@ export interface RejectCallRequest {
    * Reason for rejecting the call
    */
   reason?: string;
+  /**
+   * The ring being rejected, as received in the call.ring event or push notification
+   */
+  ring_id?: string;
 }
 
 export interface RejectCallResponse {
@@ -4476,6 +4509,20 @@ export interface TimeWindow {
 export interface TrackStatsResponse {
   duration_seconds: number;
   track_type: string;
+}
+
+export interface TranscodingSettingsRequest {
+  /**
+   * Server-side WebRTC transcoding mode. One of: available, disabled, auto-on
+   */
+  mode?: 'available' | 'disabled' | 'auto-on';
+}
+
+export interface TranscodingSettingsResponse {
+  /**
+   * the resolved server-side WebRTC transcoding mode for the call
+   */
+  mode: 'available' | 'disabled' | 'auto-on';
 }
 
 export type TranscriptionLanguage =

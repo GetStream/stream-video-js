@@ -16,6 +16,7 @@ import {
   toSvcEncodings,
   toVideoLayers,
 } from '../layers';
+import { isSvcCodec } from '../codecs';
 
 describe('videoLayers', () => {
   it('should find optimal video layers', () => {
@@ -276,6 +277,77 @@ describe('videoLayers', () => {
     expect(layers[2].active).toBe(true);
     expect(layers[2].rid).toBe('f');
     expect(layers[2].scalabilityMode).toBe('L1T3');
+  });
+
+  describe('a publish option pinned to one layer (WebRTC transcode mode)', () => {
+    // The SFU pins a transcode-mode broadcaster to one spatial and one
+    // temporal layer through its publish options; useSingleLayer may be set
+    // as well for a small call. Encodings are built as Publisher.addTransceiver
+    // builds them.
+    const encodingsFor = (codec: string, useSingleLayer: boolean) => {
+      const track = new MediaStreamTrack();
+      vi.spyOn(track, 'getSettings').mockReturnValue({
+        width: 1920,
+        height: 1080,
+      });
+      const layers = computeVideoLayers(
+        track,
+        fromPartial({
+          trackType: TrackType.VIDEO,
+          codec: { name: codec },
+          bitrate: 4_000_000,
+          fps: 30,
+          videoDimension: { width: 1920, height: 1080 },
+          maxSpatialLayers: 1,
+          maxTemporalLayers: 1,
+          useSingleLayer,
+        }),
+      );
+      return isSvcCodec(codec) ? toSvcEncodings(layers) : layers;
+    };
+
+    it.each([
+      ['vp8', false],
+      ['vp8', true],
+      ['h264', false],
+      ['h264', true],
+    ])(
+      'sends one full-size simulcast encoding on %s (useSingleLayer: %s)',
+      (codec, useSingleLayer) => {
+        const encodings = encodingsFor(codec, useSingleLayer);
+        expect(encodings).toHaveLength(1);
+        expect(encodings![0]).toMatchObject({
+          active: true,
+          width: 1920,
+          height: 1080,
+          scaleResolutionDownBy: 1,
+          maxBitrate: 4_000_000,
+          maxFramerate: 30,
+        });
+        // the temporal layering of a VP8/H.264 encoding is left to the browser
+        expect(encodings![0]).not.toHaveProperty('scalabilityMode');
+      },
+    );
+
+    it.each([
+      ['vp9', false],
+      ['vp9', true],
+      ['av1', false],
+      ['av1', true],
+    ])(
+      'sends one L1T1 encoding on %s (useSingleLayer: %s)',
+      (codec, useSingleLayer) => {
+        const encodings = encodingsFor(codec, useSingleLayer);
+        expect(encodings).toHaveLength(1);
+        expect(encodings![0]).toMatchObject({
+          active: true,
+          width: 1920,
+          height: 1080,
+          maxBitrate: 4_000_000,
+          scalabilityMode: 'L1T1',
+        });
+      },
+    );
   });
 
   it('should map rids to VideoQuality', () => {

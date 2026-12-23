@@ -1,4 +1,5 @@
 import {
+  setHlsPlaybackSupportProvider,
   StreamRNVideoSDKGlobals,
   videoLoggerSystem,
 } from '@stream-io/video-client';
@@ -16,6 +17,7 @@ import {
   joinCallingxCall,
 } from './callingx/callingx';
 import { registerCallMediaEngine } from './registerMediaEngine';
+import { getHlsVideoBackend } from '../../modules/hls/hlsBackend';
 import { beforeJoin, onJoinFailed, onLeave } from './ringingCallLifecycle';
 import { callManager as publicCallManager } from '../../modules/call-manager';
 
@@ -96,6 +98,20 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     joinCall: joinCallingxCall,
     endCall: endCallingxCall,
     registerOutgoingCall: registerOutgoingCall,
+    getPushRingId: (cid) => {
+      try {
+        return CallingxModule?.getRingId(cid);
+      } catch (error) {
+        videoLoggerSystem
+          .getLogger('callingx')
+          .warn(`getPushRingId failed for ${cid}`, error);
+        return undefined;
+      }
+    },
+    releasePushRingId: (cid, ringId) =>
+      safeNativeCall('releasePushRingId', () =>
+        CallingxModule?.clearRingId(cid, ringId),
+      ),
   },
   ringingCallLifecycle: { beforeJoin, onJoinFailed, onLeave },
   callManager: {
@@ -250,4 +266,5 @@ export function registerSDKGlobals() {
   }
 
   registerCallMediaEngine();
+  setHlsPlaybackSupportProvider(() => !!getHlsVideoBackend());
 }
