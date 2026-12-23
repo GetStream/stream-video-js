@@ -61,7 +61,8 @@ export const LobbyHiFiAudio = () => {
   );
 };
 
-const useStyles = () => {
+/** Shared with the other lobby switches. */
+export const useStyles = () => {
   const {
     theme: { semantics, primitives },
   } = useTheme();

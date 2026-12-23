@@ -21,6 +21,8 @@ type AppGlobalStore = {
   e2eeKeyInput: string;
   coordinatorBaseUrl?: string;
   disableRingStatePolling?: boolean;
+  /** Android: turns off Telecom for calls that don't ring. Read when the app starts. */
+  disableTelecom?: boolean;
   showRingStateDebugPane?: boolean;
 };
 
@@ -45,6 +47,7 @@ export const {
     e2eeKeyInput: '',
     coordinatorBaseUrl: '',
     disableRingStatePolling: false,
+    disableTelecom: false,
     showRingStateDebugPane: true,
   },
   [
@@ -60,6 +63,7 @@ export const {
     'e2eeKeyInput',
     'coordinatorBaseUrl',
     'disableRingStatePolling',
+    'disableTelecom',
     'showRingStateDebugPane',
   ],
 );

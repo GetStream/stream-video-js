@@ -25,6 +25,7 @@ import { CallStats } from '../../CallStats';
 import { VideoFilters } from '../../VideoEffects';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@stream-io/video-react-native-sdk/src/components';
+import { AudioModeStatus } from './AudioModeStatus';
 
 export type DrawerOption = {
   id: string;
@@ -190,6 +191,7 @@ export const BottomControlsDrawer: React.FC<DrawerProps> = ({
     <FlatList
       data={options}
       keyExtractor={(item) => item.id}
+      ListHeaderComponent={AudioModeStatus}
       renderItem={({ item }) => (
         <TouchableOpacity style={styles.option} onPress={item.onPress}>
           {item.icon && <View style={styles.iconContainer}>{item.icon}</View>}
