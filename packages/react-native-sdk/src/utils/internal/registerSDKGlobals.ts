@@ -160,8 +160,9 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         );
       }
 
-      const stereoOutput = config?.audioRole === 'listener';
-      StreamInCallManagerNativeModule.setEnableStereoAudioOutput(stereoOutput);
+      StreamInCallManagerNativeModule.setEnableStereoAudioOutput(
+        config?.enableStereoAudioOutput ?? false,
+      );
       if (Platform.OS === 'android') {
         // The profile picked before the join. Sent every time, also for voice, so a
         // music request left by an earlier call that never started its audio is

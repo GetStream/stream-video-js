@@ -88,6 +88,9 @@ class AudioDeviceManager(
     @EndpointType
     var defaultAudioDevice = AudioDeviceEndpoint.TYPE_SPEAKER
 
+    // True plays the call as media, false as a voice call (StereoPlayback). For a communicator it
+    // also picks the audio mode (getVoiceOrMusicAudioMode). Always false when Telecom manages the
+    // call. JS sends it before every start(). Reset by stop().
     var enableStereo: Boolean = false
 
     private val mAudioManager =
@@ -176,13 +179,14 @@ class AudioDeviceManager(
 
     /**
      * The audio mode for a call routed to [endpointType] (by default the selected route):
-     * MODE_NORMAL while music mode is active, unless the route is a Bluetooth headset,
-     * whose call link (SCO) only runs in call mode. Else MODE_IN_COMMUNICATION.
+     * MODE_NORMAL while music mode or stereo playback is on, unless the route is a Bluetooth
+     * headset, whose call link (SCO) only runs in call mode. Else MODE_IN_COMMUNICATION, where
+     * some phones play a stereo call without its right side once the microphone is open.
      */
     private fun getVoiceOrMusicAudioMode(
         @EndpointType endpointType: Int? = selectedAudioDeviceEndpoint?.type
     ): Int =
-        if (isMusicModeActive() && endpointType != AudioDeviceEndpoint.TYPE_BLUETOOTH) {
+        if ((isMusicModeActive() || enableStereo) && endpointType != AudioDeviceEndpoint.TYPE_BLUETOOTH) {
             AudioManager.MODE_NORMAL
         } else {
             AudioManager.MODE_IN_COMMUNICATION

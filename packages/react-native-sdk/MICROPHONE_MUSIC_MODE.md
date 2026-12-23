@@ -21,10 +21,12 @@ It reuses the web path: the profile updates the capture constraints, then the mi
 
 Android needs one extra step. WebRTC's speech processing (`goog*` constraints) is set per audio source, but the platform layer below it belongs to the call's ADM: the `AudioRecord` source and the hardware AEC/NS. Right before the new capture, `MicrophoneManager.getStream` asks native code to switch the ADM (`globalThis.streamRNVideoSDK.callManager.setMicrophoneMusicMode`). Native code skips the request when the started call is already in that mode:
 
-| Mode  | `AudioRecord` source  | Hardware AEC/NS                               |
-| ----- | --------------------- | --------------------------------------------- |
-| Music | `MIC`                 | Off                                           |
-| Voice | `VOICE_COMMUNICATION` | On from Android 10, off for the listener role |
+| Mode  | `AudioRecord` source  | Hardware AEC/NS    |
+| ----- | --------------------- | ------------------ |
+| Music | `MIC`                 | Off                |
+| Voice | `VOICE_COMMUNICATION` | On from Android 10 |
+
+A listener call (`audioRole: 'listener'`) ignores the request: its audio mode and its microphone setup stay as the call was built.
 
 The ADM setters come from [GetStream/webrtc#112](https://github.com/GetStream/webrtc/pull/112), which needs `stream-video-webrtc-android` 145.19.0 or later. They change the running capture without recreating the ADM. When capture is idle, Android has no hardware effects to toggle yet, so the change is applied when the next recording starts.
 

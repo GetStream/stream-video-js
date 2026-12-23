@@ -35,11 +35,14 @@ The public `callManager` (`src/modules/call-manager/CallManager.ts`) is a **conf
 - `speaker` (`SpeakerManager`) — `setMute`, `setForceSpeakerphoneOn`. Routes via callingx on Telecom-managed Android.
 - `ios` (`IOSCallManager`) — iOS-only: `showDeviceSelector`, `addAudioInterruptionListener`, `addAudioSessionDiagnosticListener`, `getAudioSessionState` (both `@internal`, used by `AudioSessionDiagnosticsTracer`).
 - `start(config?)` / `stop()` — config store (see above).
+- `setStereoAudioOutput(enable)` — turns stereo playback on or off during the call (also records it in the stored config). Android: any call. iOS: a listener call only. See `enableStereoAudioOutput`.
+- `setMicrophoneMusicMode(call, enable)` — switches the call's mic between music (HiFi) and voice through `call.microphone.setAudioBitrateProfile()`. It takes the call because the profile is stored there: the join and every mic capture read it from the call.
 - `logAudioState`, `getAudioStateLog` — debug.
 
 **Config shape (`StreamInCallManagerConfig`):**
 
-- `audioRole`: `'communicator'` (default — video/voice, SDK controls routing, manual device switching supported) or `'listener'` (livestream viewing, high-quality stereo, OS controls routing).
+- `audioRole`: `'communicator'` (default — video/voice, SDK controls routing, manual device switching supported) or `'listener'` (livestream viewing, OS controls routing).
+- `enableStereoAudioOutput`: default `true` for a listener and `false` for a communicator, set only in `callManager.start()`. For a communicator, `true` switches Android playback to `USAGE_MEDIA`, runs the call in `MODE_NORMAL` (not with a Bluetooth headset) and captures with the `MIC` source; it is ignored when Telecom manages the call. iOS ignores the flag and plays in mono, and the voice filters stay on. On Android the WebRTC layer always asks for stereo output (`PeerConnectionFactoryProvider` sets `setUseStereoOutput(true)`). For a listener, `true` = stereo playback, voice filters off. `false` = voice-call playback with the filters on: mono on iOS, but Android does not force mono and can still play a stereo track in stereo. Switch it during the call with `callManager.setStereoAudioOutput(enable)`: iOS `setStereoPlayoutPreference` + `refreshStereoPlayoutState`, Android `StereoPlayback` (`updateAudioTrackUsage`: `USAGE_MEDIA` when on, WebRTC's default `USAGE_VOICE_COMMUNICATION` when off).
 - `deviceEndpointType`: `'speaker'` | `'earpiece'` — communicator-only override for the default endpoint (otherwise the client derives it from the call settings, `getRNDefaultAudioDevice`, and passes it as `defaultDevice` in the internal `start`).
 
 **iOS audio session + engine (RN-463 dead mic):**
@@ -58,7 +61,7 @@ The public `callManager` (`src/modules/call-manager/CallManager.ts`) is a **conf
 - `packages/client/src/Call.ts` — `ensureMediaFactory()` runs at the top of `doJoin()`; `hasMediaEngine` (`@internal`) is the "call is live" gate for RN-only pre-join APIs (e.g. `setAudioBitrateProfile` on iOS and for screen-share audio); `leave()` disposes.
 - `@stream-io/react-native-webrtc` — `CallFactory.create({ bypassVoiceProcessing, stereoInputEnabled })` / `factory.dispose()`.
 
-Baked in at creation (immutable per call): `bypassVoiceProcessing` is `true` when `callManager.getStoredConfig().audioRole === 'listener'` (music/livestream: hardware AEC/NS off); `stereoInputEnabled` is Android-only mic stereo capture and not currently supported. Set factory-level audio config via `callManager.start(config)` **before** `call.join()`.
+Baked in at creation (immutable per call): `bypassVoiceProcessing` is `true` for a listener unless `enableStereoAudioOutput` is `false` (stereo livestream: hardware AEC/NS off); `stereoInputEnabled` is Android-only mic stereo capture and not currently supported. Set factory-level audio config via `callManager.start(config)` **before** `call.join()`.
 
 The microphone audio profile can change mid-call on Android: `call.microphone.setAudioBitrateProfile()` recaptures the microphone, and right before the new capture `globalThis.streamRNVideoSDK.callManager.setMicrophoneMusicMode` switches the live ADM's `AudioRecord` source and hardware AEC/NS (GetStream/webrtc#112), without recreating the factory. The profile picked before join is sent at `callManager.start` (`musicMode`), before native `start()`. On iOS and for screen-share audio the profile must still be set before join. See [MICROPHONE_MUSIC_MODE.md](./MICROPHONE_MUSIC_MODE.md).
 

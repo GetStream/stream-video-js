@@ -2,6 +2,10 @@ import { TurboModuleRegistry, type TurboModule } from 'react-native';
 
 import type { EventEmitter } from 'react-native/Libraries/Types/CodegenTypes';
 
+/**
+ * Android implementation is [StreamInCallManagerModule.kt]
+ */
+
 export interface Spec extends TurboModule {
   /** `'communicator'` or `'listener'`. Must be set before `start()`. */
   setAudioRole(role: string): void;
@@ -15,13 +19,21 @@ export interface Spec extends TurboModule {
   /** Android only. Sticky for the process lifetime. */
   setDisableCommunicationModeWorkaround(disabled: boolean): void;
 
+  /**
+   * Turns stereo playback on or off. Before `start()` it sets the playback for the call. After
+   * `start()` it switches the running call.
+   *
+   * On Android it switches how the call is played: as media when on, as a voice call when off.
+   * The WebRTC layer asks for stereo output in both cases, because the `PeerConnectionFactory`
+   * is always built with `setUseStereoOutput(true)`. iOS <TODO Artem>
+   */
   setEnableStereoAudioOutput(enable: boolean): void;
 
   /**
    * Android only. Switches the live call ADM between voice and music capture:
    * the `AudioRecord` source, the hardware AEC/NS and the phone's audio mode.
    * Takes effect without recreating the ADM. Does nothing when a running call
-   * is already in that mode. Listeners keep the hardware AEC/NS off in both modes.
+   * is already in that mode, or in a listener call.
    *
    * Called from two places, both during a join:
    * - `callManager.start()` (`registerSDKGlobals.ts`), once, before `start()`, so the call

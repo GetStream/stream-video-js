@@ -119,6 +119,28 @@ class MicrophoneMusicModeTest {
     }
 
     @Test
+    fun `stereo playback changes only the microphone source`() {
+        musicMode.enableStereo(true)
+        musicMode.enableStereo(false)
+
+        verifyOrder {
+            adm.setAudioSource(AudioSource.MIC)
+            adm.setAudioSource(AudioSource.VOICE_COMMUNICATION)
+        }
+        verify(exactly = 0) { adm.setAcousticEchoCancelerEnabled(any()) }
+        verify(exactly = 0) { adm.setNoiseSuppressorEnabled(any()) }
+    }
+
+    @Test
+    fun `changing stereo playback without a live audio module does nothing`() {
+        currentAdm = null
+
+        musicMode.enableStereo(true)
+
+        verify(exactly = 0) { adm.setAudioSource(any()) }
+    }
+
+    @Test
     fun `a filter the phone doesn't have counts as set`() {
         every { JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported() } returns false
         // would fail, but must not be called

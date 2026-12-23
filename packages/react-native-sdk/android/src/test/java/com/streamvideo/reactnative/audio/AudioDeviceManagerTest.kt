@@ -125,6 +125,27 @@ class AudioDeviceManagerTest {
     }
 
     @Test
+    fun `a stereo call starts in MODE_NORMAL without the keep-alive`() {
+        manager.enableStereo = true
+
+        startCall()
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `turning music off keeps a stereo call in MODE_NORMAL`() {
+        manager.enableStereo = true
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+
+        onAudioThread { manager.requestMusicAudioMode(false) }
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
     fun `turning music on mid-call moves a speaker call to MODE_NORMAL and stops the keep-alive`() {
         startCall()
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)

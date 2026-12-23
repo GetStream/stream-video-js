@@ -44,7 +44,7 @@ internal class MicrophoneMusicMode(private val context: ReactApplicationContext)
     fun apply(music: Boolean, bypassVoiceProcessing: Boolean) {
         val adm = checkNotNull(currentAdm()) { "The call has no live audio device module." }
         // Whether the phone's built-in echo and noise filters should be on.
-        // Off for music and for listeners. For voice, on from Android 10, the same as
+        // Off for music. For voice, on from Android 10, the same as
         // when the call started.
         val effects = !bypassVoiceProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         // Effects first: a successful toggle survives the AudioRecord rebuild that
@@ -84,6 +84,11 @@ internal class MicrophoneMusicMode(private val context: ReactApplicationContext)
                 stop()
             }
         }
+    }
+
+    fun enableStereo(enabled: Boolean) {
+        val adm = currentAdm() ?: return
+        adm.audioSource = if (enabled) AudioSource.MIC else AudioSource.VOICE_COMMUNICATION
     }
 
     /** Forgets a deferred effects change. */

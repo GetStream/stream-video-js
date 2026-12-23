@@ -11,7 +11,11 @@ import type {
   AudioEndpoint as CallingxAudioEndpoint,
   AudioEndpointsSnapshot as CallingxAudioSnapshot,
 } from '@stream-io/react-native-callingx';
-import { videoLoggerSystem } from '@stream-io/video-client';
+import {
+  type Call,
+  SfuModels,
+  videoLoggerSystem,
+} from '@stream-io/video-client';
 import { getCallingxLibIfAvailable } from '../../utils/push/libs';
 import NativeManager from '../../native/NativeStreamInCallManager';
 
@@ -357,8 +361,16 @@ export class CallManager {
    * It prioritizes low latency and allows manual audio device switching.
    * Audio routing is controlled by the SDK.
    * - `'listener'`: For use cases like livestream viewing.
-   * It prioritizes high-quality stereo audio streaming.
    * Audio routing is controlled by the OS, and manual switching is not supported.
+   * Playback is stereo unless `enableStereoAudioOutput` is `false`.
+   *
+   * @param config.enableStereoAudioOutput Whether to play the call in stereo. To change it during
+   * the call, use {@link setStereoAudioOutput}.
+   * - `'listener'`: defaults to `true`, with the phone's echo and noise filters off. `false` plays
+   * the call like a voice call: in mono on iOS, while Android can still play stereo audio in
+   * stereo.
+   * - `'communicator'`: defaults to `false`. On Android, `true` plays the call as media instead of
+   * as a voice call; the phone's echo and noise filters stay on. iOS ignores it and plays in mono.
    *
    * @param config.deviceEndpointType Overrides the default audio device endpoint. When omitted,
    * the SDK uses the device derived from the call settings. It can be one of the following:
@@ -366,11 +378,73 @@ export class CallManager {
    * - `'earpiece'`: For voice-only mobile call type scenarios.
    */
   start = (config?: StreamInCallManagerConfig): void => {
-    this.storedConfig = config;
+    // the only place the stereo default is set
+    if (!config) {
+      this.storedConfig = undefined;
+    } else if (config.audioRole === 'listener') {
+      this.storedConfig = {
+        ...config,
+        enableStereoAudioOutput: config.enableStereoAudioOutput ?? true,
+      };
+    } else {
+      // communicator
+      this.storedConfig = {
+        ...config,
+        enableStereoAudioOutput: config.enableStereoAudioOutput ?? false,
+      };
+    }
     videoLoggerSystem
       .getLogger('CallManager')
-      .debug('start: stored call manager config', { config });
+      .debug('start: stored call manager config', {
+        config: this.storedConfig,
+      });
   };
+
+  /**
+   * Turns stereo playback on or off during the call. Before the join, it only records the choice
+   * for the next call. Call {@link start} first: without it, this does nothing.
+   *
+   * On Android, `true` plays the call as media and `false` plays it like a voice call, which can
+   * still play stereo audio in stereo. On iOS it works in a listener call only, and `false` plays
+   * in mono.
+   *
+   * @param enable `true` for stereo playback.
+   */
+  setStereoAudioOutput = (enable: boolean): void => {
+    if (!this.storedConfig) {
+      videoLoggerSystem
+        .getLogger('CallManager')
+        .warn('setStereoAudioOutput: ignored, call callManager.start() first');
+      return;
+    }
+    this.storedConfig = {
+      ...this.storedConfig,
+      enableStereoAudioOutput: enable,
+    };
+    safeNativeCall('setStereoAudioOutput', () =>
+      NativeManager.setEnableStereoAudioOutput(enable),
+    );
+  };
+
+  /**
+   * Switches the microphone of the given call between music (HiFi) and voice, through
+   * `call.microphone.setAudioBitrateProfile()`.
+   *
+   * Before the join, it saves the choice, and the join applies it. During the call it works on
+   * Android only.
+   *
+   * The promise rejects when HiFi audio is not enabled for the call, on iOS after the join, when
+   * Android Telecom handles the call, or when the microphone cannot be captured again.
+   *
+   * @param call The call whose microphone to switch.
+   * @param enable `true` for music, `false` for voice.
+   */
+  setMicrophoneMusicMode = (call: Call, enable: boolean): Promise<void> =>
+    call.microphone.setAudioBitrateProfile(
+      enable
+        ? SfuModels.AudioBitrateProfile.MUSIC_HIGH_QUALITY
+        : SfuModels.AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
 
   /**
    * Clears the stored audio config.

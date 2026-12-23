@@ -5,6 +5,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.streamvideo.reactnative.audio.AudioDeviceManager
 import com.streamvideo.reactnative.audio.MicrophoneMusicMode
+import com.streamvideo.reactnative.audio.StereoPlayback
 import com.streamvideo.reactnative.audio.utils.CallAudioRole
 import com.streamvideo.reactnative.util.SoundPlayer
 import io.mockk.Runs
@@ -19,6 +20,8 @@ import io.mockk.verifyOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +34,9 @@ import org.robolectric.annotation.Config
  * Tests for [StreamInCallManagerModule.setMicrophoneMusicMode]: what it asks the audio
  * device manager (the audio mode) and [MicrophoneMusicMode] (the microphone) to do, when it
  * skips the work, and how it puts the audio mode back when the microphone can't switch.
- * Both are MockK constructor mocks.
+ * Also [StreamInCallManagerModule.setEnableStereoAudioOutput]: when a listener call's
+ * stereo playback is turned on or off ([StereoPlayback]).
+ * All three are MockK constructor mocks.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -43,11 +48,15 @@ class StreamInCallManagerModuleTest {
     /** What the mocked audio device manager reports as asked for. */
     private var musicRequested = false
 
+    /** The mocked audio device manager's stereo flag. */
+    private var stereo = false
+
     @Before
     fun setUp() {
         mockkConstructor(
             AudioDeviceManager::class,
             MicrophoneMusicMode::class,
+            StereoPlayback::class,
             SoundPlayer::class,
         )
         every { anyConstructed<AudioDeviceManager>().musicAudioModeRequested } answers { musicRequested }
@@ -60,6 +69,9 @@ class StreamInCallManagerModuleTest {
         every { anyConstructed<AudioDeviceManager>().setMicrophoneMute(any()) } just Runs
         every { anyConstructed<MicrophoneMusicMode>().apply(any(), any()) } just Runs
         every { anyConstructed<MicrophoneMusicMode>().stop() } just Runs
+        every { anyConstructed<AudioDeviceManager>().enableStereo } answers { stereo }
+        every { anyConstructed<AudioDeviceManager>().enableStereo = any() } answers { stereo = firstArg() }
+        every { anyConstructed<StereoPlayback>().apply(any()) } just Runs
 
         val app = RuntimeEnvironment.getApplication()
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -99,13 +111,150 @@ class StreamInCallManagerModuleTest {
     }
 
     @Test
-    fun `voice keeps the voice filters off for a listener`() {
+    fun `a listener call leaves the microphone and the audio mode alone`() {
         every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
 
+        module.setMicrophoneMusicMode(false, promise) // sent by every join
+        drainAudioThread()
+        verify { promise.resolve(null) }
+        startCall() // clears the promise mock
+        module.setMicrophoneMusicMode(true, promise)
+        drainAudioThread()
+
+        verify(exactly = 0) { anyConstructed<AudioDeviceManager>().requestMusicAudioMode(any()) }
+        verify(exactly = 0) { anyConstructed<MicrophoneMusicMode>().apply(any(), any()) }
+        verify { promise.resolve(null) }
+    }
+
+    @Test
+    fun `a stereo listener call starts its playback in stereo`() {
+        every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
+        // the order JS uses at join: setEnableStereoAudioOutput(), then start()
+        module.setEnableStereoAudioOutput(true)
+        module.start()
+        drainAudioThread()
+
+        verifyOrder {
+            anyConstructed<AudioDeviceManager>().start(any())
+            anyConstructed<StereoPlayback>().apply(true)
+        }
+    }
+
+    @Test
+    fun `a listener call with stereo off leaves the playback as WebRTC sets it`() {
+        every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
+        module.setEnableStereoAudioOutput(false)
+        startCall()
+
+        verify(exactly = 0) { anyConstructed<StereoPlayback>().apply(any()) }
+    }
+
+    @Test
+    fun `a communicator turns stereo on and off during the call`() {
+        startCall()
+        verify(exactly = 0) { anyConstructed<StereoPlayback>().apply(any()) }
+
+        module.setEnableStereoAudioOutput(true)
+        module.setEnableStereoAudioOutput(false)
+        drainAudioThread()
+
+        verifyOrder {
+            anyConstructed<StereoPlayback>().apply(true)
+            anyConstructed<StereoPlayback>().apply(false)
+        }
+        assertFalse(stereo)
+    }
+
+    @Test
+    fun `a listener turns stereo on and off during the call`() {
+        every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
+        startCall()
+
+        module.setEnableStereoAudioOutput(true)
+        module.setEnableStereoAudioOutput(false)
+        drainAudioThread()
+
+        verifyOrder {
+            anyConstructed<StereoPlayback>().apply(true)
+            anyConstructed<StereoPlayback>().apply(false)
+        }
+        assertFalse(stereo)
+    }
+
+    @Test
+    fun `asking a listener for the playback it already has changes nothing`() {
+        every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
+        module.setEnableStereoAudioOutput(true)
+        startCall()
+
+        module.setEnableStereoAudioOutput(true)
+        drainAudioThread()
+
+        // only the one from start()
+        verify(exactly = 1) { anyConstructed<StereoPlayback>().apply(any()) }
+    }
+
+    @Test
+    fun `stereo is ignored when Telecom manages the call`() {
+        every { anyConstructed<AudioDeviceManager>().telecomManagedMode } returns true
+
+        // before the call starts, then during the call
+        module.setEnableStereoAudioOutput(true)
+        startCall()
+        module.setEnableStereoAudioOutput(true)
+        drainAudioThread()
+
+        verify(exactly = 0) { anyConstructed<StereoPlayback>().apply(any()) }
+        assertFalse(stereo)
+    }
+
+    @Test
+    fun `stereo picked in the lobby is forgotten when Telecom manages the call`() {
+        module.setEnableStereoAudioOutput(true)
+        drainAudioThread()
+        assertTrue(stereo)
+
+        // at join, JS first says that Telecom manages the call, then sends the stereo choice again
+        every { anyConstructed<AudioDeviceManager>().telecomManagedMode } returns true
+        module.setEnableStereoAudioOutput(true)
+        startCall()
+
+        assertFalse(stereo)
+        verify(exactly = 0) { anyConstructed<StereoPlayback>().apply(any()) }
+    }
+
+    @Test
+    fun `a call that starts in stereo uses the music microphone with the voice filters on`() {
+        module.setEnableStereoAudioOutput(true)
         module.setMicrophoneMusicMode(false, promise)
         drainAudioThread()
 
-        verify { anyConstructed<MicrophoneMusicMode>().apply(false, true) }
+        verify { anyConstructed<MicrophoneMusicMode>().apply(true, false) }
+    }
+
+    @Test
+    fun `turning stereo off while music is on keeps the music microphone`() {
+        every { anyConstructed<MicrophoneMusicMode>().enableStereo(any()) } just Runs
+        startCall()
+        musicRequested = true
+        stereo = true
+
+        module.setEnableStereoAudioOutput(false)
+        drainAudioThread()
+
+        verify { anyConstructed<AudioDeviceManager>().requestMusicAudioMode(true) }
+        verify { anyConstructed<MicrophoneMusicMode>().enableStereo(true) }
+    }
+
+    @Test
+    fun `before the call starts, stereo is only recorded`() {
+        every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
+
+        module.setEnableStereoAudioOutput(true)
+        drainAudioThread()
+
+        verify(exactly = 0) { anyConstructed<StereoPlayback>().apply(any()) }
+        assertTrue(stereo)
     }
 
     @Test
