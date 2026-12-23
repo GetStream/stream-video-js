@@ -73,6 +73,20 @@ export const StreamVideo = (props: PropsWithChildren<StreamVideoProps>) => {
     });
   }, [client]);
 
+  /**
+   * Holds the coordinator WebSocket only while the device has no network at all.
+   * Internet reachability is left out: its check can fail on networks that work.
+   */
+  useEffect(() => {
+    const { network } = client.streamClient;
+    network.setStatusReporter((report) =>
+      NetInfo.addEventListener(({ isConnected }) => {
+        if (isConnected !== null) report(isConnected);
+      }),
+    );
+    return () => network.setStatusReporter(undefined);
+  }, [client]);
+
   return (
     <StreamVideoProvider client={client}>
       <TranslationProvider value={translationContext}>

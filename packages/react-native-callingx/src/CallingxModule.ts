@@ -295,6 +295,14 @@ class CallingxModule implements ICallingxModule {
     return NativeCallingModule.isCallTracked(callId);
   };
 
+  getRingId = (callId: string): string | undefined => {
+    return NativeCallingModule.getRingId(callId) || undefined;
+  };
+
+  clearRingId = (callId: string, ringId: string): void => {
+    NativeCallingModule.clearRingId(callId, ringId);
+  };
+
   hasRegisteredCall = (): boolean => {
     return NativeCallingModule.hasRegisteredCall();
   };

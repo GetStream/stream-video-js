@@ -1,6 +1,8 @@
 import type { Call } from '@stream-io/video-react-native-sdk';
 import {
   HostLivestream,
+  HostLivestreamTopView,
+  type HostLivestreamTopViewProps,
   StreamCall,
   useConnectedUser,
   useStreamVideoClient,
@@ -11,6 +13,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { LiveStreamParamList } from '../../../types';
 import { Text, View } from 'react-native';
 import { HostLivestreamMediaControls } from '../../components/LiveStream/HostLivestreamMediaControls';
+import { TranscodeModeStatus } from '../../components/LiveStream/TranscodeModeStatus';
 import type { BottomSheetWrapperMethods } from './BottomSheetChatWrapper';
 import BottomSheetChatWrapper from './BottomSheetChatWrapper';
 
@@ -29,7 +32,7 @@ export const HostLiveStreamScreen = ({
   const bottomSheetWrapperRef = useRef<BottomSheetWrapperMethods>(null);
 
   const {
-    params: { callId },
+    params: { callId, transcodeMode = false },
   } = route;
   const connectedUser = useConnectedUser();
   const {
@@ -49,7 +52,8 @@ export const HostLiveStreamScreen = ({
         if (!(call && connectedUser)) {
           return;
         }
-        await call?.join({
+        call.setTranscodeModeEnabled(transcodeMode);
+        await call.join({
           create: true,
           data: {
             members: [{ user_id: connectedUser.id, role: 'host' }],
@@ -69,7 +73,7 @@ export const HostLiveStreamScreen = ({
     };
 
     getOrCreateCall();
-  }, [call, connectedUser, navigation]);
+  }, [call, connectedUser, navigation, transcodeMode]);
 
   const CustomHostLivestreamMediaControls = useCallback(() => {
     return (
@@ -104,7 +108,13 @@ export const HostLiveStreamScreen = ({
       >
         <View style={{ flex: 1, backgroundColor: semantics.backgroundCoreApp }}>
           <HostLivestream
-            HostLivestreamTopView={headerFooterHidden ? null : undefined}
+            HostLivestreamTopView={
+              headerFooterHidden
+                ? null
+                : transcodeMode
+                  ? TopViewWithTranscodeStatus
+                  : undefined
+            }
             // LivestreamMediaControls={CustomHostLivestreamMediaControls}
             onEndStreamHandler={() => {
               call.leave();
@@ -116,3 +126,14 @@ export const HostLiveStreamScreen = ({
     </StreamCall>
   );
 };
+
+/**
+ * The default top view with the transcode status below it. `onLayout` is not
+ * forwarded, so `HostLivestream` measures the top view with the status line.
+ */
+const TopViewWithTranscodeStatus = (props: HostLivestreamTopViewProps) => (
+  <View>
+    <HostLivestreamTopView {...props} onLayout={undefined} />
+    <TranscodeModeStatus />
+  </View>
+);

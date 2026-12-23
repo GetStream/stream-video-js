@@ -4,7 +4,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import { StreamVideoClient } from '../StreamVideoClient';
 import 'dotenv/config';
 import { StreamClient } from '@stream-io/node-sdk';
-import { generateUUIDv4, sleep } from '../coordinator/connection/utils';
+import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { CallingState } from '../store';
 import type { Dispatcher } from '../rtc';
 import type { Call } from '../Call';
@@ -30,8 +30,10 @@ beforeEach(async () => {
     user: { id: 'jane' },
   });
 
-  await sleep(50);
-  await client.streamClient.wsPromise;
+  await vi.waitUntil(() => client.state.connectedUser, {
+    timeout: 15000,
+    interval: 50,
+  });
 });
 
 it('can get a call', async () => {

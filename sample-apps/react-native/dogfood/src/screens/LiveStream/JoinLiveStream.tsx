@@ -46,9 +46,10 @@ export const JoinLiveStream = ({
     mode === 'host' ? randomId() : '',
   );
   const [enableHlsPlayback, setEnableHlsPlayback] = useState(false);
+  const [transcodeMode, setTranscodeMode] = useState(false);
 
   const enterBackstageHandler = () => {
-    navigation.navigate('HostLiveStream', { callId });
+    navigation.navigate('HostLiveStream', { callId, transcodeMode });
   };
 
   const joinLiveStreamHandler = () => {
@@ -129,13 +130,29 @@ export const JoinLiveStream = ({
             )}
           </View>
         </View>
+        {isHost && (
+          <View style={styles.toggle}>
+            <View style={styles.toggleText}>
+              <Text style={styles.toggleLabel}>
+                {t('joinLivestream.transcode.label', 'Transcode mode')}
+              </Text>
+              <Text style={styles.toggleDescription}>
+                {t(
+                  'joinLivestream.transcode.description',
+                  'Publish one high-quality layer; the server builds the quality ladder. Applies only when the call type allows it',
+                )}
+              </Text>
+            </View>
+            <Switch value={transcodeMode} onValueChange={setTranscodeMode} />
+          </View>
+        )}
         {!isHost && (
-          <View style={styles.hlsToggle}>
-            <View style={styles.hlsToggleText}>
-              <Text style={styles.hlsToggleLabel}>
+          <View style={styles.toggle}>
+            <View style={styles.toggleText}>
+              <Text style={styles.toggleLabel}>
                 {t('joinLivestream.hls.label', 'Prefer HLS playback')}
               </Text>
-              <Text style={styles.hlsToggleDescription}>
+              <Text style={styles.toggleDescription}>
                 {t(
                   'joinLivestream.hls.description',
                   'The server decides at join time, from the call type settings',
@@ -237,20 +254,20 @@ const useStyles = () => {
         buttonContainer: {
           marginTop: primitives.spacingMd,
         },
-        hlsToggle: {
+        toggle: {
           flexDirection: 'row',
           alignItems: 'center',
           marginTop: primitives.spacingMd,
         },
-        hlsToggleText: {
+        toggleText: {
           flex: 1,
           marginRight: primitives.spacingMd,
         },
-        hlsToggleLabel: {
+        toggleLabel: {
           color: semantics.textPrimary,
           fontSize: 16,
         },
-        hlsToggleDescription: {
+        toggleDescription: {
           color: semantics.textSecondary,
           fontSize: 12,
         },

@@ -484,7 +484,6 @@ export class Call {
       (trackType) => !!this.publisher?.isPublishing(trackType),
     );
     this.blockedAudioTracker = new BlockedAudioTracker(this.tracer);
-    this.leaveCallHooks.add(this.blockedAudioTracker.reset);
 
     if (typeof document !== 'undefined') {
       this.audioBindingsWatchdog = new AudioBindingsWatchdog(
@@ -962,12 +961,24 @@ export class Call {
       this.reconnectReason = '';
       this.reconnectAttempts = 0;
 
-      // Call all leave call hooks, e.g. to clean up global event handlers
+      this.blockedAudioTracker.reset();
+      // Call all leave call hooks, e.g. to clean up global event handlers.
+      // They belong to this join: a reused call registers its own again.
       this.leaveCallHooks.forEach((hook) => hook());
+      this.leaveCallHooks.clear();
       this.initialized = false;
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
       this.unifiedSessionId = undefined;
+      // the ring is over: release a push copy of its id (e.g. one that came
+      // with the call.ring event). Never look the store up here: it may
+      // already hold a newer ring's id.
+      if (this.currentRingId) {
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          this.currentRingId,
+        );
+      }
       this.currentRingId = undefined;
       this.ringingSubject.next(false);
       this.cancelAutoDrop();
@@ -1070,6 +1081,24 @@ export class Call {
     if (next === this.currentRingId) return;
     this.logger.debug(next ? `Ring id set: ${next}` : 'Ring id cleared');
     this.currentRingId = next;
+  };
+
+  private resolveRingId = (): string | undefined => {
+    if (!this.currentRingId && this.ringing && !this.isCreatedByMe) {
+      const pushRingId = globalThis.streamRNVideoSDK?.callingX?.getPushRingId?.(
+        this.cid,
+      );
+      // never `setRingId(undefined)`: that clears the id
+      if (pushRingId) {
+        this.setRingId(pushRingId);
+        // the call owns it now: release it so no later call adopts it
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          pushRingId,
+        );
+      }
+    }
+    return this.currentRingId;
   };
 
   /**
@@ -1281,7 +1310,7 @@ export class Call {
    */
   accept = async () => {
     // read now: a leave that follows clears it before the request is sent
-    const ring_id = this.currentRingId;
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.accept', '');
       return ring_id ? this.api.accept({ ring_id }) : this.api.accept();
@@ -1303,7 +1332,7 @@ export class Call {
   } = {}) => {
     // read now: `leave({ reject: true })` doesn't wait for the reject and
     // clears it before the request is sent
-    const ring_id = this.currentRingId;
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
       return this.api.reject(ring_id ? { reason, ring_id } : { reason });
@@ -2265,7 +2294,8 @@ export class Call {
       this.enableHlsPlayback &&
       isHlsPlaybackSupported();
 
-    const ringId = this.currentRingId;
+    // a join that rings must not adopt a stale ring id from a push
+    const ringId = data?.ring ? this.currentRingId : this.resolveRingId();
     const request: JoinCallRequest = {
       ...data,
       ...(ringId && { ring_id: ringId }),
@@ -2758,6 +2788,7 @@ export class Call {
     await this.restorePublishedTracks();
     if (this.leaveGeneration !== reconnectLeaveGeneration) return;
     this.restoreSubscribedTracks();
+    this.syncPublishedTracks();
     this.sfuStatsReporter?.sendReconnectionTime(
       WebsocketReconnectStrategy.REJOIN,
       (Date.now() - reconnectStartTime) / 1000,
@@ -3088,10 +3119,11 @@ export class Call {
   };
 
   /**
-   * Brings the published tracks in line with the devices after a FAST or
-   * MIGRATE reconnect, which keep or restore the publisher as it was: a
-   * device enabled in between is published, and the mute state kept in
-   * between is sent.
+   * Brings the published tracks in line with the devices after a reconnect:
+   * a device enabled while the call wasn't JOINED is published, and the mute
+   * state kept in between is sent (a REJOIN has dropped it already). A
+   * REJOIN restores only the track types published before, so it needs
+   * this as well.
    * Runs in the background, as a device may wait for user input (a screen
    * share picker, a permission prompt) before it settles.
    */

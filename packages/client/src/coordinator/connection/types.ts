@@ -1,9 +1,5 @@
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
-import type {
-  ConnectedEvent,
-  TimestampNS,
-  VideoEvent,
-} from '../../gen/coordinator';
+import type { ConnectedEvent, VideoEvent } from '../../gen/coordinator';
 import type { UserRequest } from '../../gen/shims';
 import type { RequestMetadata } from './api-client';
 import type { AllSfuEvents } from '../../rtc';
@@ -50,9 +46,11 @@ export type APIErrorResponse = {
 
 /**
  * A standard `Error` augmented with the metadata that the coordinator
- * WebSocket connection layer attaches to rejection causes.
- * `isWSFailure: true` marks transient/retriable failures; absent or `false`
- * indicates a permanent failure that should not be retried.
+ * WebSocket connection layer attached to rejection causes.
+ *
+ * @deprecated Nothing produces it any more. `connectUser()` rejects with an
+ * `Error` whose message is a JSON summary and whose `cause` is the
+ * WebSocket's error.
  */
 export type WSConnectionError = Error & {
   code?: string | number;
@@ -177,20 +175,14 @@ export type DeviceDisconnectedEvent = {
   kind: MediaDeviceKind;
 };
 
-export type StreamVideoEvent = (
+export type StreamVideoEvent =
   | VideoEvent
   | NetworkChangedEvent
   | ConnectionChangedEvent
   | TransportChangedEvent
   | ConnectionRecoveredEvent
   | MicCaptureReportEvent
-  | DeviceDisconnectedEvent
-) & {
-  /**
-   * When this client received the frame, as a unix-nanosecond timestamp.
-   */
-  received_at?: TimestampNS;
-};
+  | DeviceDisconnectedEvent;
 
 // TODO: we should use WSCallEvent here but that needs fixing
 export type StreamCallEvent = Extract<StreamVideoEvent, { call_cid: string }>;
@@ -273,12 +265,6 @@ export type StreamClientOptions = Partial<AxiosRequestConfig> & {
    * persist even if connectUser call fails.
    */
   persistUserOnConnectionFailure?: boolean;
-
-  /**
-   * The WebSocket implementation to use. This is mainly useful for testing.
-   * In Node.js environment, you can use the `ws` package.
-   */
-  WebSocketImpl?: typeof WebSocket;
 
   /**
    * Create Web Worker to initiate timer events like health checks. Can possibly prevent

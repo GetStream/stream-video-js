@@ -5,6 +5,7 @@ import android.os.Bundle
 import com.google.firebase.messaging.RemoteMessage
 import io.getstream.rn.callingx.notifications.NotificationsConfig
 import io.getstream.rn.callingx.utils.LifecycleListener
+import io.getstream.rn.callingx.utils.RingIdStore
 import io.getstream.rn.callingx.utils.SettingsStore
 
 
@@ -83,6 +84,8 @@ object StreamMessagingHelper {
       debugLog(TAG, "missing call_cid for call.ring, skipping CallService start")
       return
     }
+
+    RingIdStore.put(callCid, data[RingIdStore.KEY_RING_ID])
 
     val extras = Bundle().apply { data.forEach { (key, value) -> putString(key, value) } }
     CallEventBus.publish(CallEvent(CallingxModuleImpl.CALL_RING_PUSH_ACTION, extras))

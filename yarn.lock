@@ -6127,6 +6127,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@remix-run/route-pattern@npm:^0.22.1":
+  version: 0.22.1
+  resolution: "@remix-run/route-pattern@npm:0.22.1"
+  checksum: 10/fed750fab46bf5cc541c333bb248f9c56a59dd1e06a64f5496b2122d89a7eefd7f59d6cdc7939f132fc65f0b8027020777f29c9e54dbe28b0234994e582073bb
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-android-arm-eabi@npm:1.5.1":
   version: 1.5.1
   resolution: "@rolldown/binding-android-arm-eabi@npm:1.5.1"
@@ -7080,7 +7087,7 @@ __metadata:
     "@vitejs/plugin-react": "npm:^6.1.2"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
-    react-router: "npm:^8.3.0"
+    react-router: "npm:^8.5.1"
     typescript: "npm:^6.0.3"
     vite: "npm:^8.4.4"
   languageName: unknown
@@ -7155,7 +7162,7 @@ __metadata:
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
@@ -7215,7 +7222,7 @@ __metadata:
     hls.js: "npm:^1.6.16"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
-    react-router: "npm:^8.3.0"
+    react-router: "npm:^8.5.1"
     typescript: "npm:^6.0.3"
     vite: "npm:^8.4.4"
   languageName: unknown
@@ -7245,7 +7252,7 @@ __metadata:
     nanoid: "npm:^5.1.16"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
-    react-router: "npm:^8.3.0"
+    react-router: "npm:^8.5.1"
     sass: "npm:^1.102.0"
     stream-chat: "npm:^10.0.2"
     stream-chat-react: "npm:^15.0.1"
@@ -7276,7 +7283,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
     jest: "npm:^29.7.0"
@@ -7299,7 +7306,7 @@ __metadata:
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
     "@types/react": "npm:^19.3.0"
@@ -7317,15 +7324,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@stream-io/react-native-webrtc@npm:156.0.1":
-  version: 156.0.1
-  resolution: "@stream-io/react-native-webrtc@npm:156.0.1"
+"@stream-io/react-native-webrtc@npm:156.0.2":
+  version: 156.0.2
+  resolution: "@stream-io/react-native-webrtc@npm:156.0.2"
   dependencies:
     base64-js: "npm:^1.5.1"
     debug: "npm:^4.4.3"
   peerDependencies:
     react-native: ">=0.73.0"
-  checksum: 10/e8a3c376385822f525970cb7d90b1358d20df5ca0280a1d10ca21a8c60cbede35104ff93a83559f8c4e557a7d0e6c56aa6f8b205995d2ff40ceec967ef5f8179
+  checksum: 10/387c4d829f0fbef63e772db46ffa225167c8360031d5cf3c53a4aa2472d0d06feb4b6725fe187021c4292ad37db6d17ee57c0c85b685f1646c2d3b86fe007f18
   languageName: node
   linkType: hard
 
@@ -7341,6 +7348,18 @@ __metadata:
     use-sync-external-store:
       optional: true
   checksum: 10/7449e428f23f1c2cd07ff9b923a50840bf8a8300473208eda4eafca7d271d0f67ecfefe64568491dcc6a4873cbc74bcd3258278606b95eb24372729a0a262a9e
+  languageName: node
+  linkType: hard
+
+"@stream-io/state-store@npm:^1.4.1":
+  version: 1.4.1
+  resolution: "@stream-io/state-store@npm:1.4.1"
+  peerDependencies:
+    react: ^17 || ^18 || ^19
+  peerDependenciesMeta:
+    react:
+      optional: true
+  checksum: 10/3e578cfffb2f0ce1735800612de3eb63792877f35ccd120f66cf7d2f7067c87a450e133f18ec674b58c67813b19ec92e61531e7add53ba5ba89df705acc9e381
   languageName: node
   linkType: hard
 
@@ -7383,14 +7402,15 @@ __metadata:
     "@stream-io/logger": "npm:^2.1.0"
     "@stream-io/node-sdk": "npm:^0.8.13"
     "@stream-io/worker-timer": "npm:^1.3.0"
+    "@stream-io/ws": "npm:^0.6.0"
     "@total-typescript/shoehorn": "npm:^0.1.2"
     "@types/node": "npm:^26.6.5"
     "@types/sdp-transform": "npm:^2.15.0"
     "@types/ua-parser-js": "npm:^0.7.39"
     "@vitest/coverage-v8": "npm:^5.0.5"
-    axios: "npm:^1.20.0"
+    axios: "npm:^1.21.0"
     dotenv: "npm:^16.6.1"
-    happy-dom: "npm:^20.11.1"
+    happy-dom: "npm:^21.0.4"
     prettier: "npm:^3.9.6"
     rimraf: "npm:^6.1.3"
     rollup: "npm:^4.64.8"
@@ -7425,7 +7445,7 @@ __metadata:
     "@babel/core": "npm:^7.29.7"
     "@react-native/babel-preset": "npm:0.88.0"
     "@react-native/jest-preset": "npm:0.88.0"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^26.6.5"
     jest: "npm:^29.7.0"
@@ -7528,7 +7548,7 @@ __metadata:
     "@types/react": "npm:~19.3.0"
     "@types/react-dom": "npm:~19.3.0"
     "@types/yargs": "npm:^17.0.35"
-    axios: "npm:^1.20.0"
+    axios: "npm:^1.21.0"
     babel-plugin-react-compiler: "npm:^1.0.0"
     chart.js: "npm:^4.5.1"
     clsx: "npm:^2.1.1"
@@ -7585,14 +7605,14 @@ __metadata:
     "@react-navigation/native-stack": "npm:^7.21.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@testing-library/react-native": "npm:13.3.3"
     "@types/jest": "npm:^29.5.14"
     "@types/react": "npm:^19.3.0"
     "@types/react-test-renderer": "npm:^19.3.0"
-    axios: "npm:^1.20.0"
+    axios: "npm:^1.21.0"
     babel-jest: "npm:^29.7.0"
     babel-plugin-react-compiler: "npm:^1.0.0"
     detox: "npm:^20.51.4"
@@ -7643,7 +7663,7 @@ __metadata:
     "@react-native-community/netinfo": "npm:12.0.1"
     "@react-native/metro-config": "npm:^0.88.0"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-react-native-sdk": "workspace:^"
     "@types/react": "npm:~19.3.0"
     expo: "npm:~58.0.14"
@@ -7686,7 +7706,7 @@ __metadata:
     "@stream-io/i18n": "npm:^1.1.0"
     "@stream-io/noise-cancellation-react-native": "workspace:^"
     "@stream-io/react-native-callingx": "workspace:^"
-    "@stream-io/react-native-webrtc": "npm:156.0.1"
+    "@stream-io/react-native-webrtc": "npm:156.0.2"
     "@stream-io/video-client": "workspace:*"
     "@stream-io/video-filters-react-native": "workspace:^"
     "@stream-io/video-react-bindings": "workspace:*"
@@ -7792,6 +7812,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@stream-io/ws@npm:^0.6.0":
+  version: 0.6.0
+  resolution: "@stream-io/ws@npm:0.6.0"
+  dependencies:
+    "@stream-io/logger": "npm:^2.1.0"
+    "@stream-io/state-store": "npm:^1.4.1"
+    "@stream-io/worker-timer": "npm:^1.3.0"
+  checksum: 10/85e80bf31df654e21c51e2907c0f3314a2799a57029998878f5012e2fffc5dbc378b69b089b59f9ac5d689014f76129d0ec938c1fb0459b26e5db5bc9d177c56
+  languageName: node
+  linkType: hard
+
 "@stream-io/zoom-clone-react@workspace:sample-apps/react/zoom-clone":
   version: 0.0.0-use.local
   resolution: "@stream-io/zoom-clone-react@workspace:sample-apps/react/zoom-clone"
@@ -7807,7 +7838,7 @@ __metadata:
     postcss: "npm:^8.5.25"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
-    react-router: "npm:^8.3.0"
+    react-router: "npm:^8.5.1"
     stream-chat: "npm:^10.0.2"
     stream-chat-react: "npm:^15.0.1"
     tailwindcss: "npm:^3.4.19"
@@ -8879,7 +8910,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"axios@npm:^1.19.0, axios@npm:^1.20.0":
+"axios@npm:^1.19.0":
   version: 1.20.0
   resolution: "axios@npm:1.20.0"
   dependencies:
@@ -8888,6 +8919,18 @@ __metadata:
     https-proxy-agent: "npm:^5.0.1"
     proxy-from-env: "npm:^2.1.0"
   checksum: 10/0376b6178baecbe0f5d36088f5b5f6c21362ce301e0731f77172f9c89be740bdee20d8ae6ab186340d7cb752020c6a4f1381290e5a5cd10f6f9003941615ac77
+  languageName: node
+  linkType: hard
+
+"axios@npm:^1.21.0":
+  version: 1.21.0
+  resolution: "axios@npm:1.21.0"
+  dependencies:
+    follow-redirects: "npm:^1.16.0"
+    form-data: "npm:^4.0.6"
+    https-proxy-agent: "npm:^5.0.1"
+    proxy-from-env: "npm:^2.1.0"
+  checksum: 10/1d350436e2bcda52ea62607452bbefa17fa04c43192ecb989d5650215306f9aabfd98bbd1690fcf24ee4c9587630af2e7795feab4e7931f80c43ddd6eceeecc9
   languageName: node
   linkType: hard
 
@@ -9292,12 +9335,12 @@ __metadata:
   linkType: hard
 
 "brace-expansion@npm:^1.1.7":
-  version: 1.1.18
-  resolution: "brace-expansion@npm:1.1.18"
+  version: 1.1.22
+  resolution: "brace-expansion@npm:1.1.22"
   dependencies:
     balanced-match: "npm:^1.0.0"
     concat-map: "npm:0.0.1"
-  checksum: 10/b55a3c03239b8d2127c7cbb3408c9ad3a556a8c303bf3064df78bfb7c093160fc8f6e0a32e42a850a78eba12f29ccf6ef997690b9acf945d242c56c61c4aa977
+  checksum: 10/8d8705570ee95877a2e3e1e90904785f394bb415670b5ea4faac343ecc3e6e1a4d1b736b40c2dcc4774c5dcb04ac6afd456afc081686faf99c9dcf1d3f4b76ff
   languageName: node
   linkType: hard
 
@@ -12729,9 +12772,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"happy-dom@npm:^20.11.1":
-  version: 20.11.1
-  resolution: "happy-dom@npm:20.11.1"
+"happy-dom@npm:^21.0.4":
+  version: 21.0.4
+  resolution: "happy-dom@npm:21.0.4"
   dependencies:
     "@types/node": "npm:>=20.0.0"
     "@types/whatwg-mimetype": "npm:^3.0.2"
@@ -12740,7 +12783,7 @@ __metadata:
     entities: "npm:^7.0.1"
     whatwg-mimetype: "npm:^3.0.0"
     ws: "npm:^8.21.0"
-  checksum: 10/a07d892f1fefe843cf3fcb0ed4ecb782fd1014c1ac27048f27f874f5d6b91ec0c25a777532145d0c041f524fd851d8ce5bf9779fc6f1ba0fed8b67d7ab96095f
+  checksum: 10/708a07432283cab0a29a10571b06cf27c0e30a933bf5f7fe948e18f78ce3875127b09fbed9aa7c6c5d23b06f4dad824eb73bc7a0cbe356febf5f66efb36aabce
   languageName: node
   linkType: hard
 
@@ -14266,14 +14309,14 @@ __metadata:
   linkType: hard
 
 "js-yaml@npm:^3.13.1":
-  version: 3.15.1
-  resolution: "js-yaml@npm:3.15.1"
+  version: 3.15.3
+  resolution: "js-yaml@npm:3.15.3"
   dependencies:
     argparse: "npm:^1.0.7"
     esprima: "npm:^4.0.0"
   bin:
     js-yaml: bin/js-yaml.js
-  checksum: 10/905842ce08c18b154ff2c187ff81bb41294cc5dda214331b5d9b8bcf395894e48b00fa37b9d4dd4c3ffec672b7496a94558e3876d3a8ad4d12b06248112e6d92
+  checksum: 10/991d492049f6cdc45809dbf2825761ff5fe3041d4faa7815cc631edc4a9dcb1a40ae9e376c8ccdf8f4b7fecb34490cfc6f29f0aceabf38159c1ae077f456d056
   languageName: node
   linkType: hard
 
@@ -18288,18 +18331,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-router@npm:^8.3.0":
-  version: 8.3.0
-  resolution: "react-router@npm:8.3.0"
+"react-router@npm:^8.5.1":
+  version: 8.5.1
+  resolution: "react-router@npm:8.5.1"
   dependencies:
+    "@remix-run/route-pattern": "npm:^0.22.1"
     cookie-es: "npm:^3.1.1"
   peerDependencies:
+    "@types/react": ">=19.2.0"
+    "@types/react-dom": ">=19.2.0"
     react: ">=19.2.7"
     react-dom: ">=19.2.7"
   peerDependenciesMeta:
+    "@types/react":
+      optional: true
+    "@types/react-dom":
+      optional: true
     react-dom:
       optional: true
-  checksum: 10/6ef9ee17910356e7a7c1d262d3c3a943a25e36bf871a199628438d1436d1a16828091da30a5df7c318030dff434c5b3f003c16f82c7ffca9cf37545316f6525c
+  checksum: 10/a816ea9d47d7b74f60e97ff623f41f42cc0d9591af03f2491cdaaff4ff43a0df9c7a6a37257e05fcaf868e3921a74a03c8674f07d1757f2b439f291961b8c49d
   languageName: node
   linkType: hard
 

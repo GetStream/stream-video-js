@@ -7,13 +7,14 @@ export function ConnectivityDash() {
   const client = useStreamVideoClient();
   const call = useCall();
 
-  const getCoordinatorWs = (): WebSocket | undefined =>
-    (client?.streamClient.wsConnection as any)?.ws;
+  const getCoordinatorState = () =>
+    client?.streamClient.socket?.state.getLatestValue().kind;
   const getSfuWs = (): WebSocket | undefined =>
     (call as any)?.sfuClient?.signalWs;
 
   const handleDropCoordinatorClick = () => {
-    getCoordinatorWs()?.close();
+    // the package keeps its WebSocket private: reach in to simulate a drop
+    (client?.streamClient.socket as any)?.ws?.close();
   };
 
   const handleDropSfuClick = () => {
@@ -67,7 +68,11 @@ export function ConnectivityDash() {
         <dd data-copyable>
           <ValuePoller
             id="coordinator-ws-healthy"
-            {...getWsConnectionValuePollerProps(getCoordinatorWs)}
+            fetcher={() => {
+              const kind = getCoordinatorState();
+              return kind === 'connected' ? 'healthy' : (kind ?? 'unknown');
+            }}
+            indicator={(value) => (value === 'healthy' ? ' 💚' : ' 💔')}
           />
         </dd>
         <dt>

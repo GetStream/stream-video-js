@@ -391,7 +391,7 @@ export class StreamSfuClient {
       ws.readyState === WebSocket.CONNECTING
     ) {
       this.logger.debug(`Closing SFU WS connection: ${code} - ${reason}`);
-      ws.close(code, `js-client: ${reason}`);
+      ws.close(code, `js-client: ${reason}`.substring(0, 100));
     }
     if (!this.isClosingClean) {
       this.notifySignalClose(`${code} ${reason ?? ''}`);
@@ -456,7 +456,7 @@ export class StreamSfuClient {
       this.logger.debug('Error notifying SFU about leaving call', err);
     }
 
-    this.close(StreamSfuClient.NORMAL_CLOSURE, reason.substring(0, 115));
+    this.close(StreamSfuClient.NORMAL_CLOSURE, reason);
   };
 
   updateSubscriptions = async (tracks: TrackSubscriptionDetails[]) => {

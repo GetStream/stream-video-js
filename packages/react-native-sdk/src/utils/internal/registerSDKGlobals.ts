@@ -98,6 +98,20 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     joinCall: joinCallingxCall,
     endCall: endCallingxCall,
     registerOutgoingCall,
+    getPushRingId: (cid) => {
+      try {
+        return CallingxModule?.getRingId(cid);
+      } catch (error) {
+        videoLoggerSystem
+          .getLogger('callingx')
+          .warn(`getPushRingId failed for ${cid}`, error);
+        return undefined;
+      }
+    },
+    releasePushRingId: (cid, ringId) =>
+      safeNativeCall('releasePushRingId', () =>
+        CallingxModule?.clearRingId(cid, ringId),
+      ),
   },
   ringingCallLifecycle: { beforeJoin, onJoinFailed, onLeave },
   callManager: {

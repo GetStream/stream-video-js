@@ -278,7 +278,6 @@ describe('StreamVideoClient.connectUser retries', () => {
 
 describe('StreamVideoClient.watchCalls retries', () => {
   it('should retry the re-watch request up to 3 times after reconnecting', async () => {
-    vi.useFakeTimers();
     const client = new StreamVideoClient(apiKey, {
       browser: true,
     });
@@ -289,6 +288,7 @@ describe('StreamVideoClient.watchCalls retries', () => {
 
     const call = client.call('default', generateUUIDv4());
     await call.getOrCreate();
+    vi.useFakeTimers();
 
     const doQueryCalls = vi
       .spyOn(client as any, 'doQueryCalls')
@@ -304,18 +304,17 @@ describe('StreamVideoClient.watchCalls retries', () => {
       online: true,
     });
 
-    await vi.runAllTimersAsync();
+    // enough for the three re-watch attempts and their backoff; the live socket's
+    // health checks keep timers scheduled, so running all of them never ends
+    await vi.advanceTimersByTimeAsync(10_000);
 
     expect(doQueryCalls).toHaveBeenCalledTimes(3);
 
-    await client.disconnectUser();
-
     vi.useRealTimers();
+    await client.disconnectUser();
   });
 
   it('should stop retrying after 3 failures on reconnect', async () => {
-    vi.useFakeTimers();
-
     const client = new StreamVideoClient(apiKey, {
       browser: true,
     });
@@ -326,6 +325,7 @@ describe('StreamVideoClient.watchCalls retries', () => {
 
     const call = client.call('default', generateUUIDv4());
     await call.getOrCreate();
+    vi.useFakeTimers();
 
     const doQueryCalls = vi
       .spyOn(client as any, 'doQueryCalls')
@@ -342,16 +342,15 @@ describe('StreamVideoClient.watchCalls retries', () => {
       online: true,
     });
 
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(10_000);
 
     expect(doQueryCalls).toHaveBeenCalledTimes(3);
 
-    await client.disconnectUser();
     vi.useRealTimers();
+    await client.disconnectUser();
   });
 
   it('should call only once when no errors occur', async () => {
-    vi.useFakeTimers();
     const client = new StreamVideoClient(apiKey, {
       browser: true,
     });
@@ -362,6 +361,7 @@ describe('StreamVideoClient.watchCalls retries', () => {
 
     const call = client.call('default', generateUUIDv4());
     await call.getOrCreate();
+    vi.useFakeTimers();
 
     const doQueryCalls = vi
       .spyOn(client as any, 'doQueryCalls')
@@ -375,11 +375,11 @@ describe('StreamVideoClient.watchCalls retries', () => {
       online: true,
     });
 
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(10_000);
 
     expect(doQueryCalls).toHaveBeenCalledTimes(1);
 
-    await client.disconnectUser();
     vi.useRealTimers();
+    await client.disconnectUser();
   });
 });
