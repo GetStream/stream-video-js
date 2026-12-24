@@ -36,7 +36,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Tests for music mode (HiFi) in [AudioDeviceManager]: the audio mode a call runs in, and
+ * Tests for music mode (HiFi) and stereo playback in [AudioDeviceManager]: the audio mode a call runs in, and
  * when the call-mode keep-alive runs. The keep-alive, Bluetooth, proximity and audio focus
  * classes are replaced with MockK constructor mocks, and the phone's AudioManager is Robolectric's.
  */
@@ -143,6 +143,82 @@ class AudioDeviceManagerTest {
         onAudioThread { manager.requestMusicAudioMode(false) }
 
         assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
+    fun `turning stereo off mid-call puts call mode and the keep-alive back`() {
+        manager.enableStereo = true
+        startCall()
+        clearKeepAliveCalls()
+
+        setStereoDuringCall(false)
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `a Bluetooth headset that connects mid-call with stereo on holds call mode with the keep-alive`() {
+        manager.enableStereo = true
+        startCall()
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+
+        connectHeadset()
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `a Bluetooth headset that disconnects mid-call with stereo on goes back to MODE_NORMAL without the keep-alive`() {
+        manager.enableStereo = true
+        startCall()
+        connectHeadset()
+        clearKeepAliveCalls()
+
+        manager.onAudioDevicesRemoved(arrayOf(headset))
+        drainAudioThread()
+
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+        verify { anyConstructed<SilentPlaybackKeepAlive>().stop() }
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `turning stereo on and off with a Bluetooth headset keeps call mode and the keep-alive`() {
+        startCall()
+        connectHeadset()
+        clearKeepAliveCalls()
+
+        setStereoDuringCall(true)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        setStereoDuringCall(false)
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+        verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().stop() }
+    }
+
+    @Test
+    fun `with stereo on, picking the speaker leaves call mode and picking the headset puts it back`() {
+        manager.enableStereo = true
+        startCall()
+        connectHeadset()
+
+        onAudioThread { manager.switchDeviceById(speaker.id.toString()) }
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+
+        onAudioThread { manager.switchDeviceById(headset.id.toString()) }
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+    }
+
+    @Test
+    fun `stop forgets stereo, so the next call starts in voice mode`() {
+        manager.enableStereo = true
+        startCall()
+
+        onAudioThread { manager.stop(activity) }
+
+        assertFalse(manager.enableStereo)
     }
 
     @Test
@@ -416,6 +492,12 @@ class AudioDeviceManagerTest {
         manager.onAudioDevicesAdded(arrayOf(headset))
         drainAudioThread()
         verify { anyConstructed<BluetoothManager>().startScoAudio() }
+    }
+
+    /** Changes stereo during the call the way StreamInCallManagerModule does. */
+    private fun setStereoDuringCall(enabled: Boolean) = onAudioThread {
+        manager.enableStereo = enabled
+        manager.requestMusicAudioMode(manager.musicAudioModeRequested)
     }
 
     private fun startCall() {
