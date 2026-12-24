@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   CallControlsButton,
+  CallingState,
+  useCallCallingState,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
@@ -12,7 +14,12 @@ export const HostAudioRouteButton = () => {
   const {
     theme: { components, semantics },
   } = useTheme();
+  // The join picks the audio device itself, so a device picked before the join
+  // would be lost.
+  const isJoined = useCallCallingState() === CallingState.JOINED;
   const [isPickerVisible, setIsPickerVisible] = useState(false);
+
+  if (!isJoined) return null;
 
   return (
     <CallControlsButton
