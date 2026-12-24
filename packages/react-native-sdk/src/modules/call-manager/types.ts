@@ -99,7 +99,7 @@ export type StreamInCallManagerConfig =
       deviceEndpointType?: DeviceEndpointType;
       /**
        * Joins the call with the microphone set to music (HiFi) when `true`, or to voice when
-       * `false`. HiFi audio must be enabled for the call, otherwise the call joins in voice.
+       * `false`.
        * A profile picked with `call.microphone.setAudioBitrateProfile()` before the join wins.
        * To change it during the call, use `call.microphone.setAudioBitrateProfile()`.
        */

@@ -373,8 +373,8 @@ export class CallManager {
    * as a voice call; the phone's echo and noise filters stay on. iOS ignores it and plays in mono.
    *
    * @param config.musicMode `'communicator'` only. Joins the call with the microphone set to music
-   * (HiFi) when `true`. HiFi audio must be enabled for the call. A profile picked with
-   * `call.microphone.setAudioBitrateProfile()` before the join wins.
+   * (HiFi) when `true`. A profile picked with `call.microphone.setAudioBitrateProfile()` before the
+   * join wins.
    *
    * @param config.deviceEndpointType Overrides the default audio device endpoint. When omitted,
    * the SDK uses the device derived from the call settings. It can be one of the following:

@@ -29,9 +29,9 @@ internal class StereoPlayback(private val context: ReactApplicationContext) {
             return
         }
         val usage = if (stereo) {
-            AudioAttributes.USAGE_MEDIA
+            AudioAttributes.USAGE_MEDIA //media volume
         } else {
-            AudioAttributes.USAGE_VOICE_COMMUNICATION
+            AudioAttributes.USAGE_VOICE_COMMUNICATION //call volume
         }
         // False also when the playback already uses this usage, so this is only logged.
         val changed = adm.updateAudioTrackUsage(usage)

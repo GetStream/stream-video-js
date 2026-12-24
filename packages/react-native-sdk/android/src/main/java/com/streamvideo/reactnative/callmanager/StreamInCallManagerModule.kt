@@ -131,6 +131,10 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
             val music = mAudioDeviceManager.musicAudioModeRequested
             mAudioDeviceManager.requestMusicAudioMode(music)
             stereoPlayback.apply(enabled)
+            // Keeps the microphone working when stereo is turned on or off.
+            // With stereo on, some phones record only silence with the phone call microphone
+            // setting (VOICE_COMMUNICATION), so we use the plain one (MIC).
+            // HiFi (music) also needs MIC, so we keep MIC if HiFi is still on.
             microphoneMusicMode.enableStereo(enabled || music)
         }
     }

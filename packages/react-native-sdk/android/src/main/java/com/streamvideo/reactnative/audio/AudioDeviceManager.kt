@@ -187,9 +187,9 @@ class AudioDeviceManager(
         @EndpointType endpointType: Int? = selectedAudioDeviceEndpoint?.type
     ): Int =
         if ((isMusicModeActive() || enableStereo) && endpointType != AudioDeviceEndpoint.TYPE_BLUETOOTH) {
-            AudioManager.MODE_NORMAL
+            AudioManager.MODE_NORMAL //stero
         } else {
-            AudioManager.MODE_IN_COMMUNICATION
+            AudioManager.MODE_IN_COMMUNICATION //mono
         }
 
     /**
