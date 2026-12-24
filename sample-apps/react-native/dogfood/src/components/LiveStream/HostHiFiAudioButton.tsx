@@ -16,6 +16,8 @@ import {
   canSwitchHiFiDuringCall,
   useHiFiAudioToggle,
 } from '../../hooks/useHiFiAudioToggle';
+import { HostAudioRouteButton } from './HostAudioRouteButton';
+import { StereoPlaybackButton } from './StereoPlaybackButton';
 
 /**
  * Lets the livestream host switch the microphone between voice and HiFi
@@ -60,18 +62,27 @@ export const HostHiFiAudioButton = () => {
   );
 };
 
-/** The SDK's host media controls with the HiFi button added after them. */
-export const HostLivestreamMediaControlsWithHiFi = (
+/**
+ * The SDK's host media controls with the HiFi button after them, and the audio
+ * route and stereo buttons in a row above, as one row is too wide for a phone.
+ */
+export const HostLivestreamMediaControlsWithAudio = (
   props: LivestreamMediaControlsProps,
 ) => (
-  <View style={styles.container}>
-    <LivestreamMediaControls {...props} />
-    <HostHiFiAudioButton />
+  <View>
+    <View style={styles.row}>
+      <HostAudioRouteButton />
+      <StereoPlaybackButton audioRole="communicator" />
+    </View>
+    <View style={styles.row}>
+      <LivestreamMediaControls {...props} />
+      <HostHiFiAudioButton />
+    </View>
   </View>
 );
 
 const styles = StyleSheet.create({
-  container: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
   },
