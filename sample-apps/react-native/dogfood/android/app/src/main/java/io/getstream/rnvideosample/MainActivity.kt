@@ -1,6 +1,5 @@
 package io.getstream.rnvideosample
 
-import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -11,8 +10,6 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.oney.WebRTCModule.WebRTCModuleOptions
 import com.streamvideo.reactnative.StreamVideoReactNative
-import io.getstream.rn.callingx.CallingxModuleImpl
-import io.getstream.rn.callingx.repo.CallRepositoryFactory
 
 class MainActivity : ReactActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,17 +40,10 @@ class MainActivity : ReactActivity() {
         }
         if (lifecycle.currentState == Lifecycle.State.CREATED) {
             // when user clicks on Close button of PIP
-            val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
-            activeCall?.id?.let { callId ->
-                sendBroadcast(
-                    Intent(CallingxModuleImpl.CALL_END_ACTION)
-                        .setPackage(packageName)
-                        .putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
-                        .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
-                )
-            }
+            finishAndRemoveTask()
+        } else {
+            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         }
-        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
     }
 
     override fun onUserLeaveHint() {

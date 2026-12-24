@@ -83,35 +83,6 @@ describe('withStreamVideoReactNativeSDKAppDelegate', () => {
     });
   });
 
-  it('ends the call instead of closing the app when PiP is closed and ringing is on', () => {
-    const run = (props: ConfigProps) =>
-      (
-        withMainActivity(
-          {
-            name: 'test-app',
-            slug: 'test-app',
-            modResults: {
-              language: 'kt',
-              contents: getFixture('MainActivity.kt'),
-            },
-          } as CustomExpoConfig,
-          props,
-        ) as CustomExpoConfig
-      ).modResults.contents;
-
-    const withRinging = run({ androidPictureInPicture: true, ringing: true });
-    expect(withRinging).toContain('Intent(CallingxModuleImpl.CALL_END_ACTION)');
-    expect(withRinging).toContain(
-      'import io.getstream.rn.callingx.repo.CallRepositoryFactory',
-    );
-    expect(withRinging).not.toContain('finishAndRemoveTask');
-
-    // react-native-callingx may not be installed, so its classes can't be used
-    const withoutRinging = run({ androidPictureInPicture: true });
-    expect(withoutRinging).not.toContain('callingx');
-    expect(withoutRinging).toContain('finishAndRemoveTask()');
-  });
-
   it('should throw error for malformed manifest and unsupported language', () => {
     // Prepare a mock config
     const config: CustomExpoConfig = {
