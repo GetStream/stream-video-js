@@ -59,8 +59,7 @@ export const watchLiveEnded = (dispatcher: Dispatcher, call: Call) => {
 
     call.state.setBackstage(true);
     if (!call.permissionsContext.hasPermission(OwnCapability.JOIN_BACKSTAGE)) {
-      // keep watching, to learn when the livestream goes live again
-      call.leave({ message: 'live ended', keepWatching: true }).catch((err) => {
+      call.leave({ message: 'live ended' }).catch((err) => {
         call.logger.error('Failed to leave call after live ended', err);
       });
     }

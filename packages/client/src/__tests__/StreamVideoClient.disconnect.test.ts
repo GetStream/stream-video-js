@@ -7,7 +7,7 @@ const fakeCall = (cid: string, callingState: CallingState) => ({
   cid,
   state: { callingState },
   leave: vi.fn().mockResolvedValue(undefined),
-  releaseWatch: vi.fn(),
+  stopWatching: vi.fn(),
   watching: false,
 });
 

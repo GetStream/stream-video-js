@@ -211,11 +211,6 @@ export class Call {
   /**
    * Flag indicating whether this call is "watched" and receives
    * updates from the backend.
-   *
-   * Leaving the call stops watching it, unless it is left with
-   * `keepWatching: true`: then its state keeps following the backend until
-   * {@link Call.stopWatching}. The client restores the watch after temporary
-   * connection loss.
    */
   watching: boolean;
 
@@ -368,6 +363,7 @@ export class Call {
   private callManagerStarted = false;
   private leaveGeneration = 0;
   private leavesInProgress = 0;
+  private leaveRequests = 0;
   private credentials?: Credentials;
   // The server-minted id of the latest ring of this call, sent back on
   // accept, reject and join. Cleared on leave.
@@ -375,7 +371,7 @@ export class Call {
 
   private initialized = false;
   private stopStateUpdater?: () => void;
-  private watchGeneration = 0;
+  private watchRequested = false;
   private readonly acceptRejectConcurrencyTag = Symbol('acceptRejectTag');
   private readonly joinLeaveConcurrencyTag = Symbol('joinLeaveConcurrencyTag');
 
@@ -429,11 +425,10 @@ export class Call {
     this.id = id;
     this.cid = `${type}:${id}`;
     this.ringingSubject = new BehaviorSubject(ringing);
-    this.watching = false;
+    this.watching = watching;
     this.streamClient = streamClient;
     this.clientEventReporter = clientEventReporter;
     this.clientState = clientState;
-    if (watching) this.markWatched();
     this.logger = videoLoggerSystem.getLogger('Call');
     this.offlineState = new CallOfflineState({
       state: this.state,
@@ -511,12 +506,18 @@ export class Call {
    * @internal an internal method and should not be used outside the SDK.
    */
   setup = async () => {
-    const watchGeneration = this.watchGeneration;
+    const leaveRequests = this.leaveRequests;
     await withoutConcurrency(this.joinLeaveConcurrencyTag, async () => {
       if (this.initialized) return;
 
-      // a `stopWatching()` while this setup waited in the queue wins
-      if (this.watchGeneration === watchGeneration) this.startStateUpdater();
+      if (this.leaveRequests === leaveRequests) {
+        this.clientState.addCall(this);
+      }
+      this.clientState.removeCallWatchedAfterLeave(this);
+
+      this.stopStateUpdater ??= this.on('all', (event) => {
+        this.state.updateFromEvent(event);
+      });
 
       this.leaveCallHooks.add(
         this.on('changePublishOptions', (event) => {
@@ -681,11 +682,7 @@ export class Call {
         if (this.permissionsContext.hasPermission(OwnCapability.JOIN_BACKSTAGE))
           return;
         if (this.leavesInProgress > 0) return;
-        // keep watching, to learn when the livestream goes live again
-        this.leave({
-          message: 'live ended during HLS playback',
-          keepWatching: true,
-        }).catch((err) =>
+        this.leave({ message: 'live ended during HLS playback' }).catch((err) =>
           this.logger.warn('Failed to leave after the live ended', err),
         );
       }),
@@ -832,27 +829,15 @@ export class Call {
 
   /**
    * Leave the call and stop the media streams that were published by the call.
-   * It also stops watching the call, unless `keepWatching` is set.
    *
-   * On a call that has already been left, it only stops watching it (unless
-   * `keepWatching` is set).
-   *
-   * ```ts
-   * // a viewer waits in the lobby for the livestream to go live again
-   * await call.leave({ keepWatching: true });
-   * // ...later, e.g. when the lobby unmounts
-   * await call.leave(); // or call.stopWatching()
-   * ```
+   * The state of the call stops following the backend, unless a watch was
+   * asked for with `client.call(type, id, { watchAfterLeave: true })` or
+   * `client.queryCalls({ watch: true })`: then it keeps following it until
+   * {@link Call.stopWatching}.
    */
-  leave = async ({
-    reject,
-    reason,
-    message,
-    keepWatching = false,
-  }: CallLeaveOptions = {}) => {
+  leave = async ({ reject, reason, message }: CallLeaveOptions = {}) => {
     if (this.state.callingState === CallingState.LEFT) {
-      if (!keepWatching) this.releaseWatch();
-      return;
+      throw new Error('Cannot leave call that has already been left.');
     }
 
     // before the first await: the calling state stays RINGING well into the
@@ -866,11 +851,16 @@ export class Call {
     // in progress from a live call, as the calling state stays JOINED until
     // the very end.
     this.leavesInProgress += 1;
+
+    // also before the first await: from now on, whoever asks the client for
+    // this call gets a new object, and never one that is being torn down.
+    this.leaveRequests += 1;
+    this.clientState.removeCall(this);
+
     await withoutConcurrency(this.joinLeaveConcurrencyTag, async () => {
       const callingState = this.state.callingState;
 
       if (callingState === CallingState.LEFT) {
-        if (!keepWatching) this.releaseWatch();
         return;
       }
 
@@ -989,11 +979,12 @@ export class Call {
       // They belong to this join: a reused call registers its own again.
       this.leaveCallHooks.forEach((hook) => hook());
       this.leaveCallHooks.clear();
-      if (!keepWatching) {
-        this.releaseWatch();
-      } else if (!this.clientState.isWatched(this)) {
-        // nothing to keep following
-        this.stopStateUpdaterIfAny();
+      if (this.watchRequested && this.stopStateUpdater) {
+        // the state keeps following the backend, until `stopWatching()`
+        this.clientState.addCallWatchedAfterLeave(this);
+      } else {
+        this.stopStateUpdater?.();
+        this.stopStateUpdater = undefined;
       }
       this.initialized = false;
       this.hasJoinedOnce = false;
@@ -1028,10 +1019,20 @@ export class Call {
 
       const stopOnLeavePromises: Promise<void>[] = [];
       if (this.camera.stopOnLeave) {
-        stopOnLeavePromises.push(this.camera.disable(true));
+        stopOnLeavePromises.push(
+          this.camera.disable(true).then(() => {
+            this.camera.state.setStatus(undefined);
+            this.camera.state.setPendingStatus(undefined);
+          }),
+        );
       }
       if (this.microphone.stopOnLeave) {
-        stopOnLeavePromises.push(this.microphone.disable(true));
+        stopOnLeavePromises.push(
+          this.microphone.disable(true).then(() => {
+            this.microphone.state.setStatus(undefined);
+            this.microphone.state.setPendingStatus(undefined);
+          }),
+        );
       }
       if (this.screenShare.stopOnLeave) {
         stopOnLeavePromises.push(this.screenShare.disable(true));
@@ -1053,6 +1054,11 @@ export class Call {
       }
     })
       .catch((err) => {
+        // the call wasn't left: it is the call in use again, unless a new
+        // object took its place meanwhile
+        if (this.state.callingState !== CallingState.LEFT) {
+          this.clientState.addCall(this);
+        }
         if (
           // only this leave (still counted until `finally`): a leave queued
           // behind it owns the watchdogs now, a queued `setup()` doesn't
@@ -1069,71 +1075,6 @@ export class Call {
       .finally(() => {
         this.leavesInProgress -= 1;
       });
-  };
-
-  /**
-   * Stops applying the coordinator events delivered for this call to its
-   * state, and keeps a reconnect from re-watching it.
-   *
-   * Use it for a call that was left with `keepWatching: true`, once you no
-   * longer need its updates, e.g. when the component that owns it unmounts:
-   *
-   * ```ts
-   * await call.leave({ keepWatching: true });
-   * // ...
-   * call.stopWatching();
-   * ```
-   *
-   * @throws if the call is still in use (joined, joining, ringing, ...):
-   * leave it first.
-   */
-  stopWatching = () => {
-    const { callingState } = this.state;
-    if (
-      callingState !== CallingState.LEFT &&
-      callingState !== CallingState.IDLE &&
-      callingState !== CallingState.UNKNOWN
-    ) {
-      throw new Error(
-        `Cannot stop watching a call in the ${callingState} state. Call leave() first.`,
-      );
-    }
-    this.releaseWatch();
-  };
-
-  /**
-   * Stops watching the call whatever its calling state, e.g. once the user
-   * disconnects.
-   *
-   * @internal
-   */
-  releaseWatch = () => {
-    this.watchGeneration += 1;
-    this.stopStateUpdaterIfAny();
-    this.watching = false;
-    this.clientState.removeWatchedCall(this);
-  };
-
-  private markWatched = () => {
-    this.startStateUpdater();
-    this.watching = true;
-    this.clientState.addWatchedCall(this);
-  };
-
-  /**
-   * Applies the coordinator events delivered for this call to its state. Not a
-   * leave hook: a call left with `keepWatching` keeps following the backend,
-   * until `stopWatching()`. Registered at most once.
-   */
-  private startStateUpdater = () => {
-    this.stopStateUpdater ??= this.on('all', (event) => {
-      this.state.updateFromEvent(event);
-    });
-  };
-
-  private stopStateUpdaterIfAny = () => {
-    this.stopStateUpdater?.();
-    this.stopStateUpdater = undefined;
   };
 
   /**
@@ -1271,7 +1212,7 @@ export class Call {
     }
     // update the call state with the latest event data
     this.state.updateFromCallResponse(event.call);
-    this.markWatched();
+    this.watching = true;
     this.ringingSubject.next(true);
     // we remove the instance from the calls list to enable the following filter in useCalls hook
     // const calls = useCalls().filter((c) => c.ringing);
@@ -1307,7 +1248,6 @@ export class Call {
     video?: boolean;
   }): Promise<StreamResponse<GetCallResponse>> => {
     const getLeaveGeneration = this.leaveGeneration;
-    const watchGeneration = this.watchGeneration;
     await this.setup();
 
     const response = await this.api.get(params);
@@ -1319,16 +1259,43 @@ export class Call {
       this.ringingSubject.next(true);
     }
 
-    if (
-      this.streamClient._hasConnectionID() &&
-      this.watchGeneration === watchGeneration
-    ) {
-      this.markWatched();
+    if (this.streamClient._hasConnectionID()) {
+      this.watching = true;
       this.clientState.registerOrUpdateCall(this);
     }
     await this.applyDeviceConfig(response.call.settings, { publish: false });
 
     return response;
+  };
+
+  /**
+   * Asks for the state of this call to keep following the backend after
+   * {@link Call.leave}, until {@link Call.stopWatching}.
+   *
+   * @internal use `client.call(type, id, { watchAfterLeave: true })` or
+   * `client.queryCalls({ watch: true })`.
+   */
+  keepWatchingAfterLeave = () => {
+    this.watchRequested = true;
+  };
+
+  /**
+   * Stops watching a call for which a watch was asked for, with
+   * `client.call(type, id, { watchAfterLeave: true })` or
+   * `client.queryCalls({ watch: true })`.
+   *
+   * Such a call keeps receiving updates from the backend after
+   * {@link Call.leave}. Call this when you no longer need them, e.g. when the
+   * component that shows the call unmounts. While the call is still in use,
+   * it only takes the request back: the updates stop when the call is left.
+   */
+  stopWatching = () => {
+    this.watchRequested = false;
+    this.clientState.removeCallWatchedAfterLeave(this);
+    // a call that is in use needs its updates until it is left
+    if (this.initialized) return;
+    this.stopStateUpdater?.();
+    this.stopStateUpdater = undefined;
   };
 
   /**
@@ -1338,7 +1305,6 @@ export class Call {
    */
   getOrCreate = async (data?: GetOrCreateCallRequest) => {
     const getOrCreateLeaveGeneration = this.leaveGeneration;
-    const watchGeneration = this.watchGeneration;
     await this.setup();
 
     const response = await this.api.getOrCreate(data);
@@ -1353,11 +1319,8 @@ export class Call {
       this.ringingSubject.next(true);
     }
 
-    if (
-      this.streamClient._hasConnectionID() &&
-      this.watchGeneration === watchGeneration
-    ) {
-      this.markWatched();
+    if (this.streamClient._hasConnectionID()) {
+      this.watching = true;
       this.clientState.registerOrUpdateCall(this);
     }
 
@@ -1461,9 +1424,9 @@ export class Call {
   /**
    * Will start to watch for call related WebSocket events and initiate a call session with the server.
    *
-   * One instance is one call flow: discard it after leaving, cancelling, or a
-   * failed join, and create a fresh one for a later flow. Reconnection inside a
-   * live call is handled here and needs no new instance.
+   * A call that was left can be joined again on the same instance. Whoever
+   * asks the client for that call after it was left gets a new instance
+   * instead. Reconnection inside a live call is handled here.
    *
    * @returns a promise which resolves once the call join-flow has finished.
    */
@@ -2453,7 +2416,7 @@ export class Call {
     }
 
     if (this.streamClient._hasConnectionID()) {
-      this.markWatched();
+      this.watching = true;
       this.clientState.registerOrUpdateCall(this);
     }
 

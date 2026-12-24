@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Browsers,
   Call,
+  CallingState,
   CallRequest,
   EncryptionManager,
   StreamVideoClient,
@@ -62,7 +63,11 @@ export const useLobbyCall = ({
   // behind. Swapping the call object in place avoids a navigation/remount.
   const swapCall = useCallback((next: Call) => {
     const prev = activeCallRef.current;
-    if (prev && prev !== next) {
+    if (
+      prev &&
+      prev !== next &&
+      prev.state.callingState !== CallingState.LEFT
+    ) {
       prev.leave().catch((e) => console.error('Failed to leave call', e));
     }
     next.dynascaleManager?.setUseWebAudio(Browsers.isWebKit());
@@ -73,7 +78,7 @@ export const useLobbyCall = ({
 
   useEffect(() => {
     if (!client) return;
-    const initial = client.call(callType, callId, { reuseInstance: true });
+    const initial = client.call(callType, callId);
     swapCall(initial);
     // "restricted" is a special call type that only allows the `call_member`
     // role to join the call.
@@ -93,7 +98,9 @@ export const useLobbyCall = ({
 
     return () => {
       const active = activeCallRef.current;
-      active?.leave().catch((e) => console.error('Failed to leave call', e));
+      if (active && active.state.callingState !== CallingState.LEFT) {
+        active.leave().catch((e) => console.error('Failed to leave call', e));
+      }
       activeCallRef.current = undefined;
       window.call = undefined;
       setCall(undefined);

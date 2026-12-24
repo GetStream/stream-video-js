@@ -243,12 +243,10 @@ describe('StreamVideoClient Ringing', () => {
       expect(call.ringing).toBe(true);
     });
 
-    it('new call instance with doJoinRequest({ ring: true }) should replace old instance in store', async () => {
+    it('the call created by the app is the one the `call.created` event and doJoinRequest({ ring: true }) use', async () => {
       const callId = crypto.randomUUID();
 
-      const call = oliverClient.call('default', callId, {
-        reuseInstance: true,
-      });
+      const call = oliverClient.call('default', callId);
       const callCreatedEvent = expectEvent(oliverClient, 'call.created');
       const serverCall = serverClient.video.call('default', callId);
       await serverCall.create({
@@ -258,10 +256,10 @@ describe('StreamVideoClient Ringing', () => {
         },
       });
 
-      // the event arrives and since the store is empty registers a new IDLE call
+      // the event arrives, finds the call the app created and lists it
       await callCreatedEvent;
 
-      // join registers or updates the call
+      // join lists the same call again
       await call.doJoinRequest({ ring: true });
 
       expect(oliverClient.state.calls.length).toBe(1);

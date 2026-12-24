@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Call, StreamVideoClient } from '@stream-io/video-client';
+import { Call, CallingState, StreamVideoClient } from '@stream-io/video-client';
 
 export interface UseInitializeCallProps {
   client?: StreamVideoClient;
@@ -23,7 +23,7 @@ export const useInitializeCall = ({
     if (!client || !callId) return;
 
     let cancelled = false;
-    const _call = client.call(callType, callId);
+    const _call = client.call(callType, callId, { watchAfterLeave: true });
 
     _call
       .get()
@@ -39,7 +39,12 @@ export const useInitializeCall = ({
     return () => {
       cancelled = true;
       setCall(undefined);
-      _call.leave().catch((err) => console.error('Failed to leave call:', err));
+      _call.stopWatching();
+      if (_call.state.callingState !== CallingState.LEFT) {
+        _call
+          .leave()
+          .catch((err) => console.error('Failed to leave call:', err));
+      }
     };
   }, [client, callType, callId, handleError]);
 

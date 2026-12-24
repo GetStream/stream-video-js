@@ -55,11 +55,7 @@ export const watchSfuCallEnded = (call: Call) => {
         code: 'BACKEND_LEAVE',
         reason: `callEnded received: ${reason}`,
       });
-      await call.leave({
-        message: `callEnded received: ${reason}`,
-        // a livestream that went back to backstage can go live again
-        keepWatching: e.reason === CallEndedReason.LIVE_ENDED,
-      });
+      await call.leave({ message: `callEnded received: ${reason}` });
     } catch (err) {
       call.logger.error(
         'Failed to leave call after being ended by the SFU',

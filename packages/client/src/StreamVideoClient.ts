@@ -27,7 +27,7 @@ import {
   User,
   UserWithId,
 } from './coordinator/connection/types';
-import type { StreamVideoClientOptions } from './types';
+import type { CallConstructor, StreamVideoClientOptions } from './types';
 import {
   retryInterval,
   sleep,
@@ -52,6 +52,9 @@ const DEVICES_PATH = '/api/v2/devices';
 
 // Android's internal cleanup has a 2s grace period; allow an extra 300ms here.
 const NATIVE_CLIENT_TERMINATION_TIMEOUT_MS = 2_300;
+
+// The most calls a single query returns, and therefore watches.
+const REWATCH_PAGE_SIZE = 100;
 
 export class StreamVideoClient {
   /**
@@ -174,16 +177,21 @@ export class StreamVideoClient {
       this.on('connection.changed', (event) => {
         if (!event.online) return;
 
-        const { watchedCalls } = this.state;
-
         const callsToReWatch = [
-          ...new Set(watchedCalls.map((call) => call.cid)),
+          ...new Set(
+            [
+              ...this.state.calls.filter((call) => call.watching),
+              ...this.state.getCallsWatchedAfterLeave(),
+            ].map((call) => call.cid),
+          ),
         ];
-        if (callsToReWatch.length <= 0) return;
-
-        this.rewatchCalls(callsToReWatch).catch((err) => {
-          this.logger.error('Failed to re-watch calls', err);
-        });
+        // a query watches only the calls of the page it returns
+        for (let i = 0; i < callsToReWatch.length; i += REWATCH_PAGE_SIZE) {
+          const page = callsToReWatch.slice(i, i + REWATCH_PAGE_SIZE);
+          this.rewatchCalls(page).catch((err) => {
+            this.logger.error('Failed to re-watch calls', err);
+          });
+        }
       }),
     );
 
@@ -198,56 +206,73 @@ export class StreamVideoClient {
     try {
       const concurrencyTag = getCallInitConcurrencyTag(e.call_cid);
       await withoutConcurrency(concurrencyTag, async () => {
-        const ringing = e.type === 'call.ring';
-        let call = this.state.findCall(e.call.type, e.call.id);
-        if (call) {
-          if (ringing) {
-            if (this.shouldRejectCall(call.cid)) {
-              this.logger.info(
-                `Leaving call with busy reject reason ${call.cid} because user is busy`,
-              );
-              // remove the instance from the state store
-              await call.leave();
-              // leave() cleared the ring id: the reject must name this ring
-              call.setRingId((e as CallRingEvent).ring_id);
-              // explicitly reject the call with busy reason as calling state was not ringing before and leave would not call it therefore
-              await call.reject({ reason: 'busy' });
-            } else {
-              await call.updateFromRingingEvent(e as CallRingEvent);
-              await call.get();
-            }
-          } else {
-            call.state.updateFromCallResponse(e.call);
+        const inUse = this.state.getCall(e.call_cid);
+
+        if (e.type !== 'call.ring') {
+          // also a call that is in use without being listed yet, e.g. the
+          // call the app just created to ring somebody
+          let call = inUse;
+          if (!call) {
+            call = new Call({
+              videoApi: this.api,
+              streamClient: this.streamClient,
+              clientEventReporter: this.clientEventReporter,
+              type: e.call.type,
+              id: e.call.id,
+              members: e.members,
+              clientState: this.state,
+            });
+            this.state.addCall(call);
           }
+          call.state.updateFromCallResponse(e.call);
+          // no-op for a call that is listed already
+          this.state.registerCall(call);
           return;
         }
 
-        call = new Call({
-          videoApi: this.api,
-          streamClient: this.streamClient,
-          clientEventReporter: this.clientEventReporter,
-          type: e.call.type,
-          id: e.call.id,
-          members: e.members,
-          clientState: this.state,
-          ringing,
-        });
+        const ring = e as CallRingEvent;
+        // A ring uses the call that already rings, or that the client lists.
+        // A call the app only holds stays as it is: the ring gets a call of
+        // its own, which is the call in use from then on.
+        const existing =
+          inUse && (inUse.ringing || this.state.calls.includes(inUse))
+            ? inUse
+            : undefined;
 
-        if (ringing) {
-          if (this.shouldRejectCall(call.cid)) {
-            this.logger.info(`Rejecting call ${call.cid} because user is busy`);
-            // call is not in the state store yet, so just reject api is enough
-            call.setRingId((e as CallRingEvent).ring_id);
-            await call.reject({ reason: 'busy' });
-          } else {
-            await call.updateFromRingingEvent(e as CallRingEvent);
-            await call.get();
+        if (this.shouldRejectCall(e.call_cid)) {
+          if (existing) {
+            this.logger.info(
+              `Leaving call with busy reject reason ${existing.cid} because user is busy`,
+            );
+            // remove the instance from the state store
+            await existing.leave();
           }
-        } else {
-          call.state.updateFromCallResponse(e.call);
-          this.state.registerCall(call);
-          this.logger.info(`New call created and registered: ${call.cid}`);
+          this.logger.info(`Rejecting call ${e.call_cid} because user is busy`);
+          // without an existing call, nobody will hold this one: it never
+          // becomes the call in use, the reject api is enough
+          const call =
+            existing ??
+            new Call({
+              videoApi: this.api,
+              streamClient: this.streamClient,
+              clientEventReporter: this.clientEventReporter,
+              type: e.call.type,
+              id: e.call.id,
+              members: e.members,
+              clientState: this.state,
+              ringing: true,
+            });
+          // leave() cleared the ring id: the reject must name this ring
+          call.setRingId(ring.ring_id);
+          // explicitly reject the call with busy reason as calling state was not ringing before and leave would not call it therefore
+          await call.reject({ reason: 'busy' });
+          return;
         }
+
+        const call =
+          existing ?? this.createRingingCall(e.call.type, e.call.id, e.members);
+        await call.updateFromRingingEvent(ring);
+        await call.get();
       });
     } catch (err) {
       this.logger.error(`Failed to init call from event ${e.type}`, err);
@@ -285,23 +310,9 @@ export class StreamVideoClient {
    * @param callsToReWatch array of call IDs to rewatch
    */
   private rewatchCalls = async (callsToReWatch: string[]): Promise<void> => {
-    const batchSize = 100;
-    const batches: string[][] = [];
-    for (let i = 0; i < callsToReWatch.length; i += batchSize) {
-      batches.push(callsToReWatch.slice(i, i + batchSize));
-    }
-    await Promise.all(batches.map((batch) => this.rewatchBatch(batch)));
-  };
-
-  private rewatchBatch = async (batch: string[]): Promise<void> => {
-    this.logger.info(`Rewatching calls ${batch.join(', ')}`);
+    this.logger.info(`Rewatching calls ${callsToReWatch.join(', ')}`);
     const maxRetries = 3;
     for (let attempt = 0; attempt < maxRetries; attempt++) {
-      // a call can stop watching while a previous attempt or its retry delay
-      // was pending: don't watch it again
-      const stillWatched = new Set(this.state.watchedCalls.map((c) => c.cid));
-      const callsToReWatch = batch.filter((cid) => stillWatched.has(cid));
-      if (callsToReWatch.length <= 0) return;
       try {
         this.logger.info(
           `Rewatching calls ${callsToReWatch.join(', ')} attempt ${attempt + 1}`,
@@ -309,21 +320,21 @@ export class StreamVideoClient {
 
         const response = await this.doQueryCalls({
           watch: true,
+          limit: REWATCH_PAGE_SIZE,
           filter_conditions: { cid: { $in: callsToReWatch } },
-          limit: callsToReWatch.length,
         });
 
-        const watchedByCid = new Map<string, Call[]>();
-        for (const watched of this.state.watchedCalls) {
-          const sameCid = watchedByCid.get(watched.cid) ?? [];
-          watchedByCid.set(watched.cid, [...sameCid, watched]);
-        }
-
         for (const c of response.calls) {
-          const registered = this.state.findCall(c.call.type, c.call.id);
-          for (const call of watchedByCid.get(c.call.cid) ?? []) {
+          for (const watched of this.state.getCallsWatchedAfterLeave()) {
+            if (watched.cid === c.call.cid) {
+              watched.updateFromCallStateResponse(c);
+            }
+          }
+
+          const call = this.state.findCall(c.call.type, c.call.id);
+
+          if (call) {
             call.updateFromCallStateResponse(c);
-            if (call !== registered) continue;
             // ring events missed while the WS was down aren't replayed
             reconcileRingState(call, 'ring-poll-api').catch((err) => {
               call.logger.error(
@@ -430,9 +441,8 @@ export class StreamVideoClient {
    * backend.
    */
   private leaveAllCalls = async () => {
-    // nothing to follow once the user is gone, left calls included
-    const calls = new Set([...this.state.calls, ...this.state.watchedCalls]);
-    for (const call of calls) {
+    for (const call of this.state.getAllCalls()) {
+      call.stopWatching();
       if (call.state.callingState !== CallingState.LEFT) {
         this.logger.info(`User disconnected, leaving call: ${call.cid}`);
         await call
@@ -441,8 +451,7 @@ export class StreamVideoClient {
             this.logger.error(`Error leaving call: ${call.cid}`, err);
           });
       }
-      // even if the leave failed: nothing to follow once the user is gone
-      call.releaseWatch();
+      this.state.removeCall(call);
     }
   };
 
@@ -519,7 +528,13 @@ export class StreamVideoClient {
   };
 
   /**
-   * Creates a new call.
+   * Returns the call with the given type and id.
+   *
+   * While a call is in use, everyone who asks for it gets the same
+   * {@link Call} object: the app, incoming ring and call created events, push
+   * notifications, and {@link queryCalls}. Leaving the call ends that: the
+   * object you hold can still be used again, but the next one who asks gets a
+   * new object.
    *
    * @param type the type of the call.
    * @param id the id of the call.
@@ -528,22 +543,57 @@ export class StreamVideoClient {
   call = (
     type: string,
     id: string,
-    options: { reuseInstance?: boolean } = {},
+    options: {
+      /**
+       * Keeps the state of the call following the backend after
+       * {@link Call.leave}, until {@link Call.stopWatching}. Without it,
+       * leaving the call stops the updates.
+       *
+       * The call object is shared: once asked for, it holds for everyone who
+       * uses this call, until `stopWatching()`.
+       */
+      watchAfterLeave?: boolean;
+    } = {},
   ) => {
-    const call = options.reuseInstance
-      ? this.state.findCall(type, id)
-      : undefined;
-    return (
-      call ??
-      new Call({
+    let call = this.state.getCall(`${type}:${id}`);
+    if (!call) {
+      call = new Call({
         videoApi: this.api,
         streamClient: this.streamClient,
         clientEventReporter: this.clientEventReporter,
-        id: id,
-        type: type,
+        type,
+        id,
         clientState: this.state,
-      })
-    );
+      });
+      this.state.addCall(call);
+    }
+    if (options.watchAfterLeave) call.keepWatchingAfterLeave();
+    return call;
+  };
+
+  /**
+   * Constructs a ringing `Call`, and makes it the call in use for its cid.
+   * A call that was in use for it without ringing stays with whoever holds it.
+   */
+  private createRingingCall = (
+    type: string,
+    id: string,
+    members?: CallConstructor['members'],
+  ) => {
+    const inUse = this.state.getCall(`${type}:${id}`);
+    if (inUse) this.state.removeCall(inUse);
+    const call = new Call({
+      videoApi: this.api,
+      streamClient: this.streamClient,
+      clientEventReporter: this.clientEventReporter,
+      type,
+      id,
+      members,
+      clientState: this.state,
+      ringing: true,
+    });
+    this.state.addCall(call);
+    return call;
   };
 
   /**
@@ -568,40 +618,43 @@ export class StreamVideoClient {
   ) => {
     const { withDisabledDevices = true } = opts;
     const response = await this.doQueryCalls(data);
-    const calls: Call[] = [];
-    try {
-      for (const c of response.calls) {
-        const call = new Call({
+    const calls = [];
+    for (const c of response.calls) {
+      let call = this.state.getCall(c.call.cid);
+      if (call) {
+        call.state.updateFromCallResponse(c.call);
+        call.state.setOwnCapabilities(c.own_capabilities);
+        // A query returns the first few members only: a call that has its
+        // members keeps them, a call that was never loaded gets these.
+        if (call.state.members.length === 0) {
+          call.state.setMembers(c.members);
+        }
+      } else {
+        call = new Call({
           videoApi: this.api,
           streamClient: this.streamClient,
           clientEventReporter: this.clientEventReporter,
-          id: c.call.id,
           type: c.call.type,
+          id: c.call.id,
           members: c.members,
           ownCapabilities: c.own_capabilities,
-          watching: data.watch,
           clientState: this.state,
         });
-        // tracked before anything below can throw: it's watched from here on
-        calls.push(call);
+        // a call that is only listed isn't in use, a watched one is
+        if (data.watch) this.state.addCall(call);
         call.state.updateFromCallResponse(c.call);
         await call.applyDeviceConfig(c.call.settings, {
           publish: false,
           withDisabledDevices,
         });
-        if (data.watch) {
-          await call.setup();
-          this.state.registerCall(call);
-        }
       }
-    } catch (err) {
-      // the caller never gets these calls, so nothing else could stop
-      // watching them
-      for (const call of calls) {
-        call.releaseWatch();
-        this.state.unregisterCall(call);
+      if (data.watch) {
+        call.watching = true;
+        call.keepWatchingAfterLeave();
+        await call.setup();
+        this.state.registerCall(call);
       }
-      throw err;
+      calls.push(call);
     }
     return {
       ...response,
@@ -671,20 +724,21 @@ export class StreamVideoClient {
     return withoutConcurrency(getCallInitConcurrencyTag(call_cid), async () => {
       // if we find the call and is already ringing, we don't need to create a new call
       // as client would have received the call.ring state because the app had WS alive when receiving push notifications
-      let call = this.state.calls.find((c) => c.cid === call_cid && c.ringing);
-      if (!call) {
-        // if not it means that WS is not alive when receiving the push notifications and we need to fetch the call
-        const [callType, callId] = call_cid.split(':');
-        call = new Call({
-          videoApi: this.api,
-          streamClient: this.streamClient,
-          clientEventReporter: this.clientEventReporter,
-          type: callType,
-          id: callId,
-          clientState: this.state,
-          ringing: true,
-        });
+      const inUse = this.state.getCall(call_cid);
+      if (inUse?.ringing) return inUse;
+
+      // if not it means that WS is not alive when receiving the push notifications and we need to fetch the call.
+      // A call the app holds without ringing stays as it is: the ring gets a
+      // call of its own, which is the call in use from then on.
+      const [callType, callId] = call_cid.split(':');
+      const call = this.createRingingCall(callType, callId);
+      try {
         await call.get();
+      } catch (err) {
+        // nobody got this call: the next push for it starts over
+        this.state.removeCall(call);
+        if (inUse) this.state.addCall(inUse);
+        throw err;
       }
       return call;
     });
