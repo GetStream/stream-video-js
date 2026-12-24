@@ -14,6 +14,9 @@ const nativeModule = {
   setOnHoldCall: jest.fn(() => true),
   requestAudioEndpointChange: jest.fn(() => true),
   stopService: jest.fn(() => true),
+  terminateClient: jest.fn<Promise<void>, []>(() => Promise.resolve()),
+  startCall: jest.fn(() => Promise.resolve()),
+  displayIncomingCall: jest.fn(() => Promise.resolve()),
   startBackgroundTask: jest.fn(() => true),
   getAvailableAudioEndpoints: jest.fn(() => JSON.stringify(snapshot)),
   onNewEvent: jest.fn<typeof subscription, [(event: unknown) => void]>(
@@ -22,6 +25,8 @@ const nativeModule = {
   onNewVoipEvent: jest.fn(() => subscription),
   setShouldRejectCallWhenBusy: jest.fn(() => true),
   setupAndroid: jest.fn(() => true),
+  getRingId: jest.fn<string, [string]>(() => ''),
+  clearRingId: jest.fn<boolean, [string, string]>(() => true),
 };
 const getEnforcing = jest.fn(() => nativeModule);
 const platform = { OS: 'android' };
@@ -36,17 +41,60 @@ beforeEach(() => {
   jest.doMock('react-native', () => ({
     TurboModuleRegistry: { getEnforcing },
     Platform: platform,
-    AppRegistry: { registerHeadlessTask: jest.fn() },
   }));
-});
-
-afterEach(() => {
-  jest.useRealTimers();
 });
 
 test('looks the native module up by its registered name on import', () => {
   load();
   expect(getEnforcing).toHaveBeenCalledWith('Callingx');
+});
+
+describe('terminateClient', () => {
+  test('blocks registrations while terminating and permits calls after cleanup', async () => {
+    let finish!: () => void;
+    nativeModule.terminateClient.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const module = load();
+    const termination = module.terminateClient();
+    await expect(
+      module.startCall('call-1', '+1', 'Alice', true),
+    ).rejects.toThrow('terminating');
+    await expect(
+      module.displayIncomingCall('call-2', '+2', 'Bob', true),
+    ).rejects.toThrow('terminating');
+    expect(nativeModule.terminateClient).toHaveBeenCalledTimes(1);
+    expect(nativeModule.startCall).not.toHaveBeenCalled();
+    expect(nativeModule.displayIncomingCall).not.toHaveBeenCalled();
+    finish();
+    await termination;
+    await expect(
+      module.startCall('call-3', '+3', 'Carol', true),
+    ).resolves.toBeUndefined();
+    expect(nativeModule.startCall).toHaveBeenCalledTimes(1);
+  });
+
+  test('permits registrations and retry after native failure', async () => {
+    const module = load();
+    nativeModule.terminateClient.mockRejectedValueOnce(
+      new Error('shutdown failed'),
+    );
+    await expect(module.terminateClient()).rejects.toThrow('shutdown failed');
+    await expect(
+      module.displayIncomingCall('call-1', '+1', 'Alice', true),
+    ).resolves.toBeUndefined();
+    await expect(module.terminateClient()).resolves.toBeUndefined();
+    expect(nativeModule.terminateClient).toHaveBeenCalledTimes(2);
+  });
+
+  test('does not terminate the iOS backend', async () => {
+    platform.OS = 'ios';
+    await load().terminateClient();
+    expect(nativeModule.terminateClient).not.toHaveBeenCalled();
+  });
 });
 
 test.each([
@@ -63,6 +111,7 @@ test.each([
   ['setOnHoldCall', ['call-1', true], ['call-1', true]],
   ['requestAudioEndpointChange', ['call-1', 'e1'], ['call-1', 'e1']],
   ['stopService', [], []],
+  ['startBackgroundTask', [], []],
 ] as const)(
   '%s runs synchronously and rethrows native errors',
   (method, args, nativeArgs) => {
@@ -100,21 +149,6 @@ describe('getAvailableAudioEndpoints', () => {
     expect(load().getAvailableAudioEndpoints('call-1')).toEqual(emptySnapshot);
     expect(nativeModule.getAvailableAudioEndpoints).not.toHaveBeenCalled();
   });
-});
-
-test('acquireBackgroundTask rethrows native failures without retaining the owner', () => {
-  // releaseBackgroundTask schedules the debounced stop; keep that timer off the real clock.
-  jest.useFakeTimers();
-  const module = load();
-  const error = new Error('start failed');
-  nativeModule.startBackgroundTask.mockImplementationOnce(() => {
-    throw error;
-  });
-  expect(() => module.acquireBackgroundTask('owner')).toThrow(error);
-
-  expect(module.acquireBackgroundTask('owner')).toBeUndefined();
-  expect(nativeModule.startBackgroundTask).toHaveBeenCalledTimes(2);
-  expect(module.releaseBackgroundTask('owner')).toBeUndefined();
 });
 
 test('addEventListener subscribes once and removes after the last listener', () => {
@@ -233,6 +267,26 @@ describe('setup (iOS)', () => {
     load().setup({ ios: { useLiveCommunicationKit: true } });
     expect(setupiOS).toHaveBeenCalledWith(
       expect.objectContaining({ useLiveCommunicationKit: true }),
+    );
+  });
+});
+
+describe('ring id', () => {
+  test('returns the stored ring id', () => {
+    nativeModule.getRingId.mockReturnValueOnce('ring-1');
+    expect(load().getRingId('default:call')).toBe('ring-1');
+    expect(nativeModule.getRingId).toHaveBeenCalledWith('default:call');
+  });
+
+  test('maps the native empty string to undefined', () => {
+    expect(load().getRingId('default:call')).toBeUndefined();
+  });
+
+  test('clears the ring id the call used', () => {
+    load().clearRingId('default:call', 'ring-1');
+    expect(nativeModule.clearRingId).toHaveBeenCalledWith(
+      'default:call',
+      'ring-1',
     );
   });
 });

@@ -1,6 +1,7 @@
 import type { ApiClient, StreamResponse } from '../../gen-imports';
 import type {
   Filters,
+  AcceptCallRequest,
   AcceptCallResponse,
   BlockUserRequest,
   BlockUserResponse,
@@ -52,6 +53,8 @@ import type {
   RejectCallResponse,
   ReportClientEventRequest,
   ReportClientEventResponse,
+  ReportHLSStatsRequest,
+  ReportHLSStatsResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
   ResolveSipAuthRequest,
@@ -177,15 +180,16 @@ export class VideoApi {
     );
   }
 
-  acceptCall(pathParams: {
-    type: string;
-    id: string;
-  }): Promise<StreamResponse<AcceptCallResponse>> {
+  acceptCall(
+    pathParams: { type: string; id: string },
+    request?: AcceptCallRequest,
+  ): Promise<StreamResponse<AcceptCallResponse>> {
     return this.apiClient.sendRequest<AcceptCallResponse>(
       'POST',
       '/api/v2/video/call/{type}/{id}/accept',
       pathParams,
       undefined,
+      request ?? {},
     );
   }
 
@@ -264,6 +268,19 @@ export class VideoApi {
       pathParams,
       undefined,
       request ?? {},
+    );
+  }
+
+  reportHLSStats(
+    pathParams: { type: string; id: string },
+    request: ReportHLSStatsRequest,
+  ): Promise<StreamResponse<ReportHLSStatsResponse>> {
+    return this.apiClient.sendRequest<ReportHLSStatsResponse>(
+      'POST',
+      '/api/v2/video/call/{type}/{id}/hls_stats',
+      pathParams,
+      undefined,
+      request,
     );
   }
 
@@ -523,7 +540,7 @@ export class VideoApi {
       user: string;
       user_session: string;
     },
-    request?: { since?: Date; until?: Date },
+    request?: { since?: Date | string; until?: Date | string },
   ): Promise<StreamResponse<GetCallParticipantSessionMetricsResponse>> {
     return this.apiClient.sendRequest<GetCallParticipantSessionMetricsResponse>(
       'GET',
@@ -800,8 +817,8 @@ export class VideoApi {
   getCallStatsMap(
     pathParams: { call_type: string; call_id: string; session: string },
     request?: {
-      start_time?: Date;
-      end_time?: Date;
+      start_time?: Date | string;
+      end_time?: Date | string;
       exclude_publishers?: boolean;
       exclude_subscribers?: boolean;
       exclude_sfus?: boolean;

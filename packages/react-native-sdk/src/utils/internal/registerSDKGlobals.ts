@@ -1,8 +1,9 @@
 import {
+  setHlsPlaybackSupportProvider,
   StreamRNVideoSDKGlobals,
   videoLoggerSystem,
 } from '@stream-io/video-client';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import NativeStreamInCallManager from '../../native/NativeStreamInCallManager';
 import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
 import {
@@ -16,6 +17,7 @@ import {
   joinCallingxCall,
 } from './callingx/callingx';
 import { registerCallMediaEngine } from './registerMediaEngine';
+import { getHlsVideoBackend } from '../../modules/hls/hlsBackend';
 import { beforeJoin, onJoinFailed, onLeave } from './ringingCallLifecycle';
 import { callManager as publicCallManager } from '../../modules/call-manager';
 
@@ -81,11 +83,35 @@ const isAndroidTelecomManaged = ({ cid }: { cid: string }): boolean => {
   return CallingxModule.isCallTracked(cid);
 };
 
+const toAndroidPermission = (permission: 'microphone' | 'camera') =>
+  permission === 'camera'
+    ? PermissionsAndroid.PERMISSIONS.CAMERA
+    : PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+
 const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
   callingX: {
+    terminateClient: async () => {
+      if (Platform.OS === 'android') {
+        await CallingxModule?.terminateClient?.();
+      }
+    },
     joinCall: joinCallingxCall,
     endCall: endCallingxCall,
     registerOutgoingCall: registerOutgoingCall,
+    getPushRingId: (cid) => {
+      try {
+        return CallingxModule?.getRingId(cid);
+      } catch (error) {
+        videoLoggerSystem
+          .getLogger('callingx')
+          .warn(`getPushRingId failed for ${cid}`, error);
+        return undefined;
+      }
+    },
+    releasePushRingId: (cid, ringId) =>
+      safeNativeCall('releasePushRingId', () =>
+        CallingxModule?.clearRingId(cid, ringId),
+      ),
   },
   ringingCallLifecycle: { beforeJoin, onJoinFailed, onLeave },
   callManager: {
@@ -180,17 +206,31 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
   permissions: {
     check: async (permission) => {
       if (Platform.OS === 'android') {
-        const nativeAndroidPermission =
-          permission === 'camera'
-            ? PermissionsAndroid.PERMISSIONS.CAMERA
-            : PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
-        return PermissionsAndroid.check(nativeAndroidPermission);
+        return PermissionsAndroid.check(toAndroidPermission(permission));
       }
 
       // use our own service on iOS
-      return Boolean(
-        await NativeStreamVideoReactNative.checkPermission(permission),
-      );
+      const state =
+        await NativeStreamVideoReactNative.checkPermission(permission);
+      return state === 'granted';
+    },
+    query: async (permission) => {
+      if (Platform.OS === 'android') {
+        // check() is read-only: false = denied or never requested
+        // (indistinguishable without requesting)
+        const granted = await PermissionsAndroid.check(
+          toAndroidPermission(permission),
+        );
+        return granted ? 'granted' : 'prompt';
+      }
+
+      // iOS: reads the AVCaptureDevice authorization status, never prompts
+      const state =
+        await NativeStreamVideoReactNative.checkPermission(permission);
+      if (state === 'granted' || state === 'denied' || state === 'prompt') {
+        return state;
+      }
+      throw new Error(`Unexpected ${permission} permission state: ${state}`);
     },
   },
   nativeEvents: {
@@ -201,6 +241,16 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
             cb({ isSoundDetected: data.event === 'started' });
           },
         );
+        return () => subscription.remove();
+      },
+    },
+    appForeground: {
+      subscribe(cb) {
+        let previous = AppState.currentState;
+        const subscription = AppState.addEventListener('change', (next) => {
+          if (previous !== 'active' && next === 'active') cb();
+          previous = next;
+        });
         return () => subscription.remove();
       },
     },
@@ -216,4 +266,5 @@ export function registerSDKGlobals() {
   }
 
   registerCallMediaEngine();
+  setHlsPlaybackSupportProvider(() => !!getHlsVideoBackend());
 }

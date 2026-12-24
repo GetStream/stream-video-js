@@ -2,6 +2,35 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [2.0.0-beta.6](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-2.0.0-beta.5...@stream-io/video-client-2.0.0-beta.6) (2026-12-07)
+
+### Features
+
+- **client:** add client_request_id and rate limit metadata to ErrorFromResponse ([#2601](https://github.com/GetStream/stream-video-js/issues/2601)) ([087337d](https://github.com/GetStream/stream-video-js/commit/087337d64b40a598dda919dcff923d6781e35acd))
+- **client:** apply staff-managed call settings for screen share, mic and noise cancellation ([#2589](https://github.com/GetStream/stream-video-js/issues/2589)) ([9f292db](https://github.com/GetStream/stream-video-js/commit/9f292db1060f3954259055f19622749674cd5643))
+- **client:** opt-in capture recovery after iOS interruptions, gesture and device-switch fixes ([#2609](https://github.com/GetStream/stream-video-js/issues/2609)) ([c6df247](https://github.com/GetStream/stream-video-js/commit/c6df247ad4740f3d728f6008b174bcfcdc3681f0))
+- **client:** send and receive call data messages ([#2636](https://github.com/GetStream/stream-video-js/issues/2636)) ([9c10c21](https://github.com/GetStream/stream-video-js/commit/9c10c2194ed43c348c4f345cd5a058e7a8da66dd))
+- **client:** support browser-specific overrides in extra_opts ([#2594](https://github.com/GetStream/stream-video-js/issues/2594)) ([4a31de3](https://github.com/GetStream/stream-video-js/commit/4a31de38b4145e042827f7bfb6015947b543604a)), closes [#2589](https://github.com/GetStream/stream-video-js/issues/2589)
+- **client:** type filter_conditions query params and regenerate the coordinator client ([#2606](https://github.com/GetStream/stream-video-js/issues/2606)) ([e90d29d](https://github.com/GetStream/stream-video-js/commit/e90d29d70a79323ea22ca134ca23c4cfcfee8901))
+- **client:** typesafe custom data ([#2642](https://github.com/GetStream/stream-video-js/issues/2642)) ([861bc1a](https://github.com/GetStream/stream-video-js/commit/861bc1a7908488758da2e2a48820ebaaad0309f3)), closes [GetStream/chat#21582](https://github.com/GetStream/chat/issues/21582) [microsoft/TypeScript#46617](https://github.com/microsoft/TypeScript/issues/46617)
+- **react-sdk:** HLS playback for livestream viewers ([#2656](https://github.com/GetStream/stream-video-js/issues/2656)) ([6fb72cc](https://github.com/GetStream/stream-video-js/commit/6fb72ccd78f7c7e2abc2e6129e3eeb07ce0ce4c0)), closes [#2657](https://github.com/GetStream/stream-video-js/issues/2657)
+
+### Bug Fixes
+
+- **client:** don't let slower subscription updates postpone a pending immediate one ([#2683](https://github.com/GetStream/stream-video-js/issues/2683)) ([d272a2c](https://github.com/GetStream/stream-video-js/commit/d272a2cba52040e39cea06e744aca4b10bdfbc99))
+- **client:** don't restart a portrait camera track that matches the target resolution ([#2619](https://github.com/GetStream/stream-video-js/issues/2619)) ([19f563b](https://github.com/GetStream/stream-video-js/commit/19f563bcfc2e4bb955ddb77a221ab467a6f15f62))
+- **client:** iPadOS mobile detection, stats after FAST reconnect, Web Audio autoplay-blocked signal ([#2608](https://github.com/GetStream/stream-video-js/issues/2608)) ([6eb7718](https://github.com/GetStream/stream-video-js/commit/6eb771872790aa9880cfc7cd064759c647fb9984))
+- **client:** keep the camera and mic on when select() calls overlap ([#2687](https://github.com/GetStream/stream-video-js/issues/2687)) ([c3283c6](https://github.com/GetStream/stream-video-js/commit/c3283c6d5e18cda37feca1cbdd36643e8fc0335d)), closes [#2680](https://github.com/GetStream/stream-video-js/issues/2680)
+- **client:** make the reject in leave() best-effort ([#2615](https://github.com/GetStream/stream-video-js/issues/2615)) ([a8ad270](https://github.com/GetStream/stream-video-js/commit/a8ad270cff3893e57083e07b8c97cce7de3c0051))
+- **client:** recover remote audio that arrives but is never played out ([#2661](https://github.com/GetStream/stream-video-js/issues/2661)) ([527eac2](https://github.com/GetStream/stream-video-js/commit/527eac290fd52363c6e4c1c7afae6fedc239aa0c))
+- **client:** release the captured stream when publishing it fails ([#2552](https://github.com/GetStream/stream-video-js/issues/2552)) ([0928c34](https://github.com/GetStream/stream-video-js/commit/0928c349edb205b02efcc3d90abf28004569336e)), closes [#2532](https://github.com/GetStream/stream-video-js/issues/2532) [#2551](https://github.com/GetStream/stream-video-js/issues/2551)
+- **client:** report the noise cancellation engine and model to the SFU ([#2596](https://github.com/GetStream/stream-video-js/issues/2596)) ([595b708](https://github.com/GetStream/stream-video-js/commit/595b70816b580cff5223c07f0027f60e69d54993))
+- **client:** restart the iOS silent audio element when the mic is released ([#2681](https://github.com/GetStream/stream-video-js/issues/2681)) ([81f02ad](https://github.com/GetStream/stream-video-js/commit/81f02ad97195193fc32433d71d699fd8d5278f9e)), closes [#2678](https://github.com/GetStream/stream-video-js/issues/2678)
+- **client:** start the ring timeout when the call settings arrive late ([#2602](https://github.com/GetStream/stream-video-js/issues/2602)) ([bc12401](https://github.com/GetStream/stream-video-js/commit/bc12401674c8882914a69ba8a13dd6577a1eb4db))
+- **client:** stop the published tracks when a device is disabled outside JOINED ([#2551](https://github.com/GetStream/stream-video-js/issues/2551)) ([c6bba2e](https://github.com/GetStream/stream-video-js/commit/c6bba2e0c03b3b6e6242b5b3f526efa335fc1a60)), closes [#2531](https://github.com/GetStream/stream-video-js/issues/2531)
+- **client:** wait before treating an empty ICE gathering round as no local candidates ([#2637](https://github.com/GetStream/stream-video-js/issues/2637)) ([0e834e5](https://github.com/GetStream/stream-video-js/commit/0e834e58ac128cf3308f1359e060a1061a2046b5)), closes [#2509](https://github.com/GetStream/stream-video-js/issues/2509) [#2509](https://github.com/GetStream/stream-video-js/issues/2509) [GetStream/react-native-webrtc#79](https://github.com/GetStream/react-native-webrtc/issues/79)
+- **react-native-callingx:** race causing incoming calls not ringing in callingx sometimes ([#2652](https://github.com/GetStream/stream-video-js/issues/2652)) ([8ab08e0](https://github.com/GetStream/stream-video-js/commit/8ab08e0b7876dc2a4eec782c9c1c8d4933146f5d))
+
 ## [2.0.0-beta.5](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-2.0.0-beta.4...@stream-io/video-client-2.0.0-beta.5) (2026-11-05)
 
 ### Features

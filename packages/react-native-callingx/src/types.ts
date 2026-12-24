@@ -143,6 +143,22 @@ export interface ICallingxModule {
   isCallTracked(callId: string): boolean;
 
   /**
+   * The ring id (`ring_id`) of the latest ring push for the call. Stored natively as soon as the
+   * push arrives, so it is available however late JS starts. Kept until {@link clearRingId}.
+   * @param callId - The call id.
+   * @returns The ring id, or `undefined` when no ring push for the call carried one.
+   */
+  getRingId(callId: string): string | undefined;
+
+  /**
+   * Removes the call's ring id once a call has taken it. Does nothing if a newer ring push has
+   * replaced it in the meantime.
+   * @param callId - The call id.
+   * @param ringId - The ring id the call used.
+   */
+  clearRingId(callId: string, ringId: string): void;
+
+  /**
    * Check if there is a registered call.
    * @returns The boolean value.
    */
@@ -169,24 +185,12 @@ export interface ICallingxModule {
   setOnHoldCall(callId: string, isOnHold: boolean): void;
 
   /**
-   * Acquire a ref-counted background keep-alive task identified by [owner].
-   *
-   * The underlying HeadlessJS task — which keeps React Native's JS runtime and timers alive while
-   * the app is backgrounded — is started on the first acquire and stopped only once the last owner
-   * releases. Multiple independent owners (e.g. ringing-push handling and the keep-call-alive hook)
-   * can hold it simultaneously without tearing down each other's task. No-op on iOS.
+   * Start the keep-alive HeadlessJS task on the call service, starting the service if needed.
+   * Ignored while a task is already running. No-op on iOS.
    * Runs synchronously; throws if the native call fails.
-   * @param owner - A stable, unique key identifying the holder (e.g. `push:<cid>`, `keepalive:<cid>`).
+   * @internal Used by the Video SDK's keep-alive, which registers the task and owns its lifetime.
    */
-  acquireBackgroundTask(owner: string): void;
-
-  /**
-   * Release a keep-alive task previously acquired with [acquireBackgroundTask] for [owner].
-   * The native task is stopped only after all owners have released. No-op on iOS.
-   * Runs synchronously; never throws.
-   * @param owner - The same key passed to [acquireBackgroundTask].
-   */
-  releaseBackgroundTask(owner: string): void;
+  startBackgroundTask(): void;
 
   /**
    * Returns the current FCM device token (Android). Resolves an empty string on iOS.
@@ -196,6 +200,7 @@ export interface ICallingxModule {
   /**
    * Fulfill or fail a pending CXAnswerCallAction on iOS.
    * Must be called after starting the JS-side joining process (e.g: without awaiting for call.join() to complete)
+   * On Android, a failed answer action ends the call in Telecom if it is still tracked.
    * @param callId - The call id.
    * @param didFail - If true, calls action.fail(); otherwise calls action.fulfill().
    */
@@ -204,6 +209,7 @@ export interface ICallingxModule {
   /**
    * Fulfill or fail a pending CXEndCallAction on iOS.
    * Must be called after completetion of the JS-side processing (e.g: after call.leave() is done).
+   * On Android, a failed end action ends the call in Telecom if it is still tracked.
    * @param callId - The call id.
    * @param didFail - If true, calls action.fail(); otherwise calls action.fulfill().
    */
@@ -232,6 +238,11 @@ export interface ICallingxModule {
    * notifications.
    */
   stopService(): void;
+  /**
+   * @internal Used by the SDK during logout. Applications should call
+   * `StreamVideoClient.disconnectUser()` to log out.
+   */
+  terminateClient(): Promise<void>;
 
   /**
    * Single entry point for adding event listeners.
@@ -427,6 +438,8 @@ export type RingCallPushPayload = {
   created_by_display_name?: string;
   call_display_name?: string;
   receiver_id?: string;
+  /** The id of this ring of the call, sent back when the call is accepted, declined or joined. */
+  ring_id?: string;
   video?: string;
   version?: string;
 };
@@ -511,6 +524,7 @@ export type VoipEventParams = {
       type: string;
       receiver_id: string;
       call_cid: string;
+      ring_id?: string;
       video: string;
     };
   };

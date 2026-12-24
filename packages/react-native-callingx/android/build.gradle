@@ -51,6 +51,12 @@ android {
     buildConfig true
   }
 
+  testOptions {
+    unitTests.returnDefaultValues = true
+    // Robolectric reads the library's manifest and resources.
+    unitTests.includeAndroidResources = true
+  }
+
   compileOptions {
     sourceCompatibility JavaVersion.VERSION_17
     targetCompatibility JavaVersion.VERSION_17
@@ -66,10 +72,19 @@ kotlin {
 dependencies {
   implementation "com.facebook.react:react-android"
   implementation "androidx.core:core-telecom:1.1.0"
+  implementation project(":stream-io_video-react-native-sdk")
   // Pinned at the MINIMUM version we need, not the latest, so a consumer's own
   // Firebase BOM is respected via Gradle's highest-wins resolution. Callingx only
   // references stable long-lived APIs — FirebaseMessagingService, RemoteMessage,
   // and FirebaseMessaging.getInstance().getToken() returning Task<String> — all
   // of which have existed since firebase-messaging 21.0.0.
   api "com.google.firebase:firebase-messaging:21.0.0"
+
+  // JVM unit tests (android/src/test). Run from an app's Gradle project, e.g. dogfood:
+  //   ./gradlew :stream-io_react-native-callingx:testDebugUnitTest
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.robolectric:robolectric:4.14.1"
+  testImplementation "androidx.test:core:1.6.1"
+  testImplementation "io.mockk:mockk:1.13.13"
+  testImplementation "org.mockito:mockito-core:5.14.2"
 }

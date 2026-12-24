@@ -2,6 +2,7 @@ import { Call } from './Call';
 import { VideoApi } from './gen/coordinator/video/VideoApi';
 import { ApiClient } from './coordinator/connection/api-client';
 import { StreamClient } from './coordinator/connection/client';
+import { isFinalConnectionError } from './coordinator/connection/socket';
 import { CallingState, ClientState } from './store';
 import type {
   CallCreatedEvent,
@@ -27,7 +28,11 @@ import {
   UserWithId,
 } from './coordinator/connection/types';
 import type { StreamVideoClientOptions } from './types';
-import { retryInterval, sleep } from './coordinator/connection/utils';
+import {
+  retryInterval,
+  sleep,
+  timeboxed,
+} from './coordinator/connection/utils';
 import {
   createCoordinatorClient,
   createTokenOrProvider,
@@ -44,6 +49,9 @@ import { reconcileRingState } from './ringing';
  * A `StreamVideoClient` instance lets you communicate with our API, and authenticate users.
  */
 const DEVICES_PATH = '/api/v2/devices';
+
+// Android's internal cleanup has a 2s grace period; allow an extra 300ms here.
+const NATIVE_CLIENT_TERMINATION_TIMEOUT_MS = 2_300;
 
 export class StreamVideoClient {
   /**
@@ -198,6 +206,8 @@ export class StreamVideoClient {
               );
               // remove the instance from the state store
               await call.leave();
+              // leave() cleared the ring id: the reject must name this ring
+              call.setRingId((e as CallRingEvent).ring_id);
               // explicitly reject the call with busy reason as calling state was not ringing before and leave would not call it therefore
               await call.reject({ reason: 'busy' });
             } else {
@@ -225,6 +235,7 @@ export class StreamVideoClient {
           if (this.shouldRejectCall(call.cid)) {
             this.logger.info(`Rejecting call ${call.cid} because user is busy`);
             // call is not in the state store yet, so just reject api is enough
+            call.setRingId((e as CallRingEvent).ring_id);
             await call.reject({ reason: 'busy' });
           } else {
             await call.updateFromRingingEvent(e as CallRingEvent);
@@ -359,7 +370,10 @@ export class StreamVideoClient {
           } catch (err) {
             this.logger.warn(`Failed to connect a user (${attempt})`, err);
             errorQueue.push(err as Error);
-            if (attempt === maxConnectUserRetries - 1) {
+            if (
+              attempt === maxConnectUserRetries - 1 ||
+              isFinalConnectionError(err)
+            ) {
               reporter.closeCoordinatorWs();
               onConnectUserError?.(err as Error, errorQueue);
               throw err;
@@ -426,6 +440,23 @@ export class StreamVideoClient {
       this.eventHandlersToUnregister = [];
       this.effectsRegistered = false;
       this.state.setConnectedUser(undefined);
+
+      try {
+        // Native termination must not indefinitely block the connection queue.
+        await timeboxed(
+          [
+            Promise.resolve(
+              globalThis.streamRNVideoSDK?.callingX?.terminateClient?.(),
+            ),
+          ],
+          NATIVE_CLIENT_TERMINATION_TIMEOUT_MS,
+        );
+      } catch (error) {
+        this.logger.error(
+          'Failed to terminate the native calling client',
+          error,
+        );
+      }
     });
   };
 

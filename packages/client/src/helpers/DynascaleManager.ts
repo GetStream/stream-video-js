@@ -26,7 +26,7 @@ import {
   sharedAudioContext,
 } from './SharedAudioContext';
 import type { TrackSubscriptionManager } from './TrackSubscriptionManager';
-import { isFirefox, isIOS, isSafari, isWebKit } from './browsers';
+import { isFirefox, isIOS, isWebKit } from './browsers';
 import { hasScreenShare, hasVideo } from './participantUtils';
 import { CallState } from '../store';
 import { SpeakerManager } from '../devices';
@@ -35,6 +35,21 @@ import { Tracer } from '../stats';
 import { timeboxed } from '../coordinator/connection/utils';
 import { getCallExtraOpts } from './extraOpts';
 import { USER_GESTURE_EVENTS } from './userGestures';
+
+/**
+ * How long remote audio elements stay detached to release a dead audio
+ * output. Chrome closes an
+ * idle audio output stream after 5 s and reuses it until then, so a shorter
+ * detach can get the same dead output back.
+ */
+const AUDIO_OUTPUT_RELEASE_MS = 6000;
+
+/**
+ * The least time between two releases of the audio output. Releasing a dead
+ * output again costs nothing, as it plays nothing; this only spaces the
+ * retries out.
+ */
+const AUDIO_OUTPUT_RELEASE_COOLDOWN_MS = 10000;
 
 /**
  * A manager class that handles dynascale related tasks like:
@@ -51,12 +66,15 @@ export class DynascaleManager {
   private webAudioFromCallSettings: boolean | undefined;
   private audioContextLease: AudioContextLease | undefined;
   private playbackWatchdogs = new Set<MediaPlaybackWatchdog>();
+  private outputReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+  private nextOutputReleaseAt = 0;
   private silentAudioPlayer: SilentAudioPlayer;
   private restartOnRearm = false;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
   private silentAudioResumeTimer: ReturnType<typeof setTimeout> | undefined;
   private stopWatchingGestures: (() => void) | undefined;
   private stopWatchingAudioInterruptions: (() => void) | undefined;
+  private stopWatchingAudioContextClose: (() => void) | undefined;
   private stopTracingAudioContext: (() => void) | undefined;
   private stopWatchingVisibility: (() => void) | undefined;
   private stopWatchingSilenceSetting: (() => void) | undefined;
@@ -87,6 +105,9 @@ export class DynascaleManager {
    */
   dispose = async () => {
     this.webAudioFromCallSettings = undefined;
+    clearTimeout(this.outputReleaseTimer);
+    this.outputReleaseTimer = undefined;
+    this.nextOutputReleaseAt = 0;
     this.releaseAudioPlaybackUnlock();
     this.audioContextLease?.release();
     this.audioContextLease = undefined;
@@ -95,9 +116,10 @@ export class DynascaleManager {
   /**
    * Keeps a silent audio element playing on iOS, so remote audio can autoplay
    * later without another user gesture, and recovers remote audio after
-   * audio interruptions. On iOS and desktop Safari, the next tap plays any
-   * paused remote audio. Call it from a user gesture or while audio is
-   * playing. On every platform it traces the shared audio context.
+   * audio interruptions. On WebKit (iOS, desktop Safari, WKWebView), the next
+   * gesture plays any paused remote audio. Call it from a user gesture or
+   * while audio is playing. On every platform it traces the shared audio
+   * context.
    */
   keepAudioPlaybackUnlocked = () => {
     this.stopTracingAudioContext ??= sharedAudioContext.addTracer(this.tracer);
@@ -108,9 +130,23 @@ export class DynascaleManager {
     if (isIOS()) {
       this.stopWatchingAudioInterruptions ??=
         sharedAudioContext.watchInterruptions(this.onAudioInterruptionChange);
+      this.stopWatchingAudioContextClose ??= sharedAudioContext.watchState(
+        this.onSharedAudioContextState,
+      );
       this.watchPageVisibility();
     }
-    if (isIOS() || isSafari()) this.watchGestures();
+    if (isWebKit()) this.watchGestures();
+  };
+
+  /**
+   * Replaces the silent element once the page stops capturing the mic. On
+   * iOS, an element that kept playing through the capture holds the audio
+   * route in call mode, so a Bluetooth headset stays in mono.
+   *
+   * @internal
+   */
+  onMicrophoneReleased = () => {
+    if (isIOS() && this.isSilenceAllowed()) this.silentAudioPlayer.restart();
   };
 
   /**
@@ -126,6 +162,9 @@ export class DynascaleManager {
     this.stopTracingAudioContext = undefined;
     this.stopWatchingAudioInterruptions?.();
     this.stopWatchingAudioInterruptions = undefined;
+    this.stopWatchingAudioContextClose?.();
+    this.stopWatchingAudioContextClose = undefined;
+    this.callState.setMediaInterrupted(false);
     this.stopWatchingGestures?.();
     this.stopWatchingGestures = undefined;
     this.restartOnRearm = false;
@@ -332,7 +371,7 @@ export class DynascaleManager {
         const source = isVideoTrack ? p.videoStream : p.screenShareStream;
         if (videoElement.srcObject === source) return;
         videoElement.srcObject = source ?? null;
-        if (isSafari() || isFirefox()) {
+        if (isWebKit() || isFirefox()) {
           clearTimeout(rebindTimer);
           rebindTimer = setTimeout(async () => {
             videoElement.srcObject = source ?? null;
@@ -601,6 +640,79 @@ export class DynascaleManager {
     return watchdog;
   };
 
+  /**
+   * Reloads remote audio elements whose tracks arrive but are no longer
+   * played out. Skipped while the page is hidden or an audio interruption is
+   * in progress: a reload then would stall the same way, and the next stall
+   * report retries it. `Call` only wires it up on Android Chromium.
+   *
+   * When other tracks still play, the output works: only the elements of
+   * the stalled tracks are reloaded, right away, each within its own retry
+   * budget. When no remote track is played out at all, the shared audio
+   * output is dead and is released, see {@link releaseAudioOutput}.
+   *
+   * @internal
+   *
+   * @param trackIds the ids of the stalled remote audio tracks.
+   * @param allStalled whether no remote audio track is played out at all.
+   */
+  recoverStalledAudio = (trackIds: string[], allStalled: boolean) => {
+    if (this.outputReleaseTimer) return;
+    if (document.hidden || sharedAudioContext.isInterrupted()) return;
+    const stalled = new Set(trackIds);
+    const stalledWatchdogs = [...this.playbackWatchdogs].filter((watchdog) => {
+      if (watchdog.kind !== 'audio') return false;
+      const stream = watchdog.getSource();
+      if (!stream || !('getAudioTracks' in stream)) return false;
+      return stream.getAudioTracks().some((track) => stalled.has(track.id));
+    });
+    if (stalledWatchdogs.length === 0) return;
+    if (allStalled) {
+      this.releaseAudioOutput();
+    } else {
+      stalledWatchdogs.forEach((watchdog) => watchdog.reload());
+    }
+  };
+
+  /**
+   * Detaches every remote audio element in one pass, whatever their own
+   * reload history, so Chromium closes its dead shared audio output, and
+   * reattaches them after {@link AUDIO_OUTPUT_RELEASE_MS} on a new output.
+   * An element that gets a new source or is unbound meanwhile keeps that;
+   * one that attaches during the release may pick up the dead output again,
+   * and the next stall report releases it once more, after
+   * {@link AUDIO_OUTPUT_RELEASE_COOLDOWN_MS}.
+   */
+  private releaseAudioOutput = () => {
+    const now = Date.now();
+    if (now < this.nextOutputReleaseAt) return;
+    this.nextOutputReleaseAt = now + AUDIO_OUTPUT_RELEASE_COOLDOWN_MS;
+
+    const detached = [...this.playbackWatchdogs].filter(
+      (watchdog) => watchdog.kind === 'audio' && watchdog.detach(),
+    );
+    this.tracer.trace('mediaPlayback.releaseOutput', {
+      elements: detached.length,
+    });
+    this.outputReleaseTimer = setTimeout(() => {
+      this.outputReleaseTimer = undefined;
+      detached.forEach((watchdog) => watchdog.reattach());
+    }, AUDIO_OUTPUT_RELEASE_MS);
+  };
+
+  /**
+   * Whether any remote audio plays through an audio element, the playback
+   * that {@link recoverStalledAudio} can recover.
+   *
+   * @internal
+   */
+  hasPlayingAudioElements = () => {
+    for (const watchdog of this.playbackWatchdogs) {
+      if (watchdog.kind === 'audio' && watchdog.isPlaying()) return true;
+    }
+    return false;
+  };
+
   private disposePlaybackWatchdog = (watchdog?: MediaPlaybackWatchdog) => {
     if (!watchdog) return;
     watchdog.dispose();
@@ -626,11 +738,20 @@ export class DynascaleManager {
     state: AudioContextState,
   ) => {
     this.tracer.trace('audioContext.interruption', { interrupted, state });
+    this.callState.setMediaInterrupted(interrupted);
     if (interrupted) {
       this.restartOnRearm = true;
       return;
     }
     if (!document.hidden) this.rearmPlayback();
+  };
+
+  /**
+   * A context closed by its last user can't report the end of its
+   * interruption, so closing ends it.
+   */
+  private onSharedAudioContextState = (state: AudioContextState) => {
+    if (state === 'closed') this.callState.setMediaInterrupted(false);
   };
 
   /**

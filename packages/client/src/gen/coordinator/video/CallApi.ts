@@ -1,6 +1,7 @@
 import type { StreamResponse, VideoApi } from '../../gen-imports';
 import type {
   Filters,
+  AcceptCallRequest,
   AcceptCallResponse,
   BlockUserRequest,
   BlockUserResponse,
@@ -35,6 +36,8 @@ import type {
   RecordingType,
   RejectCallRequest,
   RejectCallResponse,
+  ReportHLSStatsRequest,
+  ReportHLSStatsResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
   RingCallRequest,
@@ -113,8 +116,10 @@ export class CallApi {
     );
   }
 
-  accept(): Promise<StreamResponse<AcceptCallResponse>> {
-    return this.videoApi.acceptCall({ id: this.id, type: this.type });
+  accept(
+    request?: AcceptCallRequest,
+  ): Promise<StreamResponse<AcceptCallResponse>> {
+    return this.videoApi.acceptCall({ id: this.id, type: this.type }, request);
   }
 
   blockUser(
@@ -158,6 +163,15 @@ export class CallApi {
 
   goLive(request?: GoLiveRequest): Promise<StreamResponse<GoLiveResponse>> {
     return this.videoApi.goLive({ id: this.id, type: this.type }, request);
+  }
+
+  reportHLSStats(
+    request: ReportHLSStatsRequest,
+  ): Promise<StreamResponse<ReportHLSStatsResponse>> {
+    return this.videoApi.reportHLSStats(
+      { id: this.id, type: this.type },
+      request,
+    );
   }
 
   join(
@@ -304,7 +318,7 @@ export class CallApi {
 
   getCallParticipantSessionMetrics(
     pathParams: { session: string; user: string; user_session: string },
-    request?: { since?: Date; until?: Date },
+    request?: { since?: Date | string; until?: Date | string },
   ): Promise<StreamResponse<GetCallParticipantSessionMetricsResponse>> {
     return this.videoApi.getCallParticipantSessionMetrics(
       { id: this.id, type: this.type, ...pathParams },

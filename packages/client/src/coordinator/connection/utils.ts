@@ -1,6 +1,5 @@
 import type { AxiosResponse } from 'axios';
 import type { APIErrorResponse } from './types';
-import type { ConnectionErrorEvent } from '../../gen/coordinator';
 import type { ScopedLogger } from '../../logger';
 
 export const sleep = (m: number) => new Promise((r) => setTimeout(r, m));
@@ -34,7 +33,6 @@ export function isFunction<T>(value: Function | T): value is Function {
  */
 export const KnownCodes = {
   TOKEN_EXPIRED: 40,
-  WS_CLOSED_SUCCESS: 1000,
 };
 
 /**
@@ -58,6 +56,15 @@ function hex(bytes: Uint8Array): string {
 }
 
 // https://tools.ietf.org/html/rfc4122
+/** Whether the value is an absolute HTTPS URL. */
+export const isHttpsUrl = (url: string): boolean => {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
 export function generateUUIDv4() {
   const bytes = getRandomBytes(16);
   bytes[6] = (bytes[6] & 0x0f) | 0x40; // version
@@ -111,13 +118,6 @@ export function isErrorResponse(
   res: AxiosResponse<unknown>,
 ): res is AxiosResponse<APIErrorResponse> {
   return !res.status || res.status < 200 || 300 <= res.status;
-}
-
-// Type guards to check WebSocket error type
-export function isCloseEvent(
-  res: CloseEvent | ConnectionErrorEvent,
-): res is CloseEvent {
-  return (res as CloseEvent).code !== undefined;
 }
 
 /**

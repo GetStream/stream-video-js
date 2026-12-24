@@ -353,6 +353,11 @@ const ParticipantOverlay = (props: {
                   isSpeakerMuted &&
                     'str-video__livestream-layout__mute-button--muted',
                 )}
+                aria-label={
+                  isSpeakerMuted
+                    ? t('livestream.unmute.ariaLabel', 'Unmute')
+                    : t('livestream.mute.ariaLabel', 'Mute')
+                }
                 onClick={() => speaker.setVolume(isSpeakerMuted ? 1 : 0)}
               />
             )}
@@ -366,6 +371,10 @@ const ParticipantOverlay = (props: {
                   appearance="solid"
                   size="sm"
                   className="str-video__livestream-layout__go-fullscreen"
+                  aria-label={t(
+                    'livestream.toggleFullscreen.ariaLabel',
+                    'Toggle fullscreen',
+                  )}
                   onClick={toggleFullScreen}
                 />
               )}

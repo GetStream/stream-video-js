@@ -2,6 +2,20 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.0-beta.5](https://github.com/GetStream/stream-video-js/compare/@stream-io/react-native-callingx-1.0.0-beta.4...@stream-io/react-native-callingx-1.0.0-beta.5) (2026-12-07)
+
+### Features
+
+- added telecom calls history option ([#2534](https://github.com/GetStream/stream-video-js/issues/2534)) ([1a0eed2](https://github.com/GetStream/stream-video-js/commit/1a0eed2bd357a0fc839f53c383e5cb1a7b7a4074))
+- **react-native:** support @stream-io/react-native-webrtc 156 ([#2651](https://github.com/GetStream/stream-video-js/issues/2651)) ([5b61845](https://github.com/GetStream/stream-video-js/commit/5b61845955bc5b4a255eeb99294e451d9540274c))
+
+### Bug Fixes
+
+- adjusted js/telecom decline call sequence ([#2674](https://github.com/GetStream/stream-video-js/issues/2674)) ([a613ab0](https://github.com/GetStream/stream-video-js/commit/a613ab093d7bb9de7be7cc76241f3ba22e800176)), closes [#2652](https://github.com/GetStream/stream-video-js/issues/2652)
+- allow opting out fgs permission from manifest ([#2641](https://github.com/GetStream/stream-video-js/issues/2641)) ([7457b3f](https://github.com/GetStream/stream-video-js/commit/7457b3f7a8e21f6cde6d3f01f26f3ce20c9070fb)), closes [#2626](https://github.com/GetStream/stream-video-js/issues/2626)
+- prevent CallService crash on Android 13 when R8 is enabled ([#2620](https://github.com/GetStream/stream-video-js/issues/2620)) ([8cbb518](https://github.com/GetStream/stream-video-js/commit/8cbb518a2d35ecb085752f0bd1665bcb091abe73))
+- **react-native-callingx:** race causing incoming calls not ringing in callingx sometimes ([#2652](https://github.com/GetStream/stream-video-js/issues/2652)) ([8ab08e0](https://github.com/GetStream/stream-video-js/commit/8ab08e0b7876dc2a4eec782c9c1c8d4933146f5d))
+
 ## [1.0.0-beta.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/react-native-callingx-1.0.0-beta.3...@stream-io/react-native-callingx-1.0.0-beta.4) (2026-11-05)
 
 ### Bug Fixes

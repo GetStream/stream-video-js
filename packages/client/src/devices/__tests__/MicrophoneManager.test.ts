@@ -111,6 +111,40 @@ describe('MicrophoneManager', () => {
     const devicePersistence = { enabled: false, storageKey: '' };
     manager = new MicrophoneManager(call, devicePersistence, 'disable-tracks');
   });
+  it('keeps the microphone on when a second select() overlaps the first', async () => {
+    await manager.enable();
+
+    await Promise.all([
+      manager.select(mockAudioDevices[1].deviceId),
+      manager.select(mockAudioDevices[2].deviceId),
+    ]);
+    await manager.statusChangeSettled();
+
+    expect(manager.state.status).toBe('enabled');
+    expect(manager.state.optimisticStatus).toBe('enabled');
+    expect(manager.state.mediaStream).toBeDefined();
+    expect((getAudioStream as Mock).mock.lastCall[0]).toMatchObject({
+      deviceId: { exact: mockAudioDevices[2].deviceId },
+    });
+  });
+
+  it('keeps a queued disable when another microphone is selected', async () => {
+    await manager.enable();
+    const nextDeviceId = mockAudioDevices[2].deviceId;
+
+    await Promise.all([
+      manager.select(mockAudioDevices[1].deviceId),
+      manager.disable(),
+      manager.select(nextDeviceId),
+    ]);
+    await manager.statusChangeSettled();
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.optimisticStatus).toBe('disabled');
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(manager.state.selectedDevice).toBe(nextDeviceId);
+  });
+
   it('list devices', () => {
     const spy = vi.fn();
     manager.listDevices().subscribe(spy);

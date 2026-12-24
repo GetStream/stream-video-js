@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  isAndroidChromium,
   isChrome,
   isFirefox,
   isSafari,
@@ -156,6 +157,48 @@ describe('browsers', () => {
       globalThis.navigator.userAgent =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:89.0) Gecko/20100101 Firefox/89.0';
       expect(isChrome()).toBe(false);
+    });
+  });
+
+  describe('isAndroidChromium', () => {
+    const cases: Array<[string, string, boolean]> = [
+      [
+        'Chrome on Android',
+        'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36',
+        true,
+      ],
+      [
+        'Samsung Internet',
+        'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36',
+        true,
+      ],
+      [
+        'Android WebView',
+        'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/157.0.0.0 Mobile Safari/537.36',
+        true,
+      ],
+      [
+        'Firefox on Android',
+        'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0',
+        false,
+      ],
+      [
+        'Chrome on macOS',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        false,
+      ],
+      [
+        'Chrome on iOS',
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1',
+        false,
+      ],
+      ['an empty user agent', '', false],
+    ];
+
+    it.each(cases)('%s', (_, userAgent, expected) => {
+      // @ts-expect-error - mocking navigator
+      globalThis.navigator.userAgent = userAgent;
+      expect(isAndroidChromium()).toBe(expected);
     });
   });
 

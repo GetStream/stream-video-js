@@ -8,21 +8,26 @@ import android.telecom.DisconnectCause
 import android.util.Log
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallEndpointCompat
+import io.getstream.rn.callingx.CallRegistrationStore
 import io.getstream.rn.callingx.model.Call
 import io.getstream.rn.callingx.model.CallAction
 import io.getstream.rn.callingx.CallService
 import io.getstream.rn.callingx.debugLog
 import io.getstream.rn.callingx.utils.SettingsStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.withLock
 
 abstract class CallRepository(protected val context: Context) {
 
@@ -45,15 +50,26 @@ abstract class CallRepository(protected val context: Context) {
     fun onCallAudioEndpointsChanged(callId: String) {}
   }
 
+  private val callsLock = Any()
   protected val _calls: MutableStateFlow<Map<String, Call.Registered>> = MutableStateFlow(emptyMap())
   val calls: StateFlow<Map<String, Call.Registered>> = _calls.asStateFlow()
 
-  protected var _listener: Listener? = null
-  protected val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  internal var _listener: Listener? = null
+  private val scopeJob = SupervisorJob()
+  internal val scope: CoroutineScope = CoroutineScope(scopeJob + Dispatchers.Default)
   protected val registrationMutex: Mutex = Mutex()
 
   abstract fun setListener(listener: Listener?)
-  abstract fun release()
+
+  /**
+   * Begins final repository shutdown without waiting for existing call jobs to finish.
+   *
+   * [onReleased] lets the client defer its notification and shared-state cleanup until repository
+   * work has completed and the repository's remaining state and listener have been cleared.
+   */
+  abstract fun release(onReleased: () -> Unit = {})
+
+  protected val isReleased = MutableStateFlow(false)
 
   abstract suspend fun registerCall(
     callId: String,
@@ -113,7 +129,8 @@ abstract class CallRepository(protected val context: Context) {
    * found in the map. Otherwise keep the current state.
    */
   protected fun updateCallById(callId: String, transform: Call.Registered.() -> Call) {
-    _calls.update { currentMap ->
+    synchronized(callsLock) {
+      val currentMap = _calls.value
       val call = currentMap[callId]
       if (call != null) {
         val updated = call.transform()
@@ -121,7 +138,7 @@ abstract class CallRepository(protected val context: Context) {
           getTag(),
           "[repository] updateCallById: Call $callId state updated to: ${updated::class.simpleName}"
         )
-        if (updated is Call.Registered) {
+        _calls.value = if (updated is Call.Registered) {
           currentMap + (callId to updated)
         } else {
           // Call transitioned to non-Registered state (e.g. Unregistered) — remove from map
@@ -132,17 +149,38 @@ abstract class CallRepository(protected val context: Context) {
           getTag(),
           "[repository] updateCallById: Call $callId not found in map, skipping update"
         )
-        currentMap
       }
     }
   }
 
   protected fun addCall(callId: String, call: Call.Registered) {
-    _calls.update { it + (callId to call) }
+    synchronized(callsLock) {
+      _calls.value = _calls.value + (callId to call)
+    }
   }
 
   protected fun removeCall(callId: String) {
-    _calls.update { it - callId }
+    synchronized(callsLock) {
+      _calls.value = _calls.value - callId
+    }
+  }
+
+  /** A completed registration must not remove a newer registration using the same call ID. */
+  protected fun removeCall(callId: String, actionSource: Channel<CallAction>): Boolean =
+    synchronized(callsLock) {
+      val current = _calls.value
+      if (current[callId]?.actionSource !== actionSource) {
+        false
+      } else {
+        _calls.value = current - callId
+        true
+      }
+    }
+
+  protected fun clearCalls() {
+    synchronized(callsLock) {
+      _calls.value = emptyMap()
+    }
   }
 
   protected fun createCallAttributes(
@@ -179,15 +217,101 @@ abstract class CallRepository(protected val context: Context) {
   }
 
   protected abstract fun getTag(): String
+
+  /** Queue disconnect requests without waiting for consumers or call state changes. */
+  suspend fun endAllCalls(): Boolean = registrationMutex.withLock {
+    var delivered = true
+    for (call in _calls.value.values) {
+      if (!call.processAction(CallAction.Disconnect(DisconnectCause(DisconnectCause.LOCAL)))) {
+        Log.w(getTag(), "Could not deliver disconnect for ${call.id}")
+        delivered = false
+      }
+    }
+    delivered
+  }
+
+  /** Allow existing work to finish, then request cancellation if it exceeds the grace period. */
+  protected suspend fun finishRelease(timeoutMs: Long = 2_000L, cleanup: () -> Unit) {
+    val releaseJob = currentCoroutineContext()[Job]
+    debugLog(getTag(), "[repository] finishRelease: Grace period=${timeoutMs}ms, releaseJob=$releaseJob")
+    scopeJob.invokeOnCompletion { cleanup() }
+    scopeJob.complete()
+
+    val finished = withTimeoutOrNull(timeoutMs) {
+      // The release coroutine is itself a child of scopeJob; do not join ourselves.
+      while (true) {
+        val child = scopeJob.children.firstOrNull { it !== releaseJob } ?: break
+        child.join()
+      }
+      true
+    } ?: false
+
+    if (!finished) {
+      Log.w(
+        getTag(),
+        "Repository release exceeded ${timeoutMs}ms; remainingCallIds=${_calls.value.keys}; cancelling remaining work",
+      )
+      fun logJob(job: Job, depth: Int) {
+        if (job.isCompleted) return
+        val name = (job as? CoroutineScope)?.coroutineContext?.get(CoroutineName)?.name ?: "unnamed"
+        Log.w(
+          getTag(),
+          "[repository] unfinishedJob: ${"  ".repeat(depth)}name=$name, job=$job, active=${job.isActive}, cancelled=${job.isCancelled}, completed=${job.isCompleted}",
+        )
+        job.children.forEach { logJob(it, depth + 1) }
+      }
+      scopeJob.children.filter { it !== releaseJob }.forEach { logJob(it, 0) }
+      scopeJob.cancel()
+    } else {
+      debugLog(getTag(), "[repository] finishRelease: Existing work finished within ${timeoutMs}ms")
+    }
+  }
+
+  fun endCall(
+    callId: String,
+    cause: Int = DisconnectCause.LOCAL,
+  ): Boolean {
+    val call = _calls.value[callId] ?: return false
+
+    if (call.isPending) {
+      CallRegistrationStore.addPendingAction(
+        callId,
+        CallAction.Disconnect(DisconnectCause(cause)),
+      )
+      return true
+    }
+
+    return call.processAction(
+      CallAction.Disconnect(DisconnectCause(cause)),
+    )
+  }
 }
 
 object CallRepositoryFactory {
 
-  fun create(context: Context): CallRepository {
+  @Volatile
+  private var instance: CallRepository? = null
+
+  fun getOrCreate(context: Context): CallRepository {
+    return instance ?: synchronized(this) {
+      instance ?: createRepository(context.applicationContext)
+        .also { instance = it }
+    }
+  }
+
+  fun getExisting(): CallRepository? = instance
+
+  internal fun release(repository: CallRepository, onReleased: () -> Unit = {}) = synchronized(this) {
+    if (instance !== repository) return@synchronized
+    repository.release(onReleased)
+    instance = null
+  }
+
+  private fun createRepository(context: Context): CallRepository {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      TelecomCallRepository(context) // Your current CallRepository renamed
+      TelecomCallRepository(context)
     } else {
-      LegacyCallRepository(context) // Fallback implementation
+      LegacyCallRepository(context)
     }
   }
 }

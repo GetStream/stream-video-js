@@ -72,6 +72,90 @@ narrow it further.
 Release configurations bundle the JS, so no Metro is needed. Debug configurations need `yarn start`. Android builds need
 JDK 17 or 21 (`JAVA_HOME`). The app logs at `debug` level; read it with `adb logcat -s ReactNativeJS:V`.
 
+### Lock-screen incoming calls and decline
+
+`RingingTests.e2e.ts` covers
+foreground repeated decline, decline followed by accept, repeated accept/hangup, and calls after
+logout/login. Accepted-call cases check native `CallService` start/stop as well as the UI and backend.
+
+`ReactNativeInvalidationTests.e2e.ts` reloads React Native while idle, incoming, outgoing, and active.
+Each case verifies that the Android process stays alive, the old native service stops, and the same
+user can accept an incoming call, place an outgoing call, and join a meeting without logging in again.
+Run it with `bundle exec fastlane test_e2e device:att test:e2e/tests/ReactNativeInvalidationTests.e2e.ts`.
+The CI incoming case uses WebSocket ringing; native pre-answer cleanup needs a push-delivered call
+on a device. Outgoing recovery checks placement and cancellation with an offline recipient.
+
+`RingingTests.testSubsequentIncomingCallsCanBeDeclinedWhileLocked` receives three distinct calls,
+declines each through Android's native notification action, and checks that the backend records the
+callee in `session.rejected_by`. It checks that keyguard stays visible, with no unlock or app relaunch
+between calls. This catches stale call state that prevents a subsequent incoming call from appearing.
+
+This test is opt-in because CI's AOSP emulator has no FCM. Use a dedicated Android device with Google
+Play services, working FCM, English system language, notification permission, and **swipe** screen lock
+(not None or PIN/password). Allow full-screen call notifications if Android requests that permission.
+The test wakes the display, opens the notification shade, and expands a collapsed incoming-call card
+before tapping its System UI Decline/Reject action, using UIAutomator through Detox's existing instrumentation
+because Espresso cannot tap the system notification. It dismisses swipe keyguard during cleanup.
+It does not cover process death, secure PIN/password keyguard, answering, or OEM-specific notification layouts.
+
+1. Set `RING_BY_PUSH = true` in `src/utils/ignoreRingEventsFromWebSocket.ts` and rebuild. This makes
+   the test user ignore WebSocket ring events, so receiving a call really requires push delivery.
+2. Set the attached device serial and enable the test:
+
+```bash
+# From sample-apps/react-native/dogfood; omit skip_build so the push setting is bundled.
+RUN_LOCK_SCREEN_E2E=1 DETOX_ADB_NAME=YOUR_DEVICE_SERIAL \
+  bundle exec fastlane test_e2e device:att test:e2e/tests/RingingTests.e2e.ts
+```
+
+Restore `RING_BY_PUSH = false` afterwards for ordinary CI tests. Without `RUN_LOCK_SCREEN_E2E=1`,
+the lock-screen test is reported as skipped. It is also always skipped when `CI` is set, even if
+the opt-in flag is present. Missing push configuration fails explicitly when enabled locally.
+
+## Push ringing tests (Android, local only)
+
+These check that a ring that arrives only by push shows the incoming call once. callingx handles the push natively in
+`StreamMessagingReceiver`, whichever `FirebaseMessagingService` the app has. Pushes need Google Play services, which
+CI's emulator image doesn't have, so these tests run only on a phone or a Google Play emulator.
+
+| Test                                                                                                                   | App state  | App's own Firebase service | Runner     |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------- | ---------- |
+| `RingPushTests` `testIncomingCallFromAPushShowsWhileTheAppIsOpen`                                                      | open       | no                         | Detox      |
+| `RingPushTests` `testIncomingCallFromAPushShowsWhileTheAppIsInTheBackground`                                           | background | no                         | Detox      |
+| `RingPushTests` `testIncomingCallFromAPushShowsInTheBackgroundWhenTheAppHasItsOwnFirebaseService`                      | background | yes                        | Detox      |
+| `RingPushTests` `testIncomingCallFromAPushShowsOnceWhenTheAppAlsoForwardsThePushToStream`                              | background | yes, forwards to Stream    | Detox      |
+| `push/RingPushFromKilledAppTests` `testIncomingCallFromAPushStartsAKilledAppAndCanBeAnswered`                          | killed     | no                         | Jest + adb |
+| `push/RingPushFromKilledAppTests` `testIncomingCallFromAPushStartsAKilledAppWhenTheAppHasItsOwnFirebaseService`        | killed     | yes                        | Jest + adb |
+| `push/RingPushFromKilledAppTests` `testIncomingCallFromAPushStartsAKilledAppOnceWhenTheAppAlsoForwardsThePushToStream` | killed     | yes, forwards to Stream    | Jest + adb |
+
+- The test user's id starts with `e2e_push_only_`, so the app ignores `call.created` and `call.ring` from the WebSocket
+  (`src/utils/ignoreRingEventsFromWebSocket.ts`): the push is the only way the ring can arrive.
+- "Shown once" is read from callingx's debug logs (`support/RingPush.ts`), so use a debug build. The killed-app tests also
+  check Android's own log that it started the app for `StreamMessagingReceiver`, then answer from the notification and
+  check on the server that the user joined.
+- "App's own Firebase service": Android gives Firebase messages to one `FirebaseMessagingService` only, the one with the
+  highest priority. Debug builds have `E2EAppMessagingService` (`android/app/src/debug/.../e2e/`), declared above
+  callingx's `StreamMessagingService` and off by default. The test turns it on through the debug-only
+  `E2EAppMessagingServiceSwitch` receiver (Android 14+ doesn't let `adb shell pm enable` change an app's components), and
+  checks that this service got the push, callingx's service didn't, and the receiver still started one incoming call.
+  Like an app that knows nothing about Stream, it doesn't forward messages. It forwards token updates with
+  `StreamMessagingHelper.forwardNewToken`, since only the winning service gets them.
+- "Forwards to Stream": the service also passes every message to `StreamMessagingHelper.handleMessage`, like an app that
+  followed the old integration docs. The push then reaches `handleMessage` twice, from the receiver and from the app. The
+  test checks that it still started one incoming call, and that `handleMessage` logged `already handled, skipping` once.
+- Each background and killed-app test first waits until no incoming call notification shows: a ring keeps going after
+  its test ends, until the ring timeout (25s).
+- `RingPushTests` skips itself on a device without Google Play services, so it stays green on CI.
+- The killed-app tests can't use Detox: Detox's runner lives in the app's process, and when that process dies Android
+  force-stops the app and drops its pushes. They drive the device with adb instead (`support/Adb.ts`).
+
+```bash
+yarn start                                                        # debug builds load JS from Metro
+yarn e2e:build -c android.att.debug
+DETOX_ADB_NAME=<serial> yarn e2e:test -c android.att.debug e2e/tests/RingPushTests.e2e.ts
+DETOX_ADB_NAME=<serial> yarn e2e:test:push e2e/push/RingPushFromKilledAppTests.e2e.ts
+```
+
 ## CI
 
 `.github/workflows/react-native-e2e-test.yml` runs on pull requests and on demand (`workflow_dispatch`). A cheap
@@ -153,6 +237,13 @@ What CI caches. GitHub only lets a PR restore caches from its own branch or the 
   settings arrive. CI's emulator image has no Google Play services, so no push can arrive there. To test the push path
   locally on a device with Google Play services, set `RING_BY_PUSH` to `true` in that file: the app then also ignores
   `call.ring`, and the ring arrives by push.
+- `CameraTrackEndedTests` checks what happens when the camera track ends during a call, as when Android gives the camera
+  to another app for good and `@stream-io/react-native-webrtc` stops trying to get it back. Its native
+  `onCapturerEnded()` then sends `mediaStreamTrackEnded` to JavaScript. Android can't be made to do that on demand, so
+  the test sends the link `stream-dogfood-e2e://end-camera-track` with `adb shell am start` (`support/CameraTrack.ts`),
+  and the app sends that same event for `e2e_` users (`src/utils/endCameraTrackForE2E.ts`, app code, not SDK code). It
+  checks the camera through the native log (`CameraEventsHandler.onFirstFrameAvailable`, `CameraCapturer: Stop capture done`).
+  It needs a camera, which CI's emulator doesn't have, so it runs only with `E2E_CAMERA=1`.
 - The sign-out confirmation is a native alert: `CallDetailsPage.logOutConfirmButton` selects its `OK` button by text.
 - A ported test keeps the native expectation. If the SDK disagrees, fix the SDK or skip the test against a ticket.
   Exception: `assertUserMicrophone` checks only the toggle. Android also checks the mic icon on the user's own video,

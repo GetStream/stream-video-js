@@ -4,6 +4,7 @@ import {
   useCameraState,
   useLocalParticipant,
   useCallSettings,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
@@ -15,7 +16,6 @@ import {
   CameraUnavailableNotification,
   PermissionNotification,
 } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
@@ -83,6 +83,13 @@ export const ToggleVideoPreviewButton = (
         <CompositeButton
           active={optionsAwareIsMute}
           caption={caption}
+          aria-label={
+            caption ||
+            t(
+              'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+              'Turn off camera',
+            )
+          }
           className={clsx(
             !hasBrowserPermission && 'str-video__device-unavailable',
           )}
@@ -221,6 +228,13 @@ export const ToggleVideoPublishingButton = (
             <CompositeButton
               active={optionsAwareIsMute}
               caption={caption}
+              aria-label={
+                caption ||
+                t(
+                  'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+                  'Turn off camera',
+                )
+              }
               variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
               disabled={
                 isBrowserPermissionBlocked ||

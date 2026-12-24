@@ -4,8 +4,6 @@ import {
   DurationBadge as DefaultDurationBadge,
   type DurationBadgeProps,
 } from './DurationBadge';
-import { type LiveIndicatorProps } from './LiveIndicator';
-import { type FollowerCountProps } from './FollowerCount';
 import { useTheme } from '../../../contexts';
 import {
   useCall,
@@ -24,14 +22,6 @@ export type HostLivestreamTopViewProps = {
    * Component to customize the Duration badge component on the host's live stream's top view.
    */
   DurationBadge?: React.ComponentType<DurationBadgeProps> | null;
-  /**
-   * Component to customize the Live indicator on the host's live stream's top view.
-   */
-  LiveIndicator?: React.ComponentType<LiveIndicatorProps> | null;
-  /**
-   * Component to customize the Follower count indicator on the host's live stream's top view.
-   */
-  FollowerCount?: React.ComponentType<FollowerCountProps> | null;
   /**
    * Disable the published streams to not be stopped if the host ends the livestream.
    */

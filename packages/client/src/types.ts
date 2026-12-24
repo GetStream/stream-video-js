@@ -305,6 +305,19 @@ export type CallLeaveOptions = {
 };
 
 /**
+ * The options of {@link Call.sendData}.
+ */
+export type SendDataOptions = {
+  /**
+   * Sends a message again under the sequence number of an earlier send that
+   * failed: the `seq` property of the error that send threw. The per-topic
+   * counter does not move. Only a number whose send failed during the current
+   * session, and that has not been sent again since, is accepted.
+   */
+  seq?: number;
+};
+
+/**
  * The options to pass to {@link Call} constructor.
  */
 export type CallConstructor = {
@@ -457,6 +470,8 @@ type StreamRNVideoSDKEndCallReason =
   | 'unknown';
 
 type StreamRNVideoSDKCallingX = {
+  /** Releases native calling resources after this client's calls have left. */
+  terminateClient?: () => Promise<void>;
   /**
    * @param isCancelled - polled around the bridge's waits: registration is
    *   skipped, or undone, when it returns true. Supplied by the join attempt
@@ -473,6 +488,8 @@ type StreamRNVideoSDKCallingX = {
     reason?: StreamRNVideoSDKEndCallReason,
   ) => Promise<void>;
   registerOutgoingCall: (call: Call) => Promise<void>;
+  getPushRingId?: (cid: string) => string | undefined;
+  releasePushRingId?: (cid: string, ringId: string) => void;
 };
 
 /**
@@ -540,6 +557,15 @@ export type StreamRNVideoSDKGlobals = {
      * Checks whether a native device permission has been granted.
      */
     check(permission: 'microphone' | 'camera'): Promise<boolean>;
+
+    /**
+     * Reads the real native permission status. Read-only, never prompts.
+     * On Android, a denied permission is reported as `prompt`: a read-only
+     * check can't tell it apart from a never-requested one.
+     */
+    query?(
+      permission: 'microphone' | 'camera',
+    ): Promise<'granted' | 'denied' | 'prompt'>;
   };
   nativeEvents: {
     speechActivity: {
@@ -548,6 +574,13 @@ export type StreamRNVideoSDKGlobals = {
        * Returns an unsubscribe function.
        */
       subscribe(cb: (state: { isSoundDetected: boolean }) => void): () => void;
+    };
+    appForeground?: {
+      /**
+       * Subscribes to the app returning to the foreground (becoming active).
+       * Returns an unsubscribe function.
+       */
+      subscribe(cb: () => void): () => void;
     };
   };
 };

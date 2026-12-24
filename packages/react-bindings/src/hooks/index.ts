@@ -5,6 +5,7 @@ export * from './useObservableValue';
 export * from './store';
 export * from './callUtilHooks';
 export * from './callStateHooks';
+export * from './useRequestPermission';
 
 /**
  * A hook-alike function that exposes all call state hooks.

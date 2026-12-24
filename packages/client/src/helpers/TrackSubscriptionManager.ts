@@ -64,6 +64,7 @@ export class TrackSubscriptionManager {
 
   private sfuClient: StreamSfuClient | undefined;
   private pendingUpdate: NodeJS.Timeout | null = null;
+  private pendingDebounceType: DebounceType | undefined;
 
   private overridesSubject =
     new BehaviorSubject<VideoTrackSubscriptionOverrides>({});
@@ -221,9 +222,21 @@ export class TrackSubscriptionManager {
    * Passing `0` fires synchronously.
    */
   apply = (debounceType: DebounceType = DebounceType.SLOW) => {
+    if (
+      this.pendingUpdate &&
+      this.pendingDebounceType === DebounceType.IMMEDIATE &&
+      debounceType > DebounceType.IMMEDIATE
+    ) {
+      // A pending IMMEDIATE push reads `this.subscriptions` when it fires,
+      // so it already carries this change. Don't postpone it: e.g. a tile's
+      // first visibility report (MEDIUM) right after its bind (IMMEDIATE)
+      // would otherwise delay the first video by ~600 ms.
+      return;
+    }
     if (this.pendingUpdate) {
       clearTimeout(this.pendingUpdate);
     }
+    this.pendingDebounceType = debounceType;
 
     const updateSubscriptions = () => {
       this.pendingUpdate = null;

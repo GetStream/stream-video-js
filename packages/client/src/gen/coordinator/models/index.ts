@@ -16,8 +16,8 @@ declare const timestampNsBrand: unique symbol;
  *   nowNs()                   the local clock, wire-comparable
  *   asTimestampNS(n)          brand a number already in ns (DB rows, fixtures) -- no conversion
  *
- * A request date field is typed `Date`, not this -- pass `nsToDate(t)` when handing a
- * server-sent timestamp back to the API, or `nsToRfc3339(t)` where precision matters.
+ * A request date field is typed `Date | string`, not this -- pass `nsToRfc3339(t)` when
+ * handing a server-sent timestamp back to the API, since a `Date` stops at the millisecond.
  *
  * Values above `Number.MAX_SAFE_INTEGER` are quantised to ~256ns, so ordering holds
  * but exact equality after a JSON round-trip does not.
@@ -114,6 +114,31 @@ export type RequireOnlyOne<T, Keys extends keyof T = keyof T> = Omit<T, Keys> &
     [K in Keys]-?: Required<Pick<T, K>> &
       Partial<Record<Exclude<Keys, K>, undefined>>;
   }[Keys];
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomCallData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomEventData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomMemberData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomReactionData {}
+
+/**
+ * Custom data, empty by default: declare its keys through module augmentation.
+ */
+export interface CustomUserData {}
 export interface APIError {
   /**
    * API error code
@@ -156,6 +181,13 @@ export interface APIError {
 export interface AbsentMetric {
   metric: string;
   reason: string;
+}
+
+export interface AcceptCallRequest {
+  /**
+   * The ring being accepted, as received in the call.ring event or push notification
+   */
+  ring_id?: string;
 }
 
 export interface AcceptCallResponse {
@@ -951,11 +983,11 @@ export interface CallReportResponse {
 
 export interface CallRequest {
   channel_cid?: string;
-  starts_at?: Date;
+  starts_at?: Date | string;
   team?: string;
   video?: boolean;
   members?: Array<MemberRequest>;
-  custom?: Record<string, any>;
+  custom?: CustomCallData;
   settings_override?: CallSettingsRequest;
 }
 
@@ -994,7 +1026,7 @@ export interface CallResponse {
   /**
    * Custom data for this object
    */
-  custom: Record<string, any>;
+  custom: CustomCallData;
   egress: EgressResponse;
   /**
    * CallIngressResponse is the payload for ingress settings
@@ -1224,6 +1256,7 @@ export interface CallSettingsRequest {
   screensharing?: ScreensharingSettingsRequest;
   session?: SessionSettingsRequest;
   thumbnails?: ThumbnailsSettingsRequest;
+  transcoding?: TranscodingSettingsRequest;
   transcription?: TranscriptionSettingsRequest;
   video?: VideoSettingsRequest;
 }
@@ -1256,6 +1289,10 @@ export interface CallSettingsResponse {
   screensharing: ScreensharingSettingsResponse;
   session: SessionSettingsResponse;
   thumbnails: ThumbnailsSettingsResponse;
+  /**
+   * TranscodingSettings is the payload for server-side WebRTC transcoding settings
+   */
+  transcoding: TranscodingSettingsResponse;
   transcription: TranscriptionSettingsResponse;
   video: VideoSettingsResponse;
   extra_opts?: Record<string, any>;
@@ -1389,14 +1426,6 @@ export interface CallStatsReportReadyEvent {
    * The type of event, "call.report_ready" in this case
    */
   type: string;
-  /**
-   * Whether participants_overview is truncated by the server-side limit
-   */
-  is_trimmed?: boolean;
-  /**
-   * Top participant sessions overview
-   */
-  participants_overview?: Array<CallStatsParticipant>;
 }
 
 export interface CallStatsReportSummaryResponse {
@@ -1622,7 +1651,7 @@ export interface ClientEvent {
   /**
    * UTC timestamp at which the ICE connection was established earlier in the session, when applicable
    */
-  previously_connected_timestamp?: Date;
+  previously_connected_timestamp?: Date | string;
   /**
    * Total in-stage retries the client made before resolving (0–1000). Required on completed join events.
    */
@@ -1662,7 +1691,7 @@ export interface ClientEvent {
   /**
    * UTC timestamp at which the event was recorded
    */
-  timestamp?: Date;
+  timestamp?: Date | string;
   /**
    * Identifier of the media track the frame belongs to. Required on FirstVideoFrame; optional on FirstAudioFrame.
    */
@@ -1783,7 +1812,7 @@ export interface CustomVideoEvent {
   /**
    * Custom data for this object
    */
-  custom: Record<string, any>;
+  custom: CustomEventData;
   /**
    * User response object
    */
@@ -2154,6 +2183,10 @@ export interface GetOrCreateCallResponse {
    */
   call: CallResponse;
   /**
+   * The ring this request sent, present only when the request had ring=true and a ring was sent
+   */
+  ring_id?: string;
+  /**
    * MemberResponse is the payload for a member of a call.
    */
   membership?: MemberResponse;
@@ -2185,6 +2218,31 @@ export interface GoLiveResponse {
 export interface GroupedStatsResponse {
   name: string;
   unique: number;
+}
+
+export interface HLSPlaybackStats {
+  bitrate_kbps: number;
+  buffer_length_ms: number;
+  dropped_frames: number;
+  height: number;
+  live_latency_ms: number;
+  max_stall_duration_ms: number;
+  stall_count: number;
+  stall_duration_ms: number;
+  watch_duration_ms: number;
+  width: number;
+}
+
+export interface HLSPlayerEvent {
+  /**
+   * Unix time in milliseconds when the event happened
+   */
+  timestamp: number;
+  /**
+   * Event type, e.g. stall_start, stall_end, quality_change, error
+   */
+  type: string;
+  data?: Record<string, any>;
 }
 
 export interface HLSSettingsRequest {
@@ -2430,6 +2488,18 @@ export interface JoinCallRequest {
    * if true and the call is created, the notification will include ring=true
    */
   ring?: boolean;
+  /**
+   * The ring this join answers, as received in the call.ring event, push notification or ring response
+   */
+  ring_id?: string;
+  /**
+   * whether the client intends to publish a single high-quality layer for server-side transcoding; only honoured when the call's transcoding mode is available
+   */
+  transcode?: boolean;
+  /**
+   * SDK session ID for this call, the same value the SDK sends for its WebRTC sessions and HLS stats reports
+   */
+  unified_session_id?: string;
   video?: boolean;
   /**
    * List of SFU IDs to exclude when picking a new SFU for the participant
@@ -2456,6 +2526,10 @@ export interface JoinCallResponse {
   call: CallResponse;
   credentials: Credentials;
   stats_options: StatsOptions;
+  /**
+   * The ring this request sent, present only when the request had ring=true and a ring was sent
+   */
+  ring_id?: string;
   /**
    * MemberResponse is the payload for a member of a call.
    */
@@ -2585,7 +2659,7 @@ export interface MemberRequest {
   /**
    * Custom data for this object
    */
-  custom?: Record<string, any>;
+  custom?: CustomMemberData;
 }
 
 export interface MemberResponse {
@@ -2601,7 +2675,7 @@ export interface MemberResponse {
   /**
    * Custom member response data
    */
-  custom: Record<string, any>;
+  custom: CustomMemberData;
   /**
    * User response object
    */
@@ -2707,6 +2781,7 @@ export const OwnCapability = {
   STOP_RAW_RECORD_CALL: 'stop-raw-record-call',
   STOP_RECORD_CALL: 'stop-record-call',
   STOP_TRANSCRIPTION_CALL: 'stop-transcription-call',
+  TRANSCODE_CALL: 'transcode-call',
   UPDATE_CALL: 'update-call',
   UPDATE_CALL_MEMBER: 'update-call-member',
   UPDATE_CALL_PERMISSIONS: 'update-call-permissions',
@@ -2724,7 +2799,7 @@ export interface OwnUserResponse {
   blocked_user_ids: Array<string>;
   devices: Array<DeviceResponse>;
   teams: Array<string>;
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   deactivated_at?: TimestampNS;
   deleted_at?: TimestampNS;
@@ -2884,6 +2959,10 @@ export interface PlaybackResponse {
    * Playback mode. One of: hls
    */
   type: 'hls';
+  /**
+   * Token to send as stats_token on HLS stats reports for this call session
+   */
+  stats_token?: string;
 }
 
 export interface PoorByCause {
@@ -3038,7 +3117,7 @@ export interface QueryCallMembersRequest {
     };
 
     custom: {
-      type: Record<string, any>;
+      type: CustomMemberData;
       operators: '$eq' | '$exists' | '$gt' | '$gte' | '$in' | '$lt' | '$lte';
     };
 
@@ -3329,7 +3408,7 @@ export interface QueryCallsRequest {
     };
 
     custom: {
-      type: Record<string, any>;
+      type: CustomCallData;
       operators:
         | '$autocomplete'
         | '$contains'
@@ -3539,6 +3618,10 @@ export interface RejectCallRequest {
    * Reason for rejecting the call
    */
   reason?: string;
+  /**
+   * The ring being rejected, as received in the call.ring event or push notification
+   */
+  ring_id?: string;
 }
 
 export interface RejectCallResponse {
@@ -3564,6 +3647,59 @@ export interface ReportClientEventRequest {
 }
 
 export interface ReportClientEventResponse {
+  /**
+   * Duration of the request in milliseconds
+   */
+  duration: string;
+}
+
+export interface ReportHLSStatsRequest {
+  /**
+   * Call session the viewer is watching
+   */
+  call_session_id: string;
+  /**
+   * playback.stats_token from the join call response that sent the viewer to HLS
+   */
+  stats_token: string;
+  /**
+   * When the reported state happened on the client, Unix time in milliseconds (UTC). Defaults to the time the server receives the report; a time in the future is capped to it
+   */
+  timestamp: number;
+  /**
+   * Report type. One of: started, stats, ended
+   */
+  type: 'started' | 'stats' | 'ended';
+  /**
+   * SDK session ID for this call, the same value the SDK sends for its WebRTC sessions. Links the viewer's HLS and WebRTC sessions in call stats
+   */
+  unified_session_id: string;
+  /**
+   * Client-generated ID of this playback session, constant from started to ended
+   */
+  user_session_id: string;
+  browser?: string;
+  browser_version?: string;
+  /**
+   * Why playback ended, on an ended report. One of: left, error. Defaults to left
+   */
+  end_reason?: 'left' | 'error';
+  /**
+   * Player error code when end_reason is error
+   */
+  error_code?: string;
+  os?: string;
+  os_version?: string;
+  sdk?: string;
+  sdk_version?: string;
+  /**
+   * Player events since the previous report, shown on the participant timeline
+   */
+  events?: Array<HLSPlayerEvent>;
+  stats?: HLSPlaybackStats;
+}
+
+export interface ReportHLSStatsResponse {
   /**
    * Duration of the request in milliseconds
    */
@@ -4037,7 +4173,7 @@ export interface SendCallDataResponse {
 }
 
 export interface SendCallEventRequest {
-  custom?: Record<string, any>;
+  custom?: CustomEventData;
 }
 
 export interface SendCallEventResponse {
@@ -4050,7 +4186,7 @@ export interface SendCallEventResponse {
 export interface SendVideoReactionRequest {
   type: string;
   emoji_code?: string;
-  custom?: Record<string, any>;
+  custom?: CustomReactionData;
 }
 
 export interface SendVideoReactionResponse {
@@ -4237,8 +4373,22 @@ export interface StartTranscriptionResponse {
 }
 
 export interface StatsOptions {
+  /**
+   * Whether to send WebRTC stats reports
+   */
   enable_rtc_stats: boolean;
+  /**
+   * How often to send WebRTC stats reports, in milliseconds
+   */
   reporting_interval_ms: number;
+  /**
+   * Whether to send HLS stats reports when playing the call over HLS (beta)
+   */
+  enable_hls_stats?: boolean;
+  /**
+   * How often to send HLS stats reports when playing the call over HLS, in milliseconds (beta)
+   */
+  reporting_hls_interval_ms?: number;
 }
 
 export interface StopAllRTMPBroadcastsResponse {
@@ -4359,6 +4509,20 @@ export interface TimeWindow {
 export interface TrackStatsResponse {
   duration_seconds: number;
   track_type: string;
+}
+
+export interface TranscodingSettingsRequest {
+  /**
+   * Server-side WebRTC transcoding mode. One of: available, disabled, auto-on
+   */
+  mode?: 'available' | 'disabled' | 'auto-on';
+}
+
+export interface TranscodingSettingsResponse {
+  /**
+   * the resolved server-side WebRTC transcoding mode for the call
+   */
+  mode: 'available' | 'disabled' | 'auto-on';
 }
 
 export type TranscriptionLanguage =
@@ -4507,11 +4671,11 @@ export interface UpdateCallRequest {
   /**
    * the time the call is scheduled to start
    */
-  starts_at?: Date;
+  starts_at?: Date | string;
   /**
    * Custom data for this object
    */
-  custom?: Record<string, any>;
+  custom?: CustomCallData;
   settings_override?: CallSettingsRequest;
 }
 
@@ -4739,7 +4903,7 @@ export interface UserResponse {
   /**
    * Custom data for this object
    */
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   /**
    * Date of deactivation
@@ -4769,7 +4933,7 @@ export interface UserResponseCommonFields {
   updated_at: TimestampNS;
   blocked_user_ids: Array<string>;
   teams: Array<string>;
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   deactivated_at?: TimestampNS;
   deleted_at?: TimestampNS;
@@ -4787,7 +4951,7 @@ export interface UserResponsePrivacyFields {
   updated_at: TimestampNS;
   blocked_user_ids: Array<string>;
   teams: Array<string>;
-  custom: Record<string, any>;
+  custom: CustomUserData;
   avg_response_time?: number;
   deactivated_at?: TimestampNS;
   deleted_at?: TimestampNS;
@@ -4950,7 +5114,7 @@ export interface VideoReactionResponse {
    */
   user: UserResponse;
   emoji_code?: string;
-  custom?: Record<string, any>;
+  custom?: CustomReactionData;
 }
 
 export interface VideoReactionsResponse {

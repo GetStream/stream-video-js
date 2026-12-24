@@ -66,8 +66,6 @@ export const HostLivestream = ({
   LivestreamLayout = DefaultLivestreamLayout,
   FloatingParticipantView = DefaultFloatingParticipantView,
   ScreenShareOverlay = DefaultScreenShaerOverlay,
-  LiveIndicator,
-  FollowerCount,
   DurationBadge,
   HostStartStreamButton,
   LivestreamMediaControls,
@@ -93,8 +91,6 @@ export const HostLivestream = ({
   const [controlsHeight, setControlsHeight] = React.useState<number>();
 
   const topViewProps: HostLivestreamTopViewProps = {
-    LiveIndicator,
-    FollowerCount,
     DurationBadge,
     onLayout: (event) => {
       setTopViewHeight(event.nativeEvent.layout.height);
@@ -141,16 +137,20 @@ export const HostLivestream = ({
         <HostStatusPanel style={styles.hostStatusPanel} />
       </View>
       {HostLivestreamControls && (
-        <HostLivestreamControls
-          onMorePress={onMorePress}
-          onStartStreamHandler={onStartStreamHandler}
-          HostStartStreamButton={HostStartStreamButton}
-          LivestreamMediaControls={LivestreamMediaControls}
-          hls={hls}
+        <View
+          style={styles.controlsContainer}
           onLayout={(event) => {
             setControlsHeight(event.nativeEvent.layout.height);
           }}
-        />
+        >
+          <HostLivestreamControls
+            onMorePress={onMorePress}
+            onStartStreamHandler={onStartStreamHandler}
+            HostStartStreamButton={HostStartStreamButton}
+            LivestreamMediaControls={LivestreamMediaControls}
+            hls={hls}
+          />
+        </View>
       )}
     </View>
   );
@@ -163,11 +163,7 @@ const styles = StyleSheet.create({
   topViewContainer: {
     zIndex: Z_INDEX.IN_FRONT,
   },
-  controlsViewContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+  controlsContainer: {
     zIndex: Z_INDEX.IN_FRONT,
   },
   livestreamLayout: {

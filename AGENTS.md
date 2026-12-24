@@ -4,6 +4,18 @@ File purpose: operational rules for automated or assisted code changes. Human-fa
 
 Goals: API stability, backward compatibility, predictable releases, strong test coverage, accessibility, and performance discipline.
 
+## Public repository
+
+This repository is public. Every commit, and every pull request, even a closed one, can be read by anyone, and removing content once it was pushed needs GitHub Support. Never add details of Stream's private backend or internal tooling, in code, docs, scripts, agent instructions or skills:
+
+- database names, schemas, tables and columns;
+- service names, ports, topology and internal hostnames;
+- names, paths and layout of private repositories, and their binaries and flags;
+- internal environment variables, feature flags, test profiles and credentials;
+- logs, configs or command output from those systems.
+
+The public API, as the SDK uses it, is fine. Tooling and agent skills that need backend internals, such as running the backend locally, belong in a private repository. If a change needs such details, stop and ask instead of committing them. The few references that already exist, such as the backend checkout the OpenAPI generator uses, stay as they are: don't add detail to them.
+
 ## Package guides
 
 Each package has its own guide, loaded automatically when you work on files in that package:
@@ -96,7 +108,6 @@ For research about native WebRTC behavior, iOS/Android audio session or ADM inte
 
 ## CI expectations
 
-- Mandatory in primary workflow (`.github/workflows/test.yml`): `yarn lint:ci:all`, `yarn test:ci:all`, `NODE_ENV=production yarn build:all`, and `yarn test:react-native:sdk`
 - Failing or flaky tests: fix or quarantine with justification PR comment (temporary)
 - Zero new warnings
 
@@ -109,7 +120,6 @@ For research about native WebRTC behavior, iOS/Android audio session or ADM inte
 
 ## React Native specifics
 
-- Clear Metro cache if module resolution issues (dogfood app): `cd sample-apps/react-native/dogfood && yarn start --reset-cache`
 - Test on iOS + Android for native module or platform-specific UI changes
 - Avoid unguarded web-only APIs in shared code
 
@@ -133,3 +143,4 @@ For research about native WebRTC behavior, iOS/Android audio session or ADM inte
 - Do not edit build artifacts (`dist/`, generated types)
 - Do not bypass lint/type errors with force merges
 - Never add credentials or real user data, and never leak them in errors or logs
+- Never add details of Stream's private backend or internal tooling (see "Public repository")

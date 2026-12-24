@@ -50,12 +50,14 @@ const CancelCallToggleMenuButton = forwardRef<
   ToggleMenuButtonProps
 >(function CancelCallToggleMenuButtonRender({ menuShown }, ref) {
   const { t } = useI18n();
+  const title = t(
+    'callControls.cancelCallButton.leaveCall.title',
+    'Leave call',
+  );
   return (
-    <WithTooltip
-      title={t('callControls.cancelCallButton.leaveCall.title', 'Leave call')}
-      tooltipDisabled={menuShown}
-    >
+    <WithTooltip title={title} tooltipDisabled={menuShown}>
       <IconButton
+        aria-label={title}
         icon={menuShown ? 'close' : 'call-end'}
         variant="destructive"
         data-testid="leave-call-button"

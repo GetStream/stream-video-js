@@ -22,6 +22,7 @@ import {
 import { SfuEvent } from '../gen/video/sfu/event/events';
 import type { DispatchableMessage } from '../rtc/Dispatcher';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
+import { createInboundAudioStallDetector } from '../helpers/inboundAudioStallDetector';
 import { CallingState, ClientState } from '../store';
 import { promiseWithResolvers } from '../helpers/promise';
 import { withoutConcurrency } from '../helpers/concurrency';
@@ -37,6 +38,19 @@ vi.mock('../coordinator/connection/utils', async (importOriginal) => {
     ...actual,
     sleep: (ms: number) =>
       sleepControl.onSleep ? sleepControl.onSleep(ms) : actual.sleep(ms),
+  };
+});
+
+vi.mock('../helpers/inboundAudioStallDetector', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('../helpers/inboundAudioStallDetector')
+    >();
+  return {
+    ...actual,
+    createInboundAudioStallDetector: vi.fn(
+      actual.createInboundAudioStallDetector,
+    ),
   };
 });
 
@@ -412,18 +426,19 @@ describe('Call lifecycle wiring', () => {
     pending.resolve();
 
     await expect(joinTask).resolves.toBeUndefined();
-    if (phase === 'media factory' || phase === 'location hint') {
+    if (phase === 'location hint') {
       expect(request).not.toHaveBeenCalled();
     }
-    if (
-      phase === 'coordinator request' ||
-      phase === 'media factory' ||
-      phase === 'location hint'
-    ) {
+    if (phase === 'coordinator request' || phase === 'location hint') {
       expect(createSfu).not.toHaveBeenCalled();
       expect(updateState).not.toHaveBeenCalled();
       expect(accept).not.toHaveBeenCalled();
       expect(registerCall).not.toHaveBeenCalled();
+    }
+    // the media factory comes after the coordinator join, before the SFU
+    if (phase === 'media factory') {
+      expect(request).toHaveBeenCalled();
+      expect(createSfu).not.toHaveBeenCalled();
     }
     if (phase === 'acceptance') expect(registerCall).not.toHaveBeenCalled();
     expect(joinSfu).toHaveBeenCalledTimes(
@@ -986,6 +1001,92 @@ describe('Call lifecycle wiring', () => {
     expect(oldSubscriber['pc'].close).toHaveBeenCalledOnce();
   });
 
+  describe('stalled audio playout', () => {
+    const ANDROID_CHROME_UA =
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36';
+
+    const initPeers = async (enableTracing: boolean) => {
+      vi.spyOn(rtc, 'Publisher').mockImplementation(function () {
+        return fromPartial<rtc.Publisher>(makePeer());
+      });
+      vi.spyOn(rtc, 'Subscriber').mockImplementation(function () {
+        return fromPartial<rtc.Subscriber>(makePeer());
+      });
+      call['statsReportingIntervalInMs'] = 0;
+      vi.mocked(createInboundAudioStallDetector).mockClear();
+
+      await call['initPublisherAndSubscriber']({
+        sfuClient: fromPartial({ tag: 'sfu' }),
+        connectionConfig: {},
+        statsOptions: fromPartial({
+          enable_rtc_stats: enableTracing,
+          reporting_interval_ms: 0,
+        }),
+        clientDetails: fromPartial({}),
+        publishOptions: [],
+        closePreviousInstances: false,
+        unifiedSessionId: 'test-session',
+      });
+    };
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'userAgent');
+    });
+
+    it('recovers it on Android Chromium even when tracing is disabled', async () => {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: ANDROID_CHROME_UA,
+        configurable: true,
+      });
+      await initPeers(false);
+
+      expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
+      const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+      expect(opts.onPlayoutStalled).toBe(
+        call.dynascaleManager!.recoverStalledAudio,
+      );
+      expect(opts.shouldCheck).toBe(
+        call.dynascaleManager!.hasPlayingAudioElements,
+      );
+      expect(opts.canPlayOut).toBe(
+        call.dynascaleManager!.hasPlayingAudioElements,
+      );
+      await call.leave();
+    });
+
+    it('judges it only while audio plays on Android Chromium with tracing', async () => {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: ANDROID_CHROME_UA,
+        configurable: true,
+      });
+      await initPeers(true);
+
+      const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+      expect(opts.shouldCheck).toBeUndefined();
+      expect(opts.canPlayOut).toBe(
+        call.dynascaleManager!.hasPlayingAudioElements,
+      );
+      await call.leave();
+    });
+
+    it('only traces it on other platforms', async () => {
+      await initPeers(true);
+
+      expect(createInboundAudioStallDetector).toHaveBeenCalledOnce();
+      const [opts] = vi.mocked(createInboundAudioStallDetector).mock.calls[0];
+      expect(opts.onPlayoutStalled).toBeUndefined();
+      expect(opts.canPlayOut).toBeUndefined();
+      await call.leave();
+    });
+
+    it('does not watch it on other platforms when tracing is disabled', async () => {
+      await initPeers(false);
+
+      expect(createInboundAudioStallDetector).not.toHaveBeenCalled();
+      await call.leave();
+    });
+  });
+
   // Controls: without a leave, the retry loop must behave exactly as before.
   it('call.join() still retries a recoverable failure', async () => {
     sleepControl.onSleep = () => Promise.resolve();
@@ -1009,11 +1110,108 @@ describe('Call lifecycle wiring', () => {
     expect(callingX.endCall).toHaveBeenCalledWith(call, 'error');
   });
 
+  it('call.leave() runs each setup hook once, also when the call is reused', async () => {
+    const on = call.on;
+    const unsubscribes: Array<ReturnType<typeof vi.fn>> = [];
+    vi.spyOn(call, 'on').mockImplementation(((
+      ...args: Parameters<Call['on']>
+    ) => {
+      const unsubscribe = vi.fn(on(...args));
+      unsubscribes.push(unsubscribe);
+      return unsubscribe;
+    }) as Call['on']);
+
+    await call.setup();
+    const firstCycle = [...unsubscribes];
+    expect(firstCycle.length).toBeGreaterThan(0);
+    await call.leave();
+    for (const unsubscribe of firstCycle) {
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    }
+
+    await call.setup();
+    const secondCycle = unsubscribes.slice(firstCycle.length);
+    expect(secondCycle.length).toBe(firstCycle.length);
+    const audioElement = document.createElement('audio');
+    call.blockedAudioTracker.markBlocked(audioElement, true);
+    expect(call.blockedAudioTracker.isBlocked(audioElement)).toBe(true);
+    await call.leave();
+
+    for (const unsubscribe of firstCycle) {
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    }
+    for (const unsubscribe of secondCycle) {
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    }
+    expect(call.blockedAudioTracker.isBlocked(audioElement)).toBe(false);
+  });
+
   it('call.join() is still allowed after a completed leave()', async () => {
     const doJoin = mockJoin();
 
     await call.leave();
     await expect(call.join()).resolves.toBeUndefined();
     expect(doJoin).toHaveBeenCalledTimes(1);
+  });
+
+  describe('microphone release (the iOS silent audio element)', () => {
+    const setup = () => {
+      const onReleased = vi.spyOn(
+        call.dynascaleManager!,
+        'onMicrophoneReleased',
+      );
+      call['registerEffects']();
+      const { state } = call.microphone;
+      state.setPendingStatus('enabled');
+      state.setMediaStream(new MediaStream(), undefined);
+      return { onReleased, state };
+    };
+
+    it('reports a mute', () => {
+      const { onReleased, state } = setup();
+
+      // disable(): the pending status changes first, then the stream is cleared
+      state.setPendingStatus('disabled');
+      expect(onReleased).not.toHaveBeenCalled();
+      state.setMediaStream(undefined, undefined);
+
+      expect(onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a restart', () => {
+      const { onReleased, state } = setup();
+
+      // applySettingsToStream(): the stream is replaced, the mic stays enabled
+      state.setMediaStream(undefined, undefined);
+      state.setMediaStream(new MediaStream(), undefined);
+
+      expect(onReleased).not.toHaveBeenCalled();
+    });
+
+    it('reports a restart whose new stream fails to start', () => {
+      const { onReleased, state } = setup();
+
+      state.setMediaStream(undefined, undefined);
+      expect(onReleased).not.toHaveBeenCalled();
+      state.setPendingStatus('disabled');
+
+      expect(onReleased).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports each release once', () => {
+      const { onReleased, state } = setup();
+      state.setPendingStatus('disabled');
+      state.setMediaStream(undefined, undefined);
+      state.setPendingStatus(undefined);
+      state.setPendingStatus('disabled');
+      expect(onReleased).toHaveBeenCalledTimes(1);
+
+      state.setPendingStatus('enabled');
+      state.setMediaStream(new MediaStream(), undefined);
+      state.setPendingStatus('disabled');
+      state.setMediaStream(undefined, undefined);
+
+      expect(onReleased).toHaveBeenCalledTimes(2);
+    });
   });
 });

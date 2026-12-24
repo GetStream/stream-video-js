@@ -4,6 +4,8 @@ import { CallDetailsPage } from '../pages/CallDetailsPage';
 import { CallPage } from '../pages/CallPage';
 import { LobbyPage } from '../pages/LobbyPage';
 import { LoginPage } from '../pages/LoginPage';
+import { RingingPage } from '../pages/RingingPage';
+import { adb } from '../support/AndroidDevice';
 import {
   exists,
   seconds,
@@ -171,6 +173,78 @@ export class UserRobot extends Robot {
   endCall(): this {
     return this.perform(() => waitToAppearAndClick(CallPage.hangUpButton));
   }
+
+  acceptIncomingCall = (): this =>
+    this.perform(() =>
+      waitToAppearAndClick(RingingPage.acceptCallButton),
+    ).waitForCallToStart();
+
+  declineIncomingCall = (): this =>
+    this.perform(() => waitToAppearAndClick(RingingPage.rejectCallButton));
+
+  /** Recreates React Native in the current process, exercising native module invalidate(). */
+  reloadReactNative = (): this =>
+    this.perform(async () => {
+      const previousPid = (
+        await adb('shell', 'pidof', 'io.getstream.rnvideosample')
+      ).trim();
+      if (!/^\d+$/.test(previousPid)) {
+        throw new Error(
+          'The app must be running before reloading React Native',
+        );
+      }
+      await device.reloadReactNative();
+      await device.disableSynchronization();
+      const currentPid = (
+        await adb('shell', 'pidof', 'io.getstream.rnvideosample')
+      ).trim();
+      if (currentPid !== previousPid) {
+        throw new Error(
+          'React Native reload must keep the Android app process alive',
+        );
+      }
+    });
+
+  /** Waits for the persisted user to reconnect and the ringing-call form to become available. */
+  waitForRingingCallSetup = (): this =>
+    this.perform(async () => {
+      // The avatar is rendered only once the SDK exposes its connected user.
+      await waitToAppear(by.id('app-settings'), { timeout: seconds(30) });
+      const form = await waitToAppear(RingingPage.callForm, {
+        timeout: seconds(30),
+      });
+      await form.scrollTo('bottom');
+      await waitToAppear(RingingPage.recipientIdsInputField, {
+        timeout: seconds(30),
+      });
+    });
+
+  startOutgoingCall = (userId: string): this =>
+    this.perform(async () => {
+      const form = await waitToAppear(RingingPage.callForm);
+      await form.scrollTo('bottom');
+      const input = await waitToAppear(RingingPage.recipientIdsInputField);
+      await input.replaceText(userId);
+      await waitToAppearAndClick(RingingPage.startCallButton);
+      await waitToAppear(RingingPage.outgoingCallTitle);
+      await waitToAppear(CallPage.hangUpButton);
+    });
+
+  cancelOutgoingCall = (): this =>
+    this.perform(async () => {
+      await waitToAppearAndClick(CallPage.hangUpButton);
+      await waitFor(element(RingingPage.outgoingCallTitle))
+        .not.toBeVisible()
+        .withTimeout(seconds(15));
+    });
+
+  /** Uses the app's normal meeting link to leave Call mode without logout or a process restart. */
+  openMeetingFromLink = (callId: string): this =>
+    this.perform(() =>
+      device.openURL({
+        url: `https://getstream.io/video/demos/join/${callId}`,
+      }),
+    ).waitForLobbyToOpen();
 
   waitForParticipantsOnCall(count = 1, timeout = seconds(100)): this {
     const user = 1;

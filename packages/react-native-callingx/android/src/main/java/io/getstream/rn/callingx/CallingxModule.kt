@@ -139,6 +139,14 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         return impl.isCallTracked(callId)
     }
 
+    override fun getRingId(callId: String): String {
+        return impl.getRingId(callId)
+    }
+
+    override fun clearRingId(callId: String, ringId: String): Boolean {
+        return impl.clearRingId(callId, ringId)
+    }
+
     override fun hasRegisteredCall(): Boolean {
         return impl.hasRegisteredCall()
     }
@@ -153,8 +161,8 @@ class CallingxModule(reactContext: ReactApplicationContext) :
         return true
     }
 
-    override fun startBackgroundTask(taskName: String, timeout: Double): Boolean {
-        impl.startBackgroundTask(taskName, timeout)
+    override fun startBackgroundTask(): Boolean {
+        impl.startBackgroundTask()
         return true
     }
 
@@ -176,5 +184,9 @@ class CallingxModule(reactContext: ReactApplicationContext) :
 
     override fun stopService() {
         impl.stopService()
+    }
+
+    override fun terminateClient(promise: Promise) {
+        impl.terminateClient(promise)
     }
 }
