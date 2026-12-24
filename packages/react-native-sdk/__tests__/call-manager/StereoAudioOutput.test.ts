@@ -14,6 +14,12 @@ const makeNativeManager = () => ({
   start: jest.fn(),
   stop: jest.fn(),
   stopSound: jest.fn(),
+  chooseAudioDeviceEndpoint: jest.fn(),
+  setForceSpeakerphoneOn: jest.fn(),
+  getAudioDeviceStatus: jest.fn().mockResolvedValue({
+    devices: [],
+    currentEndpointType: 'Unknown',
+  }),
 });
 
 /** Loads the public and the internal call manager with a mocked native module. */
@@ -192,14 +198,143 @@ describe('callManager.enableStereo', () => {
     });
   });
 
-  it('does nothing when callManager.start() was not called', () => {
+  it('does nothing when callManager.start() was not called', async () => {
     const nativeManager = makeNativeManager();
     const { publicCallManager } = loadCallManagers(nativeManager);
 
-    publicCallManager.enableStereo(true);
+    expect(await publicCallManager.enableStereo(true)).toEqual({
+      success: false,
+      message: 'enableStereo: ignored, call callManager.start() first',
+    });
 
     expect(nativeManager.setEnableStereoAudioOutput).not.toHaveBeenCalled();
     expect(publicCallManager.getStoredConfig()).toBeUndefined();
+  });
+});
+
+describe('the result of picking an endpoint or stereo', () => {
+  const speaker = { id: '1', name: 'Speaker', type: 'Speaker' };
+  const earpiece = { id: '2', name: 'Earpiece', type: 'Earpiece' };
+  const headset = { id: '3', name: 'WH-1000XM5', type: 'Bluetooth Device' };
+  const success = { success: true };
+  const playsOnHeadset = (endpoint: string) => ({
+    success: false,
+    message:
+      `The selected endpoint (${endpoint}) cannot be used for audio playback while a Bluetooth headset is connected and stereo playback is on. ` +
+      `The sound plays on the headset, but the microphone has moved to the phone.`,
+  });
+
+  const setup = ({
+    current = 'Speaker',
+    devices = [speaker, earpiece, headset],
+    config = { audioRole: 'communicator', enableStereo: true },
+  }: {
+    current?: string;
+    devices?: (typeof speaker)[];
+    config?: import('../../src/modules/call-manager/types').StreamInCallManagerConfig;
+  } = {}) => {
+    const nativeManager = makeNativeManager();
+    nativeManager.getAudioDeviceStatus.mockResolvedValue({
+      devices,
+      currentEndpointType: current,
+    });
+    const { publicCallManager } = loadCallManagers(nativeManager);
+    publicCallManager.start(config);
+    return { publicCallManager, nativeManager };
+  };
+
+  it('says that the headset keeps playing when the earpiece is picked', async () => {
+    const { publicCallManager, nativeManager } = setup();
+
+    expect(await publicCallManager.audioDevices.select(earpiece.id)).toEqual(
+      playsOnHeadset('Earpiece'),
+    );
+    // still sent: the microphone does move to the phone
+    expect(nativeManager.chooseAudioDeviceEndpoint).toHaveBeenCalledWith(
+      earpiece.id,
+    );
+  });
+
+  it('says that the headset keeps playing when the speaker is forced on', async () => {
+    const { publicCallManager } = setup();
+
+    expect(
+      await publicCallManager.speaker.setForceSpeakerphoneOn(true),
+    ).toEqual(playsOnHeadset('Speaker'));
+  });
+
+  it('says that the headset takes over when stereo is turned on with the speaker selected', async () => {
+    const { publicCallManager } = setup({
+      config: { audioRole: 'communicator' },
+    });
+
+    expect(await publicCallManager.enableStereo(true)).toEqual(
+      playsOnHeadset('Speaker'),
+    );
+  });
+
+  it('is a success when the headset is the selected endpoint', async () => {
+    const { publicCallManager } = setup({ current: 'Bluetooth Device' });
+
+    expect(await publicCallManager.audioDevices.select(headset.id)).toEqual(
+      success,
+    );
+    expect(await publicCallManager.enableStereo(true)).toEqual(success);
+  });
+
+  it('is a success with stereo off', async () => {
+    const { publicCallManager } = setup();
+
+    expect(await publicCallManager.enableStereo(false)).toEqual(success);
+    expect(await publicCallManager.audioDevices.select(speaker.id)).toEqual(
+      success,
+    );
+  });
+
+  it('is a success without a Bluetooth headset', async () => {
+    const { publicCallManager } = setup({ devices: [speaker, earpiece] });
+
+    expect(await publicCallManager.audioDevices.select(speaker.id)).toEqual(
+      success,
+    );
+    expect(await publicCallManager.enableStereo(true)).toEqual(success);
+  });
+
+  it('is a success for a stereo listener, where Android picks the output', async () => {
+    const { publicCallManager } = setup({ config: { audioRole: 'listener' } });
+
+    expect(await publicCallManager.enableStereo(true)).toEqual(success);
+  });
+
+  it('carries the reason, without rejecting, when the native call throws', async () => {
+    const { publicCallManager, nativeManager } = setup();
+    const throws = () => {
+      throw new Error('native');
+    };
+    nativeManager.chooseAudioDeviceEndpoint.mockImplementation(throws);
+    nativeManager.setForceSpeakerphoneOn.mockImplementation(throws);
+    nativeManager.setEnableStereoAudioOutput.mockImplementation(throws);
+
+    const results = [
+      await publicCallManager.audioDevices.select(speaker.id),
+      await publicCallManager.speaker.setForceSpeakerphoneOn(true),
+      await publicCallManager.enableStereo(true),
+    ];
+
+    expect(results).toEqual([
+      { success: false, message: 'chooseAudioDeviceEndpoint failed' },
+      { success: false, message: 'setForceSpeakerphoneOn(true) failed' },
+      { success: false, message: 'enableStereo failed' },
+    ]);
+  });
+
+  it('is still a success when only the device status cannot be read', async () => {
+    const { publicCallManager, nativeManager } = setup();
+    nativeManager.getAudioDeviceStatus.mockRejectedValue(new Error('native'));
+
+    expect(await publicCallManager.audioDevices.select(speaker.id)).toEqual(
+      success,
+    );
   });
 });
 

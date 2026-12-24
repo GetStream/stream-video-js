@@ -36,6 +36,7 @@ The public `callManager` (`src/modules/call-manager/CallManager.ts`) is a **conf
 - `ios` (`IOSCallManager`) — iOS-only: `showDeviceSelector`, `addAudioInterruptionListener`, `addAudioSessionDiagnosticListener`, `getAudioSessionState` (both `@internal`, used by `AudioSessionDiagnosticsTracer`).
 - `start(config?)` / `stop()` — config store (see above).
 - `enableStereo(enable)` — turns stereo playback on or off during the call (also records it in the stored config). Android: any call. iOS: a listener call only. See the `enableStereo` option.
+- `audioDevices.select`, `speaker.setForceSpeakerphoneOn` and `enableStereo` resolve to a `CallManagerResult` (`{ success: true }` or `{ success: false, message }`) and never reject. On Android with stereo playback on and a Bluetooth headset connected, the headset keeps playing the call when the speaker or earpiece is selected, while the microphone moves to the phone: the result is then `success: false`. A headset connected later gives no result, as no method runs.
 - `setMicrophoneMusicMode(call, enable)` — switches the call's mic between music (HiFi) and voice through `call.microphone.setAudioBitrateProfile()`. It takes the call because the profile is stored there: the join and every mic capture read it from the call.
 - `logAudioState`, `getAudioStateLog` — debug.
 
