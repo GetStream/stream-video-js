@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AppOpsManager
 import android.app.PictureInPictureParams
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -13,26 +12,12 @@ import android.os.Process
 import android.util.Log
 import android.util.Rational
 import androidx.annotation.RequiresApi
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.bridge.ReactApplicationContext
 import com.streamvideo.reactnative.StreamVideoReactNative
 
 @RequiresApi(api = Build.VERSION_CODES.O)
 object PiPHelper {
     private const val NAME = "StreamVideoReactNative"
-
-    // The broadcast that the Hang up button of the ongoing call notification sends.
-    // Must match the constants in CallingxModuleImpl.kt (react-native-callingx).
-    private const val CALL_END_ACTION = "io.getstream.CALL_END"
-    private const val EXTRA_CALL_ID = "call_id"
-    private const val EXTRA_DISCONNECT_CAUSE = "disconnect_cause"
-    private const val EXTRA_SOURCE = "source"
-
-    /** The call to hang up when the user closes the PiP window, or null to keep it running. */
-    @Volatile
-    var callCidToEndOnClose: String? = null
 
     fun onPiPChange(
         reactApplicationContext: ReactApplicationContext,
@@ -44,7 +29,6 @@ object PiPHelper {
         emitPiPChange(isInPictureInPictureMode)
         // inform activity
         reactApplicationContext.currentActivity?.let { activity ->
-            if (!isInPictureInPictureMode) hangUpIfClosed(activity)
             if (isInPictureInPictureMode && hasPiPSupport(reactApplicationContext)) {
                 try {
                     val params = getPiPParams(activity)
@@ -73,40 +57,6 @@ object PiPHelper {
                 }
             }
         }
-    }
-
-    /**
-     * Android reports the end of PiP in the same way when the user closes the window (X) and when
-     * they expand it. The activity tells them apart: it is stopped after a close, and resumed after
-     * an expand. If neither has happened yet, wait for whichever comes first.
-     */
-    private fun hangUpIfClosed(activity: Activity) {
-        val callCid = callCidToEndOnClose ?: return
-        val lifecycle = (activity as? LifecycleOwner)?.lifecycle ?: return
-        if (lifecycle.currentState == Lifecycle.State.RESUMED) return
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            sendHangUpBroadcast(activity, callCid)
-            return
-        }
-        lifecycle.addObserver(object : LifecycleEventObserver {
-            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-                if (event != Lifecycle.Event.ON_RESUME && event != Lifecycle.Event.ON_STOP) return
-                source.lifecycle.removeObserver(this)
-                // The activity also stops when the screen locks while it is in PiP again
-                if (event == Lifecycle.Event.ON_STOP && !activity.isInPictureInPictureMode) {
-                    sendHangUpBroadcast(activity, callCid)
-                }
-            }
-        })
-    }
-
-    private fun sendHangUpBroadcast(context: Context, callCid: String) {
-        context.sendBroadcast(Intent(CALL_END_ACTION).apply {
-            setPackage(context.packageName)
-            putExtra(EXTRA_CALL_ID, callCid)
-            putExtra(EXTRA_DISCONNECT_CAUSE, "local")
-            putExtra(EXTRA_SOURCE, "sys")
-        })
     }
 
     fun canAutoEnterPipMode(reactApplicationContext: ReactApplicationContext, value: Boolean) {
@@ -139,8 +89,6 @@ object PiPHelper {
         return try {
             reactApplicationContext.currentActivity?.let { activity ->
                 if (activity.isInPictureInPictureMode) {
-                    // The SDK closes the window because the call has ended, so there is nothing to hang up
-                    callCidToEndOnClose = null
                     // Move the task to back to exit PiP mode and return to normal app view
                     activity.moveTaskToBack(false)
                     true

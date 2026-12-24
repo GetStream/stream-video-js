@@ -70,10 +70,6 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     expect(updatedConfig.modResults.contents).toMatch(
       /StreamVideoReactNative.onPictureInPictureModeChanged/,
     );
-    // closing the PiP window keeps the app in Recents (RN-601)
-    expect(updatedConfig.modResults.contents).not.toMatch(
-      /finishAndRemoveTask/,
-    );
 
     const commonAssertions = [
       /StreamVideoReactNative.canAutoEnterPictureInPictureMode/,
@@ -85,6 +81,32 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
       expect(updatedConfig.modResults.contents).toMatch(regex);
       expect(updatedConfig2.modResults.contents).not.toMatch(regex);
     });
+  });
+
+  it('ends the call instead of closing the app when PiP is closed and ringing is on', () => {
+    const run = (props: ConfigProps) =>
+      (
+        withMainActivity(
+          {
+            name: 'test-app',
+            slug: 'test-app',
+            modResults: { language: 'kt', contents: ExpoModulesMainActivity },
+          } as CustomExpoConfig,
+          props,
+        ) as CustomExpoConfig
+      ).modResults.contents;
+
+    const withRinging = run({ androidPictureInPicture: true, ringing: true });
+    expect(withRinging).toContain('Intent(CallingxModuleImpl.CALL_END_ACTION)');
+    expect(withRinging).toContain(
+      'import io.getstream.rn.callingx.CallRegistrationStore',
+    );
+    expect(withRinging).not.toContain('finishAndRemoveTask');
+
+    // react-native-callingx may not be installed, so its classes can't be used
+    const withoutRinging = run({ androidPictureInPicture: true });
+    expect(withoutRinging).not.toContain('callingx');
+    expect(withoutRinging).toContain('finishAndRemoveTask()');
   });
 
   it('should throw a descriptive error for a Java MainActivity', () => {

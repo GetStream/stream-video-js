@@ -1,14 +1,18 @@
 package io.getstream.rnvideosample
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.oney.WebRTCModule.WebRTCModuleOptions
 import com.streamvideo.reactnative.StreamVideoReactNative
+import io.getstream.rn.callingx.CallRegistrationStore
+import io.getstream.rn.callingx.CallingxModuleImpl
 
 class MainActivity : ReactActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,8 +41,19 @@ class MainActivity : ReactActivity() {
         if (isFinishing) {
             return
         }
-        // When the user closes the PiP window (X), the SDK ends the call and the app stays in Recents
-        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (lifecycle.currentState == Lifecycle.State.CREATED) {
+            // when user clicks on Close button of PIP
+            CallRegistrationStore.getTrackedCallIds().forEach { callId ->
+                sendBroadcast(
+                    Intent(CallingxModuleImpl.CALL_END_ACTION)
+                        .setPackage(packageName)
+                        .putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+                        .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
+                )
+            }
+        } else {
+            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        }
     }
 
     override fun onUserLeaveHint() {

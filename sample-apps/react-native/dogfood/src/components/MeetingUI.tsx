@@ -121,14 +121,6 @@ const MeetingUIFlow = ({ callId, navigation, route }: Props) => {
     };
   }, [call]);
 
-  // The call can also be left from outside this screen: from the ongoing call
-  // notification, or by closing the PiP window. Don't stay on a finished call.
-  const hasLeftActiveCall =
-    show === 'active-call' && callingState === CallingState.LEFT;
-  useEffect(() => {
-    if (hasLeftActiveCall) navigation.goBack();
-  }, [hasLeftActiveCall, navigation]);
-
   const returnToHomeHandler = () => {
     // `popTo`, not `navigate`: React Navigation 7's navigate pushes a second
     // JoinMeetingScreen and leaves this one mounted underneath it, so its
@@ -284,8 +276,7 @@ const MeetingUIFlow = ({ callId, navigation, route }: Props) => {
     return (
       <LayoutProvider>
         <ActiveCall
-          // The SDK leaves an ended call, and the effect above then goes back
-          onCallEnded={() => {}}
+          onCallEnded={onCallEnded}
           onHangupCallHandler={onHangupCallHandler}
         />
       </LayoutProvider>

@@ -178,12 +178,6 @@ class StreamVideoReactNativeModule(reactContext: ReactApplicationContext) :
         }
     }
 
-    override fun setCallToEndOnPipClose(callCid: String?) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            PiPHelper.callCidToEndOnClose = callCid
-        }
-    }
-
     override fun exitPipMode(promise: Promise) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val success = PiPHelper.exitPipMode(reactApplicationContext)

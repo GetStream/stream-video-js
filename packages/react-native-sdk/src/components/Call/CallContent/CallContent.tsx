@@ -37,7 +37,6 @@ import {
   type CallParticipantsListProps,
 } from '../CallParticipantsList';
 import { useAutoEnterPiPEffect, useIsInPiPMode } from '../../../hooks';
-import { useEndCallOnPiPCloseEffect } from '../../../hooks/useEndCallOnPiPCloseEffect';
 import {
   ScreenShareOverlay as DefaultScreenShareOverlay,
   type ScreenShareOverlayProps,
@@ -144,7 +143,6 @@ export const CallContent = ({
   const call = useCall();
 
   useAutoEnterPiPEffect(disablePictureInPicture);
-  useEndCallOnPiPCloseEffect();
 
   // CallContent only needs to know whether to show the floating view (0 / 1-2 / 3+
   // remote participants) and the single participant to render in it. Storing a count
