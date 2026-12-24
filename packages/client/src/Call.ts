@@ -1626,6 +1626,10 @@ export class Call {
       );
     }
     await this.ensureMediaFactory();
+    // Forget that the user picked voice or music before the join. We do it only
+    // now, because the step above can fail and the join then tries again: the
+    // retry must still use the user's pick and not `musicMode`.
+    this.microphone.profilePickedBeforeJoin = false;
     if (supersededByLeave()) {
       this.logger.debug('Join superseded by leave; not wiring media');
       return;
