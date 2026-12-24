@@ -5,6 +5,7 @@ type FileName =
   | 'AppDelegate.swift'
   | 'AppDelegate.mm'
   | 'MainActivity.java'
+  | 'MainActivity.kt'
   | 'MainApplication.java'
   | 'AndroidManifest.xml'
   | 'app-build.gradle';
