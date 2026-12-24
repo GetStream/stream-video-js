@@ -43,9 +43,12 @@ export abstract class AudioDeviceManager<
 
   /**
    * True when the app picked a profile before the join (React Native). That
-   * choice wins over `callManager.start({ musicMode })`.
+   * choice wins over `callManager.start({ musicMode })`. The join clears it
+   * once the call's media engine exists, so a retried join keeps the choice.
+   *
+   * @internal
    */
-  private profilePickedBeforeJoin = false;
+  profilePickedBeforeJoin = false;
 
   /**
    * Sets the audio bitrate profile and stereo mode.
@@ -216,8 +219,6 @@ export abstract class AudioDeviceManager<
       );
     } catch (err) {
       this.logger.warn(`callManager.start: musicMode not applied`, err);
-    } finally {
-      this.profilePickedBeforeJoin = false;
     }
   };
 

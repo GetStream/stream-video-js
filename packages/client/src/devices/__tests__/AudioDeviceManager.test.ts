@@ -280,6 +280,7 @@ describe('AudioDeviceManager', () => {
           await manager.setAudioBitrateProfile(voice);
           await manager.applyMusicModeAtJoin(true); // the pick above wins
           Object.assign(call, { hasMediaEngine: true });
+          manager.profilePickedBeforeJoin = false; // the join clears it
           await manager.setAudioBitrateProfile(voice);
           Object.assign(call, { hasMediaEngine: false }); // left the call
 
@@ -290,6 +291,7 @@ describe('AudioDeviceManager', () => {
 
         it('false puts a call object left in music back to voice', async () => {
           await manager.applyMusicModeAtJoin(true);
+          manager.profilePickedBeforeJoin = false; // the join clears it
 
           await manager.applyMusicModeAtJoin(false);
 
