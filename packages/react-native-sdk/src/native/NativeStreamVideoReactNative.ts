@@ -28,6 +28,9 @@ export interface Spec extends TurboModule {
   /** Android only. */
   canAutoEnterPipMode(value: boolean): void;
 
+  /** Android only. The call to hang up when the user closes the PiP window, or null for none. */
+  setCallToEndOnPipClose(callCid: string | null): void;
+
   /** Android only. */
   exitPipMode(): Promise<boolean>;
 

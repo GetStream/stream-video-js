@@ -146,6 +146,10 @@ static __weak StreamVideoReactNativeModule *sCurrentModule = nil;
   // Android only
 }
 
+- (void)setCallToEndOnPipClose:(NSString *)callCid {
+  // Android only
+}
+
 - (void)startKeepCallAliveService:(NSString *)callCid
                         channelId:(NSString *)channelId
                       channelName:(NSString *)channelName

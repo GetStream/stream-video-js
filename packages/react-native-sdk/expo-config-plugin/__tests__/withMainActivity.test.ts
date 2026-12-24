@@ -70,6 +70,10 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     expect(updatedConfig.modResults.contents).toMatch(
       /StreamVideoReactNative.onPictureInPictureModeChanged/,
     );
+    // closing the PiP window keeps the app in Recents (RN-601)
+    expect(updatedConfig.modResults.contents).not.toMatch(
+      /finishAndRemoveTask/,
+    );
 
     const commonAssertions = [
       /StreamVideoReactNative.canAutoEnterPictureInPictureMode/,

@@ -23,7 +23,6 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
         'com.streamvideo.reactnative.StreamVideoReactNative',
         'android.os.Build',
         'android.content.res.Configuration',
-        'androidx.lifecycle.Lifecycle',
         'com.oney.WebRTCModule.WebRTCModuleOptions',
       ],
       false,
@@ -64,12 +63,8 @@ function addOnPictureInPictureModeChanged(contents: string) {
         if (isFinishing) {
           return
         }
-        if (lifecycle.currentState === Lifecycle.State.CREATED) {
-            // when user clicks on Close button of PIP
-            finishAndRemoveTask()
-        } else {
-            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        }
+        // When the user closes the PiP window (X), the SDK ends the call and the app stays in Recents
+        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
       }`;
 
     contents = addNewLinesToMainActivity(

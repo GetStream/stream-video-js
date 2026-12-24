@@ -3,7 +3,6 @@ package io.getstream.rnvideosample
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import androidx.lifecycle.Lifecycle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -38,12 +37,8 @@ class MainActivity : ReactActivity() {
         if (isFinishing) {
             return
         }
-        if (lifecycle.currentState == Lifecycle.State.CREATED) {
-            // when user clicks on Close button of PIP
-            finishAndRemoveTask()
-        } else {
-            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        }
+        // When the user closes the PiP window (X), the SDK ends the call and the app stays in Recents
+        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
     }
 
     override fun onUserLeaveHint() {
