@@ -77,7 +77,7 @@ function addOnPictureInPictureModeChanged(contents: string, ringing: boolean) {
                         .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
                 )
             }`
-      : 'finishAndRemoveTask()';
+      : '';
     const statementToInsert = `
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)

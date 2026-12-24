@@ -83,7 +83,7 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     });
   });
 
-  it('ends the call instead of closing the app when PiP is closed and ringing is on', () => {
+  it('keeps the app open when PiP is closed, and ends the call when ringing is on', () => {
     const run = (props: ConfigProps) =>
       (
         withMainActivity(
@@ -106,7 +106,7 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     // react-native-callingx may not be installed, so its classes can't be used
     const withoutRinging = run({ androidPictureInPicture: true });
     expect(withoutRinging).not.toContain('callingx');
-    expect(withoutRinging).toContain('finishAndRemoveTask()');
+    expect(withoutRinging).not.toContain('finishAndRemoveTask');
   });
 
   it('should throw a descriptive error for a Java MainActivity', () => {
