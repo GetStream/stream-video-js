@@ -6,7 +6,15 @@ import { ApiClient } from '../coordinator/connection/api-client';
 
 import '../rtc/__tests__/mocks/webrtc.mocks';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { Call } from '../Call';
 import * as sfu from '../StreamSfuClient';
@@ -766,7 +774,11 @@ describe('Call lifecycle wiring', () => {
 
   /** A joinable call with mocked peers and an RN call manager installed. */
   const setupRNJoin = (
-    callManager: { start: () => void; stop: () => void },
+    callManager: {
+      start: () => void;
+      stop: () => void;
+      getMusicMode?: () => boolean | undefined;
+    },
     settings: Record<string, unknown> = { audio: {} },
   ) => {
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
@@ -872,6 +884,38 @@ describe('Call lifecycle wiring', () => {
       AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
     );
     expect(engineAtApply).toEqual([false]);
+  });
+
+  it('call.join() keeps a voice profile picked before the join when the first attempt fails', async () => {
+    const originalNavigator = globalThis.navigator;
+    vi.stubGlobal('navigator', { product: 'ReactNative' });
+    onTestFinished(() => {
+      vi.stubGlobal('navigator', originalNavigator);
+    });
+    const start = vi.fn();
+    setupRNJoin(
+      { start, stop: vi.fn(), getMusicMode: () => true },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    call['credentials'] = fromPartial({
+      ice_servers: [],
+      server: { edge_name: 'test-sfu' },
+    });
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    const ensureMediaFactory = vi
+      .spyOn(internalCall, 'ensureMediaFactory')
+      .mockRejectedValueOnce(new Error('no media factory'));
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
+
+    await call.join();
+
+    expect(ensureMediaFactory).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: false }),
+    );
+    expect(call.microphone.profilePickedBeforeJoin).toBe(false);
   });
 
   it('call.join() does not start the RN call manager when leave() lands before the join flow reaches it', async () => {
