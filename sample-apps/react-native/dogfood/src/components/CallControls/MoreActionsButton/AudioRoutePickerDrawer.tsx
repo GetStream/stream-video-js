@@ -181,12 +181,6 @@ export const AudioRoutePickerDrawer: React.FC<AudioRoutePickerDrawerProps> = ({
                           </Text>
                         )}
                     </View>
-                    {item.bluetoothLink && (
-                      // the Bluetooth link the call uses: SCO, LE Audio or A2DP
-                      <Text style={styles.bluetoothLink}>
-                        {item.bluetoothLink}
-                      </Text>
-                    )}
                     {item.id === selectedDeviceId && (
                       <Text style={styles.selectedIcon}>✓</Text> // Checkmark for selected item
                     )}
@@ -228,16 +222,6 @@ const useStyles = () => {
         note: {
           fontSize: primitives.typographyFontSizeSm,
           color: semantics.textSecondary,
-        },
-        bluetoothLink: {
-          marginLeft: primitives.spacingXs,
-          paddingHorizontal: primitives.spacingXs,
-          borderRadius: primitives.radiusSm,
-          borderWidth: 1,
-          borderColor: semantics.accentPrimary,
-          color: semantics.accentPrimary,
-          fontSize: 12,
-          fontWeight: '600',
         },
         selectedIcon: {
           marginLeft: 'auto', // Push checkmark to the right
