@@ -25,20 +25,11 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
         'android.content.res.Configuration',
         'androidx.lifecycle.Lifecycle',
         'com.oney.WebRTCModule.WebRTCModuleOptions',
-        // react-native-callingx is only guaranteed to be installed for ringing
-        ...(props?.ringing
-          ? [
-              'android.content.Intent',
-              'io.getstream.rn.callingx.CallingxModuleImpl',
-              'io.getstream.rn.callingx.repo.CallRepositoryFactory',
-            ]
-          : []),
       ],
       false,
     );
     config.modResults.contents = addOnPictureInPictureModeChanged(
       config.modResults.contents,
-      !!props?.ringing,
     );
     if (props?.androidPictureInPicture) {
       config.modResults.contents = addOnUserLeaveHint(
@@ -61,23 +52,12 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
   });
 };
 
-function addOnPictureInPictureModeChanged(contents: string, ringing: boolean) {
+function addOnPictureInPictureModeChanged(contents: string) {
   if (
     !contents.includes(
       'StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)',
     )
   ) {
-    const onClose = ringing
-      ? `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
-            activeCall?.id?.let { callId ->
-                sendBroadcast(
-                    Intent(CallingxModuleImpl.CALL_END_ACTION)
-                        .setPackage(packageName)
-                        .putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
-                        .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
-                )
-            }`
-      : '';
     const statementToInsert = `
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
@@ -86,7 +66,7 @@ function addOnPictureInPictureModeChanged(contents: string, ringing: boolean) {
         }
         if (lifecycle.currentState === Lifecycle.State.CREATED) {
             // when user clicks on Close button of PIP
-            ${onClose}
+            StreamVideoReactNative.onPictureInPictureClosed()
         }
         StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
       }`;

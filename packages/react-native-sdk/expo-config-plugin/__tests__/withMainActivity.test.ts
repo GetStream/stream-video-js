@@ -83,30 +83,18 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     });
   });
 
-  it('keeps the app open when PiP is closed, and ends the call when ringing is on', () => {
-    const run = (props: ConfigProps) =>
-      (
-        withMainActivity(
-          {
-            name: 'test-app',
-            slug: 'test-app',
-            modResults: { language: 'kt', contents: ExpoModulesMainActivity },
-          } as CustomExpoConfig,
-          props,
-        ) as CustomExpoConfig
-      ).modResults.contents;
-
-    const withRinging = run({ androidPictureInPicture: true, ringing: true });
-    expect(withRinging).toContain('Intent(CallingxModuleImpl.CALL_END_ACTION)');
-    expect(withRinging).toContain(
-      'import io.getstream.rn.callingx.repo.CallRepositoryFactory',
+  it('ends the call and keeps the app open when PiP is closed', () => {
+    const config = {
+      name: 'test-app',
+      slug: 'test-app',
+      modResults: { language: 'kt', contents: ExpoModulesMainActivity },
+    } as CustomExpoConfig;
+    const { contents } = (withMainActivity(config, {}) as CustomExpoConfig)
+      .modResults;
+    expect(contents).toContain(
+      'StreamVideoReactNative.onPictureInPictureClosed()',
     );
-    expect(withRinging).not.toContain('finishAndRemoveTask');
-
-    // react-native-callingx may not be installed, so its classes can't be used
-    const withoutRinging = run({ androidPictureInPicture: true });
-    expect(withoutRinging).not.toContain('callingx');
-    expect(withoutRinging).not.toContain('finishAndRemoveTask');
+    expect(contents).not.toContain('finishAndRemoveTask');
   });
 
   it('should throw a descriptive error for a Java MainActivity', () => {

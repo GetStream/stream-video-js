@@ -3,7 +3,11 @@ import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { shouldDisableIOSLocalVideoOnBackgroundRef } from '../../utils/internal/shouldDisableIOSLocalVideoOnBackground';
 import { disablePiPMode$, isInPiPMode$ } from '../../utils/internal/rxSubjects';
-import { RxUtils, videoLoggerSystem } from '@stream-io/video-client';
+import {
+  CallingState,
+  RxUtils,
+  videoLoggerSystem,
+} from '@stream-io/video-client';
 import NativeStreamVideoAppLifecycle from '../../native/NativeStreamVideoAppLifecycle';
 import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
 
@@ -54,6 +58,28 @@ export const AppStateListener = () => {
       subscriptionPiPChange.remove();
     };
   }, []);
+
+  // Android: leave the call when the user closes the PiP window
+  useEffect(() => {
+    if (!call || !isAndroid8OrAbove()) return;
+    const subscription = NativeStreamVideoReactNative.onPiPClosed(() => {
+      const { callingState } = call.state;
+      // leave only a call in progress, not one that is still ringing
+      if (
+        callingState === CallingState.IDLE ||
+        callingState === CallingState.RINGING ||
+        callingState === CallingState.LEFT
+      ) {
+        return;
+      }
+      call.leave().catch((err) => {
+        videoLoggerSystem
+          .getLogger('AppStateListener')
+          .warn('Failed to leave the call after PiP was closed', err);
+      });
+    });
+    return () => subscription.remove();
+  }, [call]);
 
   useEffect(() => {
     const logger = videoLoggerSystem.getLogger('AppStateListener');
