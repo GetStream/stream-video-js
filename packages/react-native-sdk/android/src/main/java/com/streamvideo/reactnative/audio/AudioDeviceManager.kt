@@ -282,7 +282,7 @@ class AudioDeviceManager(
         if (callAudioRole == CallAudioRole.Communicator) {
             // Audio routing is manually controlled by the SDK in communication media mode
             // and local microphone can be published
-            activity.volumeControlStream = AudioManager.STREAM_VOICE_CALL
+            activity.volumeControlStream = getPlaybackVolumeStream()
             if (!telecomManagedMode) {
                 // Telecom owns routing/focus; only run our own routing when not Telecom-managed.
                 bluetoothManager.start()
@@ -565,9 +565,20 @@ class AudioDeviceManager(
         return 0
     }
 
+    /**
+     * Android has a separate volume for calls and for media (music, videos). This returns the one
+     * that the call's sound uses now, so the volume keys and mute change the sound the user hears:
+     * - communicator, stereo off: the call volume;
+     * - communicator, stereo on: the media volume, because stereo plays the call like music
+     *   (see [StereoPlayback]);
+     * - listener: the media volume.
+     */
+    fun getPlaybackVolumeStream(): Int =
+        if (callAudioRole == CallAudioRole.Communicator && !enableStereo) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+
     fun muteAudioOutput() {
         mAudioManager.adjustStreamVolume(
-            if (callAudioRole === CallAudioRole.Communicator) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC,
+            getPlaybackVolumeStream(),
             AudioManager.ADJUST_MUTE,
             AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE // Optional: prevents sound/vibration on mute
         )
@@ -575,7 +586,7 @@ class AudioDeviceManager(
 
     fun unmuteAudioOutput() {
         mAudioManager.adjustStreamVolume(
-            if (callAudioRole === CallAudioRole.Communicator) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC,
+            getPlaybackVolumeStream(),
             AudioManager.ADJUST_UNMUTE,
             AudioManager.FLAG_SHOW_UI
         )

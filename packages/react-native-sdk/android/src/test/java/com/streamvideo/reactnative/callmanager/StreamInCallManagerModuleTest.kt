@@ -1,6 +1,7 @@
 package com.streamvideo.reactnative.callmanager
 
 import android.app.Activity
+import android.media.AudioManager
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.streamvideo.reactnative.audio.AudioDeviceManager
@@ -20,6 +21,7 @@ import io.mockk.verifyOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,6 +45,7 @@ import org.robolectric.annotation.Config
 class StreamInCallManagerModuleTest {
 
     private lateinit var module: StreamInCallManagerModule
+    private lateinit var activity: Activity
     private val promise = mockk<Promise>(relaxed = true)
 
     /** What the mocked audio device manager reports as asked for. */
@@ -71,10 +74,13 @@ class StreamInCallManagerModuleTest {
         every { anyConstructed<MicrophoneMusicMode>().stop() } just Runs
         every { anyConstructed<AudioDeviceManager>().enableStereo } answers { stereo }
         every { anyConstructed<AudioDeviceManager>().enableStereo = any() } answers { stereo = firstArg() }
+        every { anyConstructed<AudioDeviceManager>().getPlaybackVolumeStream() } answers {
+            if (stereo) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL
+        }
         every { anyConstructed<StereoPlayback>().apply(any()) } just Runs
 
         val app = RuntimeEnvironment.getApplication()
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val context = mockk<ReactApplicationContext>(relaxed = true) {
             every { getSystemService(any<String>()) } answers { app.getSystemService(firstArg<String>()) }
             every { currentActivity } returns activity
@@ -163,6 +169,31 @@ class StreamInCallManagerModuleTest {
             anyConstructed<StereoPlayback>().apply(false)
         }
         assertFalse(stereo)
+    }
+
+    @Test
+    fun `the volume keys follow a communicator's stereo switch during the call`() {
+        startCall()
+
+        module.setEnableStereoAudioOutput(true)
+        drainAudioThread()
+        assertEquals(AudioManager.STREAM_MUSIC, activity.volumeControlStream)
+
+        module.setEnableStereoAudioOutput(false)
+        drainAudioThread()
+        assertEquals(AudioManager.STREAM_VOICE_CALL, activity.volumeControlStream)
+    }
+
+    @Test
+    fun `a listener's stereo switch leaves the volume keys to Android`() {
+        every { anyConstructed<AudioDeviceManager>().callAudioRole } returns CallAudioRole.Listener
+        startCall()
+        val before = activity.volumeControlStream
+
+        module.setEnableStereoAudioOutput(true)
+        drainAudioThread()
+
+        assertEquals(before, activity.volumeControlStream)
     }
 
     @Test

@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,6 +133,30 @@ class AudioDeviceManagerTest {
 
         assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
         verify(exactly = 0) { anyConstructed<SilentPlaybackKeepAlive>().start() }
+    }
+
+    @Test
+    fun `in a stereo call the volume keys and mute change the media volume`() {
+        manager.enableStereo = true
+        startCall()
+
+        manager.muteAudioOutput()
+
+        assertEquals(AudioManager.STREAM_MUSIC, activity.volumeControlStream)
+        assertTrue(audioManager.isStreamMute(AudioManager.STREAM_MUSIC))
+        manager.unmuteAudioOutput()
+        assertFalse(audioManager.isStreamMute(AudioManager.STREAM_MUSIC))
+    }
+
+    @Test
+    fun `without stereo the volume keys and mute change the call volume, also in music mode`() {
+        onAudioThread { manager.requestMusicAudioMode(true) }
+        startCall()
+
+        manager.muteAudioOutput()
+
+        assertEquals(AudioManager.STREAM_VOICE_CALL, activity.volumeControlStream)
+        assertFalse(audioManager.isStreamMute(AudioManager.STREAM_MUSIC))
     }
 
     @Test

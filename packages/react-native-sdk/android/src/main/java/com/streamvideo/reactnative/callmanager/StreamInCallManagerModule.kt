@@ -131,6 +131,12 @@ class StreamInCallManagerModule(reactContext: ReactApplicationContext) :
             val music = mAudioDeviceManager.musicAudioModeRequested
             mAudioDeviceManager.requestMusicAudioMode(music)
             stereoPlayback.apply(enabled)
+            if (mAudioDeviceManager.callAudioRole == CallAudioRole.Communicator) {
+                // Stereo on plays the call on the media volume, and stereo off on the call volume.
+                // Point the phone's volume keys at the same one, or pressing them would not
+                // change the call's sound. In a listener call, Android picks the volume itself.
+                reactApplicationContext.currentActivity?.volumeControlStream = mAudioDeviceManager.getPlaybackVolumeStream()
+            }
             // Keeps the microphone working when stereo is turned on or off.
             // With stereo on, some phones record only silence with the phone call microphone
             // setting (VOICE_COMMUNICATION), so we use the plain one (MIC).
