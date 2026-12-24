@@ -77,15 +77,21 @@
 
       &-label {
         color: var(--str-video__text-secondary);
-        font-weight: 600;
-        font-size: var(--str-video__typography-font-size-xs);
-        letter-spacing: 0.25ex;
-        text-transform: uppercase;
-        margin-bottom: var(--str-video__spacing-sm);
+        font-weight: var(--str-video__typography-font-weight-semi-bold);
+        font-size: var(--str-video__typography-font-size-sm);
+        line-height: var(--str-video__typography-line-height-normal);
+        margin-bottom: var(--str-video__spacing-xs);
       }
 
       &-input {
         text-align: center;
+        background-color: var(--str-video__background-core-app);
+      }
+
+      .rd__lobby-join {
+        min-block-size: 40px;
+        margin-top: var(--str-video__spacing-md);
+        font-weight: var(--str-video__typography-font-weight-semi-bold);
       }
     }
   }
@@ -93,6 +99,7 @@
   &-edge-network {
     display: flex;
     align-items: center;
+    margin-bottom: var(--str-video__spacing-md);
     padding: var(--str-video__spacing-sm);
     border-radius: var(--str-video__radius-2xl);
     background-color: var(--str-video__background-core-surface-subtle);

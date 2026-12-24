@@ -1,5 +1,10 @@
-import type { HlsJsConstructor, HlsPlaybackState } from './types';
-import type { HLSPlaybackStats } from '../gen/coordinator';
+import type {
+  HlsJsConstructor,
+  HlsPlaybackState,
+  HlsPlayer,
+  HlsPlayerCallbacks,
+  HlsPlayerMetrics,
+} from './types';
 import { HlsStatsTracer } from '../stats/hls/HlsStatsTracer';
 
 type HlsJsInstance = InstanceType<HlsJsConstructor>;
@@ -92,12 +97,6 @@ export class HlsPlaybackError extends Error {
   }
 }
 
-/** What the player reads from the stream and the `<video>` for a report. */
-export type HlsPlayerMetrics = Pick<
-  HLSPlaybackStats,
-  'width' | 'height' | 'dropped_frames' | 'buffer_length_ms' | 'live_latency_ms'
->;
-
 /** The media buffered ahead of the playhead, in milliseconds. */
 const getBufferLengthMs = ({ buffered, currentTime }: HTMLVideoElement) => {
   for (let i = 0; i < buffered.length; i++) {
@@ -120,14 +119,7 @@ const getLiveLatencyMs = ({ seekable, currentTime }: HTMLVideoElement) => {
   return Math.max(0, Math.round((liveEdge - currentTime) * 1000));
 };
 
-export type HLSPlayerOptions = {
-  /** Called with the initial `loading` on `start()`, then on each change. */
-  onStateChange?: (state: HlsPlaybackState) => void;
-  /** Called when playback can't start or can't recover. */
-  onError?: (error: HlsPlaybackError) => void;
-  /** Called when the browser blocks autoplay; the stream itself is fine. */
-  onAutoplayBlocked?: () => void;
-};
+export type HLSPlayerOptions = Partial<HlsPlayerCallbacks>;
 
 /**
  * Plays an HLS playlist in a `<video>`: with hls.js where the browser
@@ -136,7 +128,7 @@ export type HLSPlayerOptions = {
  *
  * Internal: apps play HLS through `call.bindHlsVideoElement()`.
  */
-export class HLSPlayer {
+export class HLSPlayer implements HlsPlayer {
   private readonly Hls: HlsJsConstructor;
   private readonly video: HTMLVideoElement;
   private readonly playlistUrl: string;
@@ -154,6 +146,8 @@ export class HLSPlayer {
   private isDestroyed = false;
   private hasFailed = false;
   private firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
+  private resumes = 0;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     Hls: HlsJsConstructor,
@@ -242,6 +236,21 @@ export class HLSPlayer {
     }
   };
 
+  get mediaElement(): HTMLMediaElement {
+    return this.video;
+  }
+
+  setVolume = (volume: number) => {
+    this.video.volume = volume;
+  };
+
+  setSinkId = async (deviceId: string) => {
+    const { video } = this;
+    if (!('setSinkId' in video)) return;
+    if (video.sinkId === deviceId) return;
+    await video.setSinkId(deviceId);
+  };
+
   /** What the player reads from the stream and the `<video>` right now. */
   getMetrics = (): HlsPlayerMetrics => {
     const { video, hls } = this;
@@ -262,6 +271,7 @@ export class HLSPlayer {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
     clearTimeout(this.firstFrameTimer);
+    clearTimeout(this.settleTimer);
     this.stats.stop();
     for (const event of VIDEO_EVENTS) {
       this.video.removeEventListener(event, this.onVideoEvent);
@@ -294,10 +304,49 @@ export class HLSPlayer {
     });
   };
 
+  /**
+   * Whether to play on after a pause from outside the app (headphones taken
+   * out, a media key): a live stream doesn't pause, like WebRTC playback.
+   * Not when the viewer can pause it (native controls, Picture-in-Picture),
+   * not in a hidden page. Like `MediaPlaybackWatchdog`, it gives up after 10
+   * resumes in a row; 1 s of playback resets the count.
+   */
+  private shouldResume = () => {
+    const { video } = this;
+    if (
+      !this.hasPlayed ||
+      video.ended ||
+      video.controls ||
+      document.pictureInPictureElement === video ||
+      document.visibilityState !== 'visible'
+    ) {
+      return false;
+    }
+    if (this.resumes >= 10) return false;
+    this.resumes += 1;
+    return true;
+  };
+
+  private onSettled = () => {
+    this.settleTimer = undefined;
+    if (!this.video.paused) this.resumes = 0;
+  };
+
   private onVideoEvent = (event: Event) => {
     if (this.isStopped) return;
+    if (event.type === 'pause') {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = undefined;
+      if (this.shouldResume()) {
+        this.play();
+        return;
+      }
+    }
     const { paused, readyState } = this.video;
     if (event.type === 'playing' && paused) return;
+    if (event.type === 'playing' && this.resumes > 0) {
+      this.settleTimer ??= setTimeout(this.onSettled, 1000);
+    }
     if (event.type === 'seeked') {
       if (paused) {
         if (this.hasPlayed) this.setState('paused');

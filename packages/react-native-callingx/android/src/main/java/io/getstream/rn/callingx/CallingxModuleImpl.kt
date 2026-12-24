@@ -21,6 +21,7 @@ import io.getstream.rn.callingx.notifications.NotificationChannelsManager
 import io.getstream.rn.callingx.notifications.NotificationsConfig
 import io.getstream.rn.callingx.utils.CallLogStore
 import io.getstream.rn.callingx.utils.LifecycleListener
+import io.getstream.rn.callingx.utils.RingIdStore
 import io.getstream.rn.callingx.utils.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -321,6 +322,14 @@ class CallingxModuleImpl(
 
     fun isCallTracked(callId: String): Boolean {
         return CallRegistrationStore.isCallTracked(callId)
+    }
+
+    fun getRingId(callId: String): String {
+        return RingIdStore.get(callId) ?: ""
+    }
+
+    fun clearRingId(callId: String, ringId: String): Boolean {
+        return RingIdStore.remove(callId, ringId)
     }
 
     fun hasRegisteredCall(): Boolean {

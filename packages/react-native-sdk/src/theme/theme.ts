@@ -153,6 +153,9 @@ export type Theme = {
     container: ViewStyle;
     livestreamLayout: ViewStyle;
     viewerStatusPanel: ViewStyle;
+    videoLayout: ViewStyle;
+    videoRenderer: ViewStyle;
+    videoFallback: ViewStyle;
   };
   livestreamLayout: {
     container: ViewStyle;
@@ -203,6 +206,12 @@ export type Theme = {
     rightElement: ViewStyle;
     frame: ViewStyle;
   };
+  livestreamViewerLobby: {
+    container: ViewStyle;
+    text: TextStyle;
+    countdownText: TextStyle;
+    participantsText: TextStyle;
+  };
   livestreamMediaControls: {
     container: ViewStyle;
   };
@@ -213,9 +222,6 @@ export type Theme = {
     buttonIcon: ViewStyle;
     buttonText: TextStyle;
   };
-
-  // Index signature for additional dynamic properties
-  [component: string]: any;
 };
 
 export const TOKEN_GROUPS = [
@@ -452,7 +458,8 @@ export const resolveTheme = (
         margin: theme.primitives.spacingXxs,
       },
       participantNoGrid: {
-        margin: theme.primitives.spacingXxs,
+        marginVertical: theme.primitives.spacingXxs,
+        marginHorizontal: theme.primitives.spacingXs,
       },
     },
     callParticipantsSpotlight: {
@@ -557,6 +564,8 @@ export const resolveTheme = (
       },
       leftElement: {
         gap: theme.primitives.spacingXs,
+        left: theme.primitives.spacingXxs,
+        right: theme.primitives.spacingXxs,
       },
       rightElement: {},
       followerCount: {},
@@ -569,6 +578,16 @@ export const resolveTheme = (
       viewerStatusPanel: {
         left: theme.primitives.spacingXxs,
         right: theme.primitives.spacingXxs,
+      },
+      videoLayout: {
+        borderRadius: 0,
+      },
+      videoRenderer: {
+        borderRadius: 0,
+      },
+      videoFallback: {
+        borderRadius: 0,
+        borderWidth: 0,
       },
     },
     viewerLivestreamOverlay: {

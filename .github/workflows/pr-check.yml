@@ -8,7 +8,7 @@ permissions: {}
 
 jobs:
   lint:
-    runs-on: { group: github-public-amd64 }
+    runs-on: ubuntu-26.04
     steps:
       - name: Check the title follows Conventional Commits
         env:

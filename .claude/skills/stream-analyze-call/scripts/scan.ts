@@ -18,6 +18,13 @@
  * flowed was not pulled for playout (the recovery didn't bring sound back).
  * `micSilent` is null when the browser reports no `totalAudioEnergy`
  * (Firefox); low outbound kbps alone is Opus DTX, i.e. nobody talking.
+ * `micNoSamples` is seconds where the published mic's `media-source` (the
+ * audio mid `SetPublisher` maps to track type 1, so not screen share audio)
+ * `totalSamplesDuration` didn't advance: no audio captured at all, not even
+ * silence (a dead capture, e.g. iOS Safari 27 after its audio session is
+ * deactivated). Packets may keep flowing meanwhile. It skips intervals with
+ * the mic muted (`UpdateMuteStates`), a track change, or the exclusions
+ * above, and is null when the browser reports no `totalSamplesDuration`.
  * Treat every counter as a lead to verify in the timeline, not a verdict.
  *
  * Also per session: SFU edge(s), the last leave reason (ignoring buffered
@@ -102,6 +109,24 @@ export const scan = (file: string) => {
   const vis = (s: string) => (r: TraceRecord) =>
     r[0] === 'page.visibility' && r[2]?.state === s;
   const hidden = spans(recs, vis('hidden'), vis('visible'), end);
+  const isMicMute = (muted: boolean) => (r: TraceRecord) =>
+    r[0] === 'UpdateMuteStates' &&
+    r[2]?.muteStates?.some(
+      (m: { trackType?: number; muted?: boolean }) =>
+        m.trackType === 1 && m.muted === muted,
+    );
+  const micMuted = spans(recs, isMicMute(true), isMicMute(false), end);
+  // `<pc generation>:<mid>` of the mic's transceivers; screen share audio has
+  // its own media-source, silent whenever the shared tab or screen is
+  const micMids = new Set(
+    recs
+      .filter((r) => r[0] === 'SetPublisher')
+      .flatMap((r) =>
+        (r[2]?.tracks ?? [])
+          .filter((x: { trackType?: number }) => x.trackType === 1)
+          .map((x: { mid?: string }) => `${parseInt(String(r[1]))}:${x.mid}`),
+      ),
+  );
   const sigLost = spans(
     recs,
     (r) => /^signal\.(ws\.close|close|timeout)$/.test(r[0]),
@@ -146,7 +171,10 @@ export const scan = (file: string) => {
     excl = 0,
     micSending = 0,
     micSilent = 0,
+    micNoSamples = 0,
     videoFreezes = 0;
+  let micSamplesKnown = false;
+  const micDead: [number, number][] = [];
   let noSampleCounter = false;
   const rx = { audio: { got: 0, lost: 0 }, video: { got: 0, lost: 0 } };
   let jitterMax = 0;
@@ -177,9 +205,29 @@ export const scan = (file: string) => {
     const t1 = v.timestamp ?? ts;
     const t0 = t1 - dt * 1000;
     if (v.type === 'outbound-rtp') {
-      if (v.kind !== 'audio' || d('packetsSent') <= 0) continue;
-      micSending += dt;
+      if (v.kind !== 'audio') continue;
       const src = cur[v.mediaSourceId];
+      const was = prev[v.mediaSourceId];
+      if (
+        micMids.has(`${parseInt(pc)}:${v.mid}`) &&
+        typeof src?.totalSamplesDuration === 'number' &&
+        typeof was?.totalSamplesDuration === 'number' &&
+        src.trackIdentifier === was.trackIdentifier &&
+        dt <= 3 * (median.get(pc) ?? dt) &&
+        ![micMuted, hidden, sigLost, notConnected.get(pc) ?? []].some((x) =>
+          overlaps(t0, t1, x),
+        )
+      ) {
+        micSamplesKnown = true;
+        if (src.totalSamplesDuration - was.totalSamplesDuration < 0.1 * dt) {
+          micNoSamples += dt;
+          const last = micDead.at(-1);
+          if (last && last[1] >= t0 - 1000) last[1] = t1;
+          else micDead.push([t0, t1]);
+        }
+      }
+      if (d('packetsSent') <= 0) continue;
+      micSending += dt;
       if (src && 'totalAudioEnergy' in src) {
         micEnergyKnown = true;
         const e =
@@ -297,6 +345,8 @@ export const scan = (file: string) => {
     noSampleCounter,
     micSending: Math.round(micSending),
     micSilent: micEnergyKnown ? Math.round(micSilent) : null,
+    micNoSamples: micSamplesKnown ? Math.round(micNoSamples) : null,
+    micNoSamplesAt: micDead.map(([a, b]) => [ymdhms(a), ymdhms(b)]),
     videoFreezes,
     file,
   };
@@ -367,7 +417,7 @@ const table = (rows: Row[], by: string) => {
 /** One compact line per session, oldest first. */
 const list = (rows: Row[]) => {
   console.log(
-    'start | user | userSession | sdk | os / browser | dur | joins | leaveAt: reason | sfu | loss a/v % | rtt | pauses(stuck) | notPulled/rxAudio | micSilent/sending | file',
+    'start | user | userSession | sdk | os / browser | dur | joins | leaveAt: reason | sfu | loss a/v % | rtt | pauses(stuck) | notPulled/rxAudio | micSilent/noSamples/sending | file',
   );
   for (const r of [...rows].sort((x, y) => x.start.localeCompare(y.start))) {
     console.log(
@@ -385,7 +435,7 @@ const list = (rows: Row[]) => {
         r.rttMedianMs ?? '-',
         `${r.audioPauses}(${r.pausesStuck})`,
         `${r.audioNotPulled}/${r.rxAudio}s`,
-        `${r.micSilent ?? '?'}/${r.micSending}s`,
+        `${r.micSilent ?? '?'}/${r.micNoSamples ?? '?'}/${r.micSending}s`,
         r.file,
       ].join(' | '),
     );

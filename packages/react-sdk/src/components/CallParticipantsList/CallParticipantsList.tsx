@@ -233,6 +233,7 @@ const BlockedUsersSearchResults = ({
 
 const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleButtonRender(props, ref) {
+    const { t } = useI18n();
     return (
       <IconButton
         className="str-video__participant-list__filter-button"
@@ -241,6 +242,10 @@ const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
         variant="secondary"
         ref={ref}
         icon="filter"
+        aria-label={t(
+          'participantList.filter.ariaLabel',
+          'Filter participants',
+        )}
       />
     );
   },
