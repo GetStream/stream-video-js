@@ -39,6 +39,13 @@ export type AudioDevicesState = {
   currentEndpointType: AudioDeviceEndpointType;
 };
 
+/**
+ * What `callManager` returns for a request. `success: false` comes with a message that says why
+ * the request did not work, or worked only in part. The promise never rejects.
+ */
+export type CallManagerResult =
+  { success: true } | { success: false; message: string };
+
 export type AudioRole = 'communicator' | 'listener';
 export type DeviceEndpointType = 'speaker' | 'earpiece';
 

@@ -139,14 +139,33 @@ describe('CallManager Android Telecom branch', () => {
       nativeManager,
       callingx,
     });
-    new CallManager().audioDevices.select('bt1');
-    await new Promise((r) => setImmediate(r));
+    const result = await new CallManager().audioDevices.select('bt1');
+
+    expect(result).toEqual({ success: true });
 
     expect(callingx.requestAudioEndpointChange).toHaveBeenCalledWith(
       'type:id',
       'bt1',
     );
     expect(nativeManager.chooseAudioDeviceEndpoint).not.toHaveBeenCalled();
+  });
+
+  it('enableStereo(true) says that it is ignored, as Telecom manages the call', async () => {
+    const nativeManager = makeNativeManager();
+    const callingx = makeCallingx();
+    const { CallManager } = loadCallManager({
+      os: 'android',
+      nativeManager,
+      callingx,
+    });
+    const manager = new CallManager();
+    manager.start({ audioRole: 'communicator' });
+
+    expect(await manager.enableStereo(true)).toEqual({
+      success: false,
+      message: 'enableStereo: ignored, Telecom manages the call',
+    });
+    expect(await manager.enableStereo(false)).toEqual({ success: true });
   });
 
   it('setForceSpeakerphoneOn(true) routes to the speaker endpoint', async () => {

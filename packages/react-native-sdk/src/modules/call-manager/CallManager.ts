@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import type {
   AudioDeviceEndpointType,
   AudioDevicesState,
+  CallManagerResult,
   IOSAudioInterruptionEvent,
   IOSAudioSessionDiagnosticEvent,
   IOSAudioSessionState,
@@ -70,6 +71,55 @@ const getTelecomContext = ():
   return { cx: CallingxModule, callId };
 };
 
+/** Logs why a request did not fully work, and returns it for the caller. */
+const failure = (message: string, error?: unknown): CallManagerResult => {
+  const logger = videoLoggerSystem.getLogger('CallManager');
+  if (error === undefined) logger.warn(message);
+  else logger.warn(message, error);
+  return { success: false, message };
+};
+
+/**
+ * Android plays a stereo call as media, and it sends media to a connected
+ * Bluetooth headset, even when the speaker or the earpiece is selected. The
+ * microphone does follow the selection, so it moves to the phone.
+ *
+ * @param config the config given to `callManager.start()`.
+ * @param getEndpoint picks the endpoint to check; defaults to the current one.
+ */
+const checkPlaybackEndpoint = async (
+  config: StreamInCallManagerConfig | undefined,
+  getEndpoint = (status: AudioDevicesState) =>
+    status.currentEndpointType as AudioDeviceEndpointType | undefined,
+): Promise<CallManagerResult> => {
+  if (
+    Platform.OS !== 'android' ||
+    config?.audioRole !== 'communicator' ||
+    !config.enableStereo
+  ) {
+    return { success: true };
+  }
+  try {
+    const status = await NativeManager.getAudioDeviceStatus();
+    const endpoint = getEndpoint(status);
+    if (
+      (endpoint === 'Speaker' || endpoint === 'Earpiece') &&
+      status.devices.some((d) => d.type === 'Bluetooth Device')
+    ) {
+      return failure(
+        `The selected endpoint (${endpoint}) cannot be used for audio playback while a Bluetooth headset is connected and stereo playback is on. ` +
+          `The sound plays on the headset, but the microphone has moved to the phone.`,
+      );
+    }
+  } catch (error) {
+    // The request itself was sent, only this check is missing.
+    videoLoggerSystem
+      .getLogger('CallManager')
+      .warn('could not read the audio device status', error);
+  }
+  return { success: true };
+};
+
 /** Map a generic Telecom endpoint type to the SDK's endpoint type. */
 const endpointTypeToDisplayName = (type: string): AudioDeviceEndpointType => {
   switch (type) {
@@ -107,7 +157,12 @@ const snapshotToState = (
  * Cross-platform audio output device picker.
  */
 class AudioDevicesManager {
+  private getConfig: () => StreamInCallManagerConfig | undefined;
   private interruptionReassertSetup = false;
+
+  constructor(getConfig: () => StreamInCallManagerConfig | undefined) {
+    this.getConfig = getConfig;
+  }
 
   /**
    * iOS + callingx only: re-assert the user's output pick after an interruption ends.
@@ -147,8 +202,10 @@ class AudioDevicesManager {
    * Switch the audio output to the device with the given id.
    *
    * @param deviceId the stable {@link AudioDevice.id} (not the display name).
+   * @returns whether the device can play the call, and a message when it can't: for example
+   * with stereo playback on, a connected Bluetooth headset keeps playing the call.
    */
-  select = (deviceId: string): void => {
+  select = async (deviceId: string): Promise<CallManagerResult> => {
     // Android Telecom owns routing: the device id is the callingx endpoint id,
     // so route by it directly (no name lookup needed).
     const tc = getTelecomContext();
@@ -156,19 +213,23 @@ class AudioDevicesManager {
       const { cx, callId } = tc;
       try {
         cx.requestAudioEndpointChange(callId, deviceId);
+        return { success: true };
       } catch (error) {
-        videoLoggerSystem
-          .getLogger('CallManager')
-          .warn(
-            `select: failed to route to "${deviceId}" for call ${callId} via Telecom`,
-            error,
-          );
+        return failure(
+          `select: failed to route to "${deviceId}" for call ${callId} via Telecom`,
+          error,
+        );
       }
-      return;
     }
     this.ensureInterruptionReassert();
-    safeNativeCall('chooseAudioDeviceEndpoint', () =>
-      NativeManager.chooseAudioDeviceEndpoint(deviceId),
+    try {
+      NativeManager.chooseAudioDeviceEndpoint(deviceId);
+    } catch (error) {
+      return failure('chooseAudioDeviceEndpoint failed', error);
+    }
+    return checkPlaybackEndpoint(
+      this.getConfig(),
+      ({ devices }) => devices.find((d) => d.id === deviceId)?.type,
     );
   };
 
@@ -280,6 +341,12 @@ class IOSCallManager {
 }
 
 class SpeakerManager {
+  private getConfig: () => StreamInCallManagerConfig | undefined;
+
+  constructor(getConfig: () => StreamInCallManagerConfig | undefined) {
+    this.getConfig = getConfig;
+  }
+
   /**
    * Mutes or unmutes the speaker.
    */
@@ -293,8 +360,13 @@ class SpeakerManager {
 
   /**
    * Forces speakerphone on/off.
+   *
+   * @returns whether the speaker can play the call, and a message when it can't (see
+   * {@link AudioDevicesManager.select}).
    */
-  setForceSpeakerphoneOn = (force: boolean): void => {
+  setForceSpeakerphoneOn = async (
+    force: boolean,
+  ): Promise<CallManagerResult> => {
     const tc = getTelecomContext();
     if (tc) {
       const { cx, callId } = tc;
@@ -312,27 +384,35 @@ class SpeakerManager {
             if (target) break;
           }
         }
-        if (target) {
-          cx.requestAudioEndpointChange(callId, target.id);
-        }
-      } catch (error) {
-        videoLoggerSystem
-          .getLogger('CallManager')
-          .warn(
-            `setForceSpeakerphoneOn(${force}): failed to route for call ${callId} via Telecom`,
-            error,
+        if (!target) {
+          return failure(
+            `setForceSpeakerphoneOn(${force}): no audio endpoint to route to`,
           );
+        }
+        cx.requestAudioEndpointChange(callId, target.id);
+        return { success: true };
+      } catch (error) {
+        return failure(
+          `setForceSpeakerphoneOn(${force}): failed to route for call ${callId} via Telecom`,
+          error,
+        );
       }
-      return;
     }
-    NativeManager.setForceSpeakerphoneOn(force);
+    try {
+      NativeManager.setForceSpeakerphoneOn(force);
+    } catch (error) {
+      return failure(`setForceSpeakerphoneOn(${force}) failed`, error);
+    }
+    return force
+      ? checkPlaybackEndpoint(this.getConfig(), () => 'Speaker')
+      : { success: true };
   };
 }
 
 export class CallManager {
-  audioDevices = new AudioDevicesManager();
+  audioDevices = new AudioDevicesManager(() => this.storedConfig);
   ios = new IOSCallManager();
-  speaker = new SpeakerManager();
+  speaker = new SpeakerManager(() => this.storedConfig);
 
   /**
    * The audio config recorded via {@link start}. The SDK's internal call manager reads it at the
@@ -412,22 +492,29 @@ export class CallManager {
    * still play stereo audio in stereo. On iOS it works in a listener call only, and `false` plays
    * in mono.
    *
+   * On Android, a connected Bluetooth headset plays a stereo call even when the speaker or the
+   * earpiece is selected, while the microphone moves to the phone. The result says so then.
+   *
    * @param enable `true` for stereo playback.
+   * @returns whether the choice can take effect, and a message when it can't.
    */
-  enableStereo = (enable: boolean): void => {
+  enableStereo = async (enable: boolean): Promise<CallManagerResult> => {
     if (!this.storedConfig) {
-      videoLoggerSystem
-        .getLogger('CallManager')
-        .warn('enableStereo: ignored, call callManager.start() first');
-      return;
+      return failure('enableStereo: ignored, call callManager.start() first');
     }
     this.storedConfig = {
       ...this.storedConfig,
       enableStereo: enable,
     };
-    safeNativeCall('enableStereo', () =>
-      NativeManager.setEnableStereoAudioOutput(enable),
-    );
+    try {
+      NativeManager.setEnableStereoAudioOutput(enable);
+    } catch (error) {
+      return failure('enableStereo failed', error);
+    }
+    if (enable && isAndroidTelecomManaged()) {
+      return failure('enableStereo: ignored, Telecom manages the call');
+    }
+    return checkPlaybackEndpoint(this.storedConfig);
   };
 
   /**
