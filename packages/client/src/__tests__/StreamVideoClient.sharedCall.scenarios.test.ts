@@ -16,10 +16,7 @@ import type {
   QueryCallsResponse,
 } from '../gen/coordinator';
 
-/**
- * How apps use calls, end to end through the client: what each screen gets
- * from `client.call()`, and what it sees when another one leaves.
- */
+// how apps use calls, end to end through the client
 
 const apiKey = 'mock-api-key';
 // the receiver of the CallRingPayload fixture

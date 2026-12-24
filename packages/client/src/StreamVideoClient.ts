@@ -209,8 +209,7 @@ export class StreamVideoClient {
         const inUse = this.state.getCall(e.call_cid);
 
         if (e.type !== 'call.ring') {
-          // also a call that is in use without being listed yet, e.g. the
-          // call the app just created to ring somebody
+          // also a call that is in use without being listed yet
           let call = inUse;
           if (!call) {
             call = new Call({
@@ -231,9 +230,8 @@ export class StreamVideoClient {
         }
 
         const ring = e as CallRingEvent;
-        // A ring uses the call that already rings, or that the client lists.
-        // A call the app only holds stays as it is: the ring gets a call of
-        // its own, which is the call in use from then on.
+        // a ring reuses the call that rings or is listed, not one the app
+        // only holds
         const existing =
           inUse && (inUse.ringing || this.state.calls.includes(inUse))
             ? inUse
@@ -248,8 +246,7 @@ export class StreamVideoClient {
             await existing.leave();
           }
           this.logger.info(`Rejecting call ${e.call_cid} because user is busy`);
-          // without an existing call, nobody will hold this one: it never
-          // becomes the call in use, the reject api is enough
+          // nobody holds this call: the reject api is enough
           const call =
             existing ??
             new Call({
@@ -530,11 +527,8 @@ export class StreamVideoClient {
   /**
    * Returns the call with the given type and id.
    *
-   * While a call is in use, everyone who asks for it gets the same
-   * {@link Call} object: the app, incoming ring and call created events, push
-   * notifications, and {@link queryCalls}. Leaving the call ends that: the
-   * object you hold can still be used again, but the next one who asks gets a
-   * new object.
+   * While a call is in use, everyone gets the same {@link Call} object.
+   * After {@link Call.leave}, the next one who asks gets a new object.
    *
    * @param type the type of the call.
    * @param id the id of the call.
@@ -545,12 +539,8 @@ export class StreamVideoClient {
     id: string,
     options: {
       /**
-       * Keeps the state of the call following the backend after
-       * {@link Call.leave}, until {@link Call.stopWatching}. Without it,
-       * leaving the call stops the updates.
-       *
-       * The call object is shared: once asked for, it holds for everyone who
-       * uses this call, until `stopWatching()`.
+       * Keeps the state of the call updated after {@link Call.leave}, until
+       * {@link Call.stopWatching}.
        */
       watchAfterLeave?: boolean;
     } = {},
@@ -571,10 +561,7 @@ export class StreamVideoClient {
     return call;
   };
 
-  /**
-   * Constructs a ringing `Call`, and makes it the call in use for its cid.
-   * A call that was in use for it without ringing stays with whoever holds it.
-   */
+  /** Creates a ringing call and makes it the call in use for its cid. */
   private createRingingCall = (
     type: string,
     id: string,
@@ -624,8 +611,7 @@ export class StreamVideoClient {
       if (call) {
         call.state.updateFromCallResponse(c.call);
         call.state.setOwnCapabilities(c.own_capabilities);
-        // A query returns the first few members only: a call that has its
-        // members keeps them, a call that was never loaded gets these.
+        // a query returns only the first members: keep the loaded ones
         if (call.state.members.length === 0) {
           call.state.setMembers(c.members);
         }
@@ -727,9 +713,7 @@ export class StreamVideoClient {
       const inUse = this.state.getCall(call_cid);
       if (inUse?.ringing) return inUse;
 
-      // if not it means that WS is not alive when receiving the push notifications and we need to fetch the call.
-      // A call the app holds without ringing stays as it is: the ring gets a
-      // call of its own, which is the call in use from then on.
+      // if not it means that WS is not alive when receiving the push notifications and we need to fetch the call
       const [callType, callId] = call_cid.split(':');
       const call = this.createRingingCall(callType, callId);
       try {

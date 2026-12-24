@@ -14,17 +14,9 @@ export class ClientState {
   private connectedUserSubject = subject<OwnUserResponse>();
   private callsSubject = subject<Call[]>([]);
 
-  /**
-   * The {@link Call} object of every call that is in use, by its `cid`:
-   * everyone who asks for a call gets the same object, until it is left.
-   * Unlike `calls`, it also knows calls that weren't loaded yet.
-   */
+  // the call in use per cid, also before it is loaded
   private callsByCid = new Map<string, Call>();
-
-  /**
-   * The calls that were left, but whose state still follows the backend
-   * because a watch was requested for them.
-   */
+  // left calls that are still watched
   private watchedAfterLeave = new Set<Call>();
 
   /** Data describing a user successfully connected over WS to the coordinator. */
@@ -113,32 +105,27 @@ export class ClientState {
   };
 
   /**
-   * Returns the {@link Call} object that is in use for the given `cid`.
+   * The call in use for the given cid.
    *
    * @internal
-   * @param cid the cid of the call.
    */
   getCall = (cid: string) => {
     return this.callsByCid.get(cid);
   };
 
   /**
-   * Makes the given {@link Call} the object in use for its `cid`.
-   * Does nothing when another one is in use for it already.
+   * Makes the call the one in use for its cid, unless one is already.
    *
    * @internal
-   * @param call the call to add.
    */
   addCall = (call: Call) => {
     if (!this.callsByCid.has(call.cid)) this.callsByCid.set(call.cid, call);
   };
 
   /**
-   * The given {@link Call} stops being the object in use for its `cid`:
-   * whoever asks for that call next gets a new object.
+   * The call stops being the one in use for its cid.
    *
    * @internal
-   * @param call the call to remove.
    */
   removeCall = (call: Call) => {
     if (this.callsByCid.get(call.cid) === call) {
@@ -147,8 +134,7 @@ export class ClientState {
   };
 
   /**
-   * Every {@link Call} object this client still has to take care of:
-   * the calls in use, and the ones that are watched after they were left.
+   * The calls in use, and the ones watched after a leave.
    *
    * @internal
    */
@@ -162,31 +148,17 @@ export class ClientState {
     ];
   };
 
-  /**
-   * The calls that were left and are still watched.
-   *
-   * @internal
-   */
+  /** @internal */
   getCallsWatchedAfterLeave = () => {
     return [...this.watchedAfterLeave];
   };
 
-  /**
-   * Keeps track of a {@link Call} that was left and is still watched.
-   *
-   * @internal
-   * @param call the call.
-   */
+  /** @internal */
   addCallWatchedAfterLeave = (call: Call) => {
     this.watchedAfterLeave.add(call);
   };
 
-  /**
-   * Stops keeping track of a {@link Call} that was watched after it was left.
-   *
-   * @internal
-   * @param call the call.
-   */
+  /** @internal */
   removeCallWatchedAfterLeave = (call: Call) => {
     this.watchedAfterLeave.delete(call);
   };

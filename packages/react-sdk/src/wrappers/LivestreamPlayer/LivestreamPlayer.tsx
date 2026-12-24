@@ -62,8 +62,7 @@ export const LivestreamPlayer = (
 
   useEffect(() => {
     if (!client) return;
-    // the call keeps following the backend after the viewer was taken out
-    // of it, e.g. when the host paused the livestream
+    // stays updated after the viewer is taken out of the call
     const myCall = client.call(callType, callId, { watchAfterLeave: true });
     setCall(myCall);
     myCall.get().catch((e) => {

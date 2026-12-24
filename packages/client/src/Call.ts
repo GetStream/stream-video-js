@@ -829,10 +829,7 @@ export class Call {
 
   /**
    * Leave the call and stop the media streams that were published by the call.
-   *
-   * The state of the call stops following the backend, unless a watch was
-   * asked for with `client.call(type, id, { watchAfterLeave: true })` or
-   * `client.queryCalls({ watch: true })`: then it keeps following it until
+   * A call that is watched after leave keeps its state updated until
    * {@link Call.stopWatching}.
    */
   leave = async ({ reject, reason, message }: CallLeaveOptions = {}) => {
@@ -852,8 +849,7 @@ export class Call {
     // the very end.
     this.leavesInProgress += 1;
 
-    // also before the first await: from now on, whoever asks the client for
-    // this call gets a new object, and never one that is being torn down.
+    // also before the first await: the next `client.call()` gets a new object
     this.leaveRequests += 1;
     this.clientState.removeCall(this);
 
@@ -1054,8 +1050,7 @@ export class Call {
       }
     })
       .catch((err) => {
-        // the call wasn't left: it is the call in use again, unless a new
-        // object took its place meanwhile
+        // not left: the call in use again, unless another took its place
         if (this.state.callingState !== CallingState.LEFT) {
           this.clientState.addCall(this);
         }
@@ -1269,25 +1264,17 @@ export class Call {
   };
 
   /**
-   * Asks for the state of this call to keep following the backend after
-   * {@link Call.leave}, until {@link Call.stopWatching}.
+   * Keeps the state updated after {@link Call.leave}.
    *
-   * @internal use `client.call(type, id, { watchAfterLeave: true })` or
-   * `client.queryCalls({ watch: true })`.
+   * @internal use `client.call(type, id, { watchAfterLeave: true })`.
    */
   keepWatchingAfterLeave = () => {
     this.watchRequested = true;
   };
 
   /**
-   * Stops watching a call for which a watch was asked for, with
-   * `client.call(type, id, { watchAfterLeave: true })` or
-   * `client.queryCalls({ watch: true })`.
-   *
-   * Such a call keeps receiving updates from the backend after
-   * {@link Call.leave}. Call this when you no longer need them, e.g. when the
-   * component that shows the call unmounts. While the call is still in use,
-   * it only takes the request back: the updates stop when the call is left.
+   * Stops the updates of a call that is watched after {@link Call.leave}.
+   * While the call is in use, they stop once it is left.
    */
   stopWatching = () => {
     this.watchRequested = false;
@@ -1424,9 +1411,8 @@ export class Call {
   /**
    * Will start to watch for call related WebSocket events and initiate a call session with the server.
    *
-   * A call that was left can be joined again on the same instance. Whoever
-   * asks the client for that call after it was left gets a new instance
-   * instead. Reconnection inside a live call is handled here.
+   * A call that was left can be joined again on the same instance.
+   * Reconnection inside a live call is handled here.
    *
    * @returns a promise which resolves once the call join-flow has finished.
    */
