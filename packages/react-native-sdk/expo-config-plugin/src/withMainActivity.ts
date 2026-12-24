@@ -29,8 +29,8 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
         ...(props?.ringing
           ? [
               'android.content.Intent',
-              'io.getstream.rn.callingx.CallRegistrationStore',
               'io.getstream.rn.callingx.CallingxModuleImpl',
+              'io.getstream.rn.callingx.repo.CallRepositoryFactory',
             ]
           : []),
       ],
@@ -68,7 +68,8 @@ function addOnPictureInPictureModeChanged(contents: string, ringing: boolean) {
     )
   ) {
     const onClose = ringing
-      ? `CallRegistrationStore.getTrackedCallIds().forEach { callId ->
+      ? `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
+            activeCall?.id?.let { callId ->
                 sendBroadcast(
                     Intent(CallingxModuleImpl.CALL_END_ACTION)
                         .setPackage(packageName)
@@ -86,9 +87,8 @@ function addOnPictureInPictureModeChanged(contents: string, ringing: boolean) {
         if (lifecycle.currentState === Lifecycle.State.CREATED) {
             // when user clicks on Close button of PIP
             ${onClose}
-        } else {
-            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         }
+        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
       }`;
 
     contents = addNewLinesToMainActivity(

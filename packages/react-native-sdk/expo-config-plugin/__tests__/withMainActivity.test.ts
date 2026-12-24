@@ -99,7 +99,7 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     const withRinging = run({ androidPictureInPicture: true, ringing: true });
     expect(withRinging).toContain('Intent(CallingxModuleImpl.CALL_END_ACTION)');
     expect(withRinging).toContain(
-      'import io.getstream.rn.callingx.CallRegistrationStore',
+      'import io.getstream.rn.callingx.repo.CallRepositoryFactory',
     );
     expect(withRinging).not.toContain('finishAndRemoveTask');
 
