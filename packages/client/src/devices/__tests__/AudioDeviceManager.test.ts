@@ -289,6 +289,15 @@ describe('AudioDeviceManager', () => {
           expect(manager.state.audioBitrateProfile).toBe(music);
         });
 
+        it('a new musicMode is used when the earlier join failed', async () => {
+          // this join fails later, so it never clears the user's pick
+          await manager.applyMusicModeAtJoin(true);
+
+          await manager.applyMusicModeAtJoin(false);
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+        });
+
         it('false puts a call object left in music back to voice', async () => {
           await manager.applyMusicModeAtJoin(true);
           manager.profilePickedBeforeJoin = false; // the join clears it

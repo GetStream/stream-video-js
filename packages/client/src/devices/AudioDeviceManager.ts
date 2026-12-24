@@ -217,6 +217,10 @@ export abstract class AudioDeviceManager<
       await this.setAudioBitrateProfile(
         musicMode ? MUSIC_HIGH_QUALITY : VOICE_STANDARD_UNSPECIFIED,
       );
+      // The line above marks this as the user's pick, but it came from
+      // `musicMode`. Without this, if the join fails, a later join with a
+      // different `musicMode` would be ignored.
+      this.profilePickedBeforeJoin = false;
     } catch (err) {
       this.logger.warn(`callManager.start: musicMode not applied`, err);
     }
