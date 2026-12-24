@@ -51,6 +51,12 @@ protocol StreamAudioSessionDelegate: AnyObject {
         reason: String?,
         shouldResume: Bool
     )
+
+    /// A system call's hold on the session changed in a way that can unblock the SDK path:
+    /// WebRTC now counts the system's activation (a held release is safe), or the system released
+    /// the session (a refused start can claim). Called on the caller of the lifecycle method,
+    /// outside `stateLock`: must not block.
+    func audioSessionOwnershipDidChange()
 }
 
 public enum StreamAudioSessionOwner: String {
@@ -157,6 +163,16 @@ public final class StreamAudioSession {
         withState { $0.owner }
     }
 
+    /// Whether the SDK path can release its `RTCAudioSession` activation as a plain decrement.
+    /// `false` while a system call owns an inactive session: WebRTC does not count its activation
+    /// (`sessionDidActivate(.system)` moves to active only after it does, and `didDeactivate` moves
+    /// to inactive before it drops it), so ours may be the last count, and releasing it would really
+    /// deactivate the session the system is activating (or will re-activate).
+    /// Read it inside `AudioSessionConfigLock.run`, next to the `setActive(false)` it guards.
+    var canReleaseSDKActivation: Bool {
+        withState { $0.activation != .system(active: false) }
+    }
+
     /// Whether an interruption holds the owning call's audio (either owner).
     var isInterrupted: Bool {
         withState { $0.audioInterrupted }
@@ -253,9 +269,6 @@ public final class StreamAudioSession {
             _ = withState { $0.setAudioInterrupted(false) }
 
         case .system:
-            // Before the gate opens: the replayed enable runs the willEnable hook, which acts only
-            // while the system session is active.
-            transition(to: .system(active: true), trigger: trigger)
             let restorePick = withState { state -> Bool in
                 _ = state.setAudioInterrupted(false)
                 return state.setPickRestorePending(false)
@@ -264,6 +277,9 @@ public final class StreamAudioSession {
             // Before opening the gate: RTCAudioSession must report the session active when a held
             // engine start replays.
             RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
+            // After WebRTC counts the activation (`canReleaseSDKActivation` relies on it), before
+            // the gate opens (the willEnable hook needs the session active).
+            transition(to: .system(active: true), trigger: trigger)
             setWakeLock(true, trigger: trigger)
             if restorePick {
                 // After the configuration above, so that write cannot clear the restored route.
@@ -275,6 +291,8 @@ public final class StreamAudioSession {
             // The JS tracer checks the engine then. A regular call reports its own activation
             // (`start()` / `ensureSessionActive`), with more detail.
             currentDelegate()?.audioSessionDidReport("sessionActivated", error: nil, extra: [:])
+            // A regular call's release held until WebRTC counted this activation can go ahead.
+            currentDelegate()?.audioSessionOwnershipDidChange()
         }
     }
 
@@ -306,14 +324,18 @@ public final class StreamAudioSession {
             RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
         }
         setWakeLock(false, trigger: trigger)
+        if callEnded {
+            // A regular call's start refused while the system held the session can claim now.
+            currentDelegate()?.audioSessionOwnershipDidChange()
+        }
     }
 
     /// `owner`'s call is gone: releases its claim (with its inputs and output pick), if it still
     /// holds one. The next ADM is born gated; the gate is only stored (no ADM call) unless an active
     /// system session is released.
-    /// - `.sdk`: `stop()`, after the engine reset (which re-armed the live ADM) and the
-    ///   deactivation. Ignored when a system call took the session over (it keeps its gate and
-    ///   wake lock).
+    /// - `.sdk`: `stop()`, before it releases its activation. Resets the live ADM (stops the engine,
+    ///   re-arms `.default`) and drops the output pick first. Ignored when a system call took the
+    ///   session over (it keeps its engine, gate, route and wake lock).
     /// - `.system`: provider reset (every system call is gone). Whether CallKit's `didDeactivate`
     ///   comes before, after or not at all is undocumented, so an active system session is released
     ///   here as `didDeactivate` would (a later one is then ignored): everything is released once.
@@ -321,6 +343,15 @@ public final class StreamAudioSession {
         let trigger = "callDidEnd(\(owner.rawValue))"
         switch owner {
         case .sdk:
+            gateQueue.sync {
+                guard withState({ $0.owner }) != .system else {
+                    log("\(trigger): a system call owns the session, engine reset skipped")
+                    return
+                }
+                currentDelegate()?.currentAudioDeviceModule()?.reset()
+                log("\(trigger): engine reset")
+            }
+            clearOutputRoute(for: .sdk)
             let (previous, owns) = transition(to: .none, ifOwnedBy: .sdk, trigger: trigger)
             if owns {
                 // Stored only: reset() already re-armed the live ADM. The next call's ADM is born
@@ -343,10 +374,11 @@ public final class StreamAudioSession {
                 RTCAudioSession.sharedInstance().audioSessionDidDeactivate(AVAudioSession.sharedInstance())
                 setWakeLock(false, trigger: trigger)
             } else {
-                // Already released by didDeactivate, or never activated. Stored only: the reset
-                // call's factory is going away; the next call's ADM is born gated.
                 gateQueue.sync { desiredAvailability = .none }
             }
+            // A regular call's start refused, or release held, while the system held the session
+            // can go ahead now.
+            currentDelegate()?.audioSessionOwnershipDidChange()
         }
     }
 

@@ -45,15 +45,19 @@ private enum AudioDeviceId {
 
     private var callAudioRole: CallAudioRole = .communicator
     private var defaultAudioDevice: DefaultAudioDevice = .speaker
-    /// Set between `start()` and `stop()`, pairing them. Unlike `ownsSession` it survives a system
-    /// call's takeover, so `stop()` still tears down this call's state; every other guard checks
-    /// `ownsSession`.
-    private var hasCallState = false
-    /// A regular call owns the session (from `start()` until `stop()` or a system call's takeover).
+    /// Whether JS requested the session: set by `start()`, cleared by `stop()`. `reconcile` brings
+    /// what native holds (`weClaimedSession`, `weActivatedSession`) in line with it whenever that is
+    /// safe.
+    private var sessionRequested = false
     private var ownsSession: Bool {
         StreamAudioSession.shared.currentOwner == .sdk
     }
-
+    /// Whether our start claimed the session on the core (`callWillStart(.sdk)`), so `stop()` owes a
+    /// teardown. Set even when the configuration or activation then failed (activation is
+    /// `weActivatedSession`); cleared only by `stop()`. Unlike `ownsSession` it survives a system
+    /// call's takeover (the core no longer counts our claim, but this call's state still has to be
+    /// torn down); every other guard checks `ownsSession`.
+    private var weClaimedSession = false
     /// Whether we hold an `RTCAudioSession` activation (activations are counted). Only read/written
     /// inside `AudioSessionConfigLock.run`.
     ///
@@ -214,146 +218,196 @@ private enum AudioDeviceId {
         return (true, reactivated)
     }
 
-    /// Releases our session activation, if we hold one (`stop()` only). Idempotent; never throws.
+    /// Releases our session activation, if we hold one and it is safe. Idempotent; never throws.
     /// Runs even when a system call owns the session: it can take the session over after we
-    /// activated, and skipping would leak our activation. The system's own activation also counts
-    /// in RTCAudioSession, so our `setActive(false)` only decrements the count and never really
-    /// deactivates a system-owned session.
-    private func deactivateSessionIfNeeded(source: String) {
-        AudioSessionConfigLock.run { session in
-            guard weActivatedSession else { return }
+    /// activated, and skipping would leak our activation. Once WebRTC counts the system's
+    /// activation, our `setActive(false)` only decrements the count. Until then it may be the last
+    /// count and really deactivate the session the system is activating, so it is held and retried
+    /// by the next `reconcile` (the core reports when the count lands). A release on any trigger
+    /// but `stop` is one that waited: reported as `releaseDelayed`.
+    private func releaseActivationIfSafe(trigger: String) {
+        let released: Bool? = AudioSessionConfigLock.run { session in
+            guard weActivatedSession else { return nil }
+            // Inside the lock: no other session write between the check and setActive(false).
+            guard StreamAudioSession.shared.canReleaseSDKActivation else { return false }
             // RTCAudioSession decrements its activation count even when deactivation fails.
             weActivatedSession = false
             do {
                 try session.setActive(false)
-                log("\(source): deactivated session")
+                log("\(trigger): deactivated session")
             } catch {
-                log("\(source) deactivate error: \(String(describing: error))")
+                log("\(trigger) deactivate error: \(String(describing: error))")
             }
+            return true
+        }
+        switch released {
+        case false? where trigger == "stop":
+            // Logged on the first attempt only; later retries stay silent until it goes through.
+            log("\(trigger): release deferred, the system's activation is not counted yet")
+        case true? where trigger != "stop":
+            sendAudioSessionDiagnostic("releaseDelayed", extra: ["trigger": trigger])
+        default:
+            break
         }
     }
 
     /// Fire-and-forget (the JS publish may land before or after it; see `weActivatedSession`).
-    /// On `audioSessionQueue`: claim the session with this call's inputs (the core gates the engine,
-    /// takes the wake lock and configures) → activate → report the activation (opens the gate) →
-    /// request playout. Skipped while a system call holds an active session (a regular call joined
-    /// during one; callingx calls never reach this): `hasCallState` stays `false`.
+    /// Records that JS wants the session; `reconcile` claims it now, or once a system call that
+    /// holds an active session releases it (a regular call joined right after a CallKit/LCK call).
+    /// Callingx calls never reach this.
     @objc
     public func start() {
         audioSessionQueue.async { [self] in
-            if hasCallState {
-                return
-            }
-            let inputs = StreamAudioSessionInputs(
-                role: callAudioRole,
-                defaultDevice: defaultAudioDevice,
-                allowsBluetoothA2DP: false
-            )
-            let configurationError: Error?
-            switch StreamAudioSession.shared.callWillStart(.sdk, inputs: inputs) {
-            case .notClaimed:
-                // Not started: nothing to undo in stop(), and a later start() can still claim.
-                log("start: callingx owns the session, skipped")
-                return
-            case .claimed:
-                configurationError = nil
-            case .configurationFailed(let error):
-                configurationError = error
-            }
-            let adm = currentAudioDeviceModule()
-
-            // Set while the engine is gated (callWillStart above), so its first start is already
-            // stereo with voice processing bypassed: opening the gate (sessionDidActivate below) can
-            // start the engine before setPlayout, by replaying a request held while gated. Cleared by
-            // stop()'s reset().
-            if callAudioRole == .listener && enableStereo {
-                adm?.setStereoPlayoutPreference(true)
-            }
-
-            var sessionActive = false
-            var activationError: Error?
-            do {
-                // A configuration failure skips the activation, like an activation failure.
-                if let configurationError {
-                    throw configurationError
-                }
-                let activated = try AudioSessionConfigLock.run { session in
-                    try activateSessionIfNeeded(session).activated
-                }
-                sessionActive = true
-                log("start: activated=\(activated)")
-                sendAudioSessionDiagnostic("sessionActivated", extra: ["activated": activated])
-            } catch {
-                // The gate stays closed: the engine must not start against an inactive session.
-                // `sessionKeeper` activates and opens it later.
-                // String(describing:) shows the real error; localizedDescription prints "error 0".
-                log("start error: \(String(describing: error))")
-                sendAudioSessionDiagnostic("startError", error: error)
-                activationError = error
-            }
-
-            DispatchQueue.main.async {
-                // Turns the screen off on the earpiece; route changes update it from here on.
-                self.updateProximityMonitoring()
-            }
-
-            // Makes a second start() a no-op and arms stop()'s teardown.
-            hasCallState = true
-            sessionKeeper.callStarted(activationError: activationError)
-            if sessionActive {
-                // Opens the gate (ignored if a system call took the session over meanwhile).
-                StreamAudioSession.shared.sessionDidActivate(.sdk)
-            }
-            if let adm {
-                do {
-                    try adm.setPlayout(true)
-                    self.log("adm.setPlayout(true) done")
-                } catch {
-                    log("Error starting playout: \(String(describing: error))")
-                    sendAudioSessionDiagnostic("startPlayoutError", error: error)
-                }
-            } else {
-                log("start: no audio device module, playout not started")
-                sendAudioSessionDiagnostic("startNoAudioDeviceModule")
-            }
+            sessionRequested = true
+            reconcile(trigger: "start")
         }
     }
 
-    /// Callingx calls never reach this (JS skips native `stop()` for them). It runs under a system
-    /// call only after that call took the session over from this one (a ringing call answered
-    /// mid-call): then only our own state is released, and the engine, the route and the wake lock
-    /// are left to the system call.
+    /// Records that JS no longer wants the session; `reconcile` tears down this call's state and
+    /// releases the activation (later, if the system's activation is not counted yet). Callingx calls
+    /// never reach this (JS skips native `stop()` for them). It runs under a system call only after
+    /// that call took the session over from this one (a ringing call answered mid-call): then only
+    /// our own state is released, and the engine, the route and the wake lock are left to the system
+    /// call.
     @objc
     public func stop() {
         audioSessionQueue.async { [self] in
-            if !hasCallState {
-                // Releases an activation if one is held; no-op otherwise.
-                deactivateSessionIfNeeded(source: "stop")
-                finishStopOnMain()
-                return
+            // Requested but never claimed: a start that was waiting for a system call's release
+            // (start() always runs first on this queue, and a configuration failure still claims).
+            if sessionRequested && !weClaimedSession {
+                log("stop: pending start cancelled")
             }
-            // Outside AudioSessionConfigLock: ADM calls hop to the worker thread (hooks).
-            // reset() stops/releases the engine and re-arms the engine availability to `.default`.
-            // Skipped under a system call: it would re-open that call's gate.
-            if StreamAudioSession.shared.isSystemOwned {
-                log("stop: callingx owns the session, engine reset skipped")
-            } else {
-                currentAudioDeviceModule()?.reset()
-            }
-            StreamAudioSession.shared.clearOutputRoute(for: .sdk)
-            // After the engine stopped. Under a system call this only decrements WebRTC's activation count.
-            deactivateSessionIfNeeded(source: "stop")
-            StreamAudioSession.shared.callDidEnd(.sdk)
-            hasCallState = false
-            sessionKeeper.callStopped()
-            // Cancel any pending debounced stereo refresh
-            stereoRefreshWorkItem?.cancel()
-            stereoRefreshWorkItem = nil
-            callAudioRole = .communicator
-            // The default device is not reset: JS sets it before every start().
-            enableStereo = false
+            sessionRequested = false
+            reconcile(trigger: "stop")
             finishStopOnMain()
         }
+    }
+
+    /// On `audioSessionQueue`. Brings what native holds in line with what JS wants, when it is safe.
+    /// Each trigger only says "check again": `start()`, `stop()` and the core's
+    /// `audioSessionOwnershipDidChange()`, so the order they arrive in does not matter.
+    /// - requested, no claim: claim (`startCall`); refused while a system call holds the session → wait.
+    /// - requested, claim: nothing (keeping the session active is `sessionKeeper`'s job).
+    /// - not requested, claim: tear down (`stopCall`).
+    /// - not requested, activation only: release it if safe, else wait.
+    private func reconcile(trigger: String) {
+        if sessionRequested {
+            if !weClaimedSession {
+                startCall(trigger: trigger)
+            }
+            return
+        }
+        if weClaimedSession {
+            stopCall(trigger: trigger)
+        } else {
+            releaseActivationIfSafe(trigger: trigger)
+        }
+    }
+
+    /// Claim the session with this call's inputs (the core gates the engine, takes the wake lock and
+    /// configures) → activate → report the activation (opens the gate) → request playout. Refused
+    /// while a system call holds an active session: `weClaimedSession` stays `false` and a later
+    /// `reconcile` tries again. A claim on any trigger but `start` is one that waited: reported as
+    /// `startDelayed`.
+    private func startCall(trigger: String) {
+        let inputs = StreamAudioSessionInputs(
+            role: callAudioRole,
+            defaultDevice: defaultAudioDevice,
+            allowsBluetoothA2DP: false
+        )
+        let configurationError: Error?
+        switch StreamAudioSession.shared.callWillStart(.sdk, inputs: inputs) {
+        case .notClaimed:
+            // Nothing to undo in stop(); the system's release triggers the next attempt. Logged on
+            // the first attempt only.
+            if trigger == "start" {
+                log("\(trigger): a system call holds the session, waiting")
+            }
+            return
+        case .claimed:
+            configurationError = nil
+        case .configurationFailed(let error):
+            configurationError = error
+        }
+        if trigger != "start" {
+            log("\(trigger): delayed start claimed the session")
+            sendAudioSessionDiagnostic("startDelayed", extra: ["trigger": trigger])
+        }
+
+        let adm = currentAudioDeviceModule()
+        // Set while the engine is gated (callWillStart above), so its first start is already
+        // stereo with voice processing bypassed: opening the gate (sessionDidActivate below) can
+        // start the engine before setPlayout, by replaying a request held while gated. Cleared by
+        // stop()'s reset().
+        if callAudioRole == .listener && enableStereo {
+            adm?.setStereoPlayoutPreference(true)
+        }
+
+        var sessionActive = false
+        var activationError: Error?
+        do {
+            // A configuration failure skips the activation, like an activation failure.
+            if let configurationError {
+                throw configurationError
+            }
+            let activated = try AudioSessionConfigLock.run { session in
+                try activateSessionIfNeeded(session).activated
+            }
+            sessionActive = true
+            log("\(trigger): activated=\(activated)")
+            sendAudioSessionDiagnostic("sessionActivated", extra: ["activated": activated])
+        } catch {
+            // The gate stays closed: the engine must not start against an inactive session.
+            // `sessionKeeper` activates and opens it later.
+            // String(describing:) shows the real error; localizedDescription prints "error 0".
+            log("\(trigger) error: \(String(describing: error))")
+            sendAudioSessionDiagnostic("startError", error: error)
+            activationError = error
+        }
+
+        DispatchQueue.main.async {
+            // Turns the screen off on the earpiece; route changes update it from here on.
+            self.updateProximityMonitoring()
+        }
+
+        // Makes a later reconcile a no-op while wanted, and arms stop()'s teardown.
+        weClaimedSession = true
+        sessionKeeper.callStarted(activationError: activationError)
+        if sessionActive {
+            // Opens the gate (ignored if a system call took the session over meanwhile).
+            StreamAudioSession.shared.sessionDidActivate(.sdk)
+        }
+        if let adm {
+            do {
+                try adm.setPlayout(true)
+                self.log("adm.setPlayout(true) done")
+            } catch {
+                log("Error starting playout: \(String(describing: error))")
+                sendAudioSessionDiagnostic("startPlayoutError", error: error)
+            }
+        } else {
+            log("\(trigger): no audio device module, playout not started")
+            sendAudioSessionDiagnostic("startNoAudioDeviceModule")
+        }
+    }
+
+    /// Tears down this call's state (`stop()` only, through `reconcile`).
+    private func stopCall(trigger: String) {
+        // Outside AudioSessionConfigLock: resets the engine (ADM calls hop to the worker thread),
+        // drops our output pick and releases our claim; under a system call's takeover only the
+        // wake lock is left to that call.
+        StreamAudioSession.shared.callDidEnd(.sdk)
+        // After the engine stopped. Under a system call this only decrements WebRTC's activation
+        // count, or is held until it can.
+        releaseActivationIfSafe(trigger: trigger)
+        weClaimedSession = false
+        sessionKeeper.callStopped()
+        // Cancel any pending debounced stereo refresh
+        stereoRefreshWorkItem?.cancel()
+        stereoRefreshWorkItem = nil
+        callAudioRole = .communicator
+        // The default device is not reset: JS sets it before every start().
+        enableStereo = false
     }
 
     /// Disables proximity. The wake lock is released by `StreamAudioSession.callDidEnd(.sdk)`.
@@ -883,5 +937,11 @@ extension StreamInCallManagerImpl: AudioSessionKeeperDelegate {
     /// On `audioSessionQueue` (the keeper's queue).
     func audioSessionKeeper(didReport event: String, error: Error?, extra: [String: Any]) {
         sendAudioSessionDiagnostic(event, error: error, extra: extra)
+    }
+
+    func audioSessionOwnershipDidChange() {
+        audioSessionQueue.async { [self] in
+            reconcile(trigger: "ownershipChanged")
+        }
     }
 }
