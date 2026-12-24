@@ -244,6 +244,77 @@ describe('AudioDeviceManager', () => {
         });
       });
 
+      describe('musicMode from callManager.start(), at join', () => {
+        beforeEach(() => {
+          Object.assign(call, { hasMediaEngine: false });
+        });
+
+        it('joins in music', async () => {
+          await manager.applyMusicModeAtJoin(true);
+
+          expect(manager.state.audioBitrateProfile).toBe(music);
+          expect(manager.doSetAudioBitrateProfile).toHaveBeenLastCalledWith(
+            music,
+          );
+          expect(manager.getStream).not.toHaveBeenCalled();
+        });
+
+        it('leaves the profile alone when no musicMode was given', async () => {
+          await manager.setAudioBitrateProfile(music);
+
+          await manager.applyMusicModeAtJoin(undefined);
+
+          expect(manager.state.audioBitrateProfile).toBe(music);
+        });
+
+        it('a profile picked on the microphone before the join wins', async () => {
+          await manager.setAudioBitrateProfile(music);
+          await manager.setAudioBitrateProfile(voice);
+
+          await manager.applyMusicModeAtJoin(true);
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+        });
+
+        it('a switch made during an earlier call does not win over it', async () => {
+          await manager.setAudioBitrateProfile(voice);
+          await manager.applyMusicModeAtJoin(true); // the pick above wins
+          Object.assign(call, { hasMediaEngine: true });
+          await manager.setAudioBitrateProfile(voice);
+          Object.assign(call, { hasMediaEngine: false }); // left the call
+
+          await manager.applyMusicModeAtJoin(true);
+
+          expect(manager.state.audioBitrateProfile).toBe(music);
+        });
+
+        it('false puts a call object left in music back to voice', async () => {
+          await manager.applyMusicModeAtJoin(true);
+
+          await manager.applyMusicModeAtJoin(false);
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+        });
+
+        it('joins in voice, without throwing, when HiFi audio is not enabled', async () => {
+          allowHiFi(false);
+
+          await manager.applyMusicModeAtJoin(true);
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+        });
+
+        it('joins in voice, without throwing, when Telecom owns the call audio', async () => {
+          vi.stubGlobal('streamRNVideoSDK', {
+            callManager: { canSwitchMicrophoneMusicMode: () => false },
+          });
+
+          await manager.applyMusicModeAtJoin(true);
+
+          expect(manager.state.audioBitrateProfile).toBe(voice);
+        });
+      });
+
       it('throws mid-call when Telecom owns the call audio', async () => {
         vi.stubGlobal('streamRNVideoSDK', {
           callManager: { canSwitchMicrophoneMusicMode: () => false },

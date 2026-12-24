@@ -841,6 +841,39 @@ describe('Call lifecycle wiring', () => {
     );
   });
 
+  it('call.join() applies the musicMode of the RN call manager once, before the media engine exists', async () => {
+    const start = vi.fn();
+    const getMusicMode = vi.fn(() => true);
+    setupRNJoin(
+      { start, stop: vi.fn(), getMusicMode },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    const engineAtApply: boolean[] = [];
+    const apply = call.microphone.applyMusicModeAtJoin;
+    call.microphone.applyMusicModeAtJoin = async (musicMode) => {
+      engineAtApply.push(call.hasMediaEngine);
+      await apply(musicMode);
+    };
+
+    await call.join();
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: true }),
+    );
+
+    // the user switches to voice, then the call reconnects
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
+    await call['doJoin']();
+
+    expect(call.microphone.state.audioBitrateProfile).toBe(
+      AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
+    expect(engineAtApply).toEqual([false]);
+  });
+
   it('call.join() does not start the RN call manager when leave() lands before the join flow reaches it', async () => {
     const start = vi.fn();
     const stop = vi.fn();

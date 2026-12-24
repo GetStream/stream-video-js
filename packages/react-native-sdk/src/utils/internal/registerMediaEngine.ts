@@ -26,11 +26,10 @@ export function registerCallMediaEngine() {
     const config = callManager.getStoredConfig();
     // Stereo playback for a listener needs the voice filters off. A listener that turned stereo
     // off keeps them on. A communicator always keeps them on, because its microphone is in use.
-    // The factory is built once per call; callManager.setStereoAudioOutput switches the playback
+    // The factory is built once per call; callManager.enableStereo switches the playback
     // during the call in native code.
     const bypassVoiceProcessing =
-      config?.audioRole === 'listener' &&
-      config.enableStereoAudioOutput === true;
+      config?.audioRole === 'listener' && config.enableStereo === true;
     const factory = await CallFactory.create({
       bypassVoiceProcessing,
     });

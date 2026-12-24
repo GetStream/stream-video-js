@@ -1,6 +1,6 @@
 /**
  * Tests for the call's media factory: the phone's echo and noise filters are off for a
- * listener, unless it turned stereo playback off (`enableStereoAudioOutput: false`).
+ * listener, unless it turned stereo playback off (`enableStereo: false`).
  */
 import type { StreamInCallManagerConfig } from '../../src/modules/call-manager/types';
 
@@ -39,12 +39,12 @@ describe('voice filters in the call media factory', () => {
   it.each([
     [
       'a listener with stereo on has the voice filters off',
-      { audioRole: 'listener', enableStereoAudioOutput: true },
+      { audioRole: 'listener', enableStereo: true },
       true,
     ],
     [
       'a listener that turned stereo off keeps the voice filters on',
-      { audioRole: 'listener', enableStereoAudioOutput: false },
+      { audioRole: 'listener', enableStereo: false },
       false,
     ],
     [
@@ -54,7 +54,7 @@ describe('voice filters in the call media factory', () => {
     ],
     [
       'a communicator that asked for stereo keeps the voice filters on',
-      { audioRole: 'communicator', enableStereoAudioOutput: true },
+      { audioRole: 'communicator', enableStereo: true },
       false,
     ],
     ['a call with no config keeps the voice filters on', undefined, false],

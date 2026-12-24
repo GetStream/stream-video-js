@@ -1,7 +1,7 @@
 /**
- * Tests for stereo playback (`enableStereoAudioOutput`): on by default for a listener, off by
+ * Tests for stereo playback (`enableStereo`): on by default for a listener, off by
  * default for a communicator, and the switch during the call through
- * `callManager.setStereoAudioOutput()`. The voice filters of the call's media factory are
+ * `callManager.enableStereo()`. The voice filters of the call's media factory are
  * tested in `registerMediaEngine.test.ts`.
  */
 
@@ -75,12 +75,12 @@ describe('stereo playback when the call starts its audio', () => {
     ],
     [
       'a listener that asked for stereo gets it',
-      { audioRole: 'listener', enableStereoAudioOutput: true },
+      { audioRole: 'listener', enableStereo: true },
       true,
     ],
     [
       'a listener that turned stereo off does not get it',
-      { audioRole: 'listener', enableStereoAudioOutput: false },
+      { audioRole: 'listener', enableStereo: false },
       false,
     ],
     [
@@ -90,7 +90,7 @@ describe('stereo playback when the call starts its audio', () => {
     ],
     [
       'a communicator that asked for stereo has the choice sent to native code',
-      { audioRole: 'communicator', enableStereoAudioOutput: true },
+      { audioRole: 'communicator', enableStereo: true },
       true,
     ],
     ['a call with no config has stereo playback off', undefined, false],
@@ -118,17 +118,17 @@ describe('the stored stereo default', () => {
     ['is off for a communicator', { audioRole: 'communicator' }, false],
     [
       'is on for a listener that passes undefined',
-      { audioRole: 'listener', enableStereoAudioOutput: undefined },
+      { audioRole: 'listener', enableStereo: undefined },
       true,
     ],
     [
       'stays off for a listener that turned it off',
-      { audioRole: 'listener', enableStereoAudioOutput: false },
+      { audioRole: 'listener', enableStereo: false },
       false,
     ],
     [
       'stays on for a communicator that turned it on',
-      { audioRole: 'communicator', enableStereoAudioOutput: true },
+      { audioRole: 'communicator', enableStereo: true },
       true,
     ],
   ] as const)('%s', (_, config, stereo) => {
@@ -136,20 +136,18 @@ describe('the stored stereo default', () => {
 
     publicCallManager.start(config);
 
-    expect(publicCallManager.getStoredConfig()?.enableStereoAudioOutput).toBe(
-      stereo,
-    );
+    expect(publicCallManager.getStoredConfig()?.enableStereo).toBe(stereo);
   });
 });
 
-describe('callManager.setStereoAudioOutput', () => {
+describe('callManager.enableStereo', () => {
   it('turns stereo off and on again during a listener call', () => {
     const nativeManager = makeNativeManager();
     const { publicCallManager } = loadCallManagers(nativeManager);
     publicCallManager.start({ audioRole: 'listener' });
 
-    publicCallManager.setStereoAudioOutput(false);
-    publicCallManager.setStereoAudioOutput(true);
+    publicCallManager.enableStereo(false);
+    publicCallManager.enableStereo(true);
 
     expect(nativeManager.setEnableStereoAudioOutput.mock.calls).toEqual([
       [false],
@@ -163,13 +161,13 @@ describe('callManager.setStereoAudioOutput', () => {
       loadCallManagers(nativeManager);
     publicCallManager.start({ audioRole: 'listener' });
 
-    publicCallManager.setStereoAudioOutput(false);
+    publicCallManager.enableStereo(false);
     nativeManager.setEnableStereoAudioOutput.mockClear();
     internalCallManager.start(startParams);
 
     expect(publicCallManager.getStoredConfig()).toEqual({
       audioRole: 'listener',
-      enableStereoAudioOutput: false,
+      enableStereo: false,
     });
     expect(nativeManager.setEnableStereoAudioOutput).toHaveBeenCalledWith(
       false,
@@ -184,13 +182,13 @@ describe('callManager.setStereoAudioOutput', () => {
       deviceEndpointType: 'earpiece',
     });
 
-    publicCallManager.setStereoAudioOutput(true);
+    publicCallManager.enableStereo(true);
 
     expect(nativeManager.setEnableStereoAudioOutput).toHaveBeenCalledWith(true);
     expect(publicCallManager.getStoredConfig()).toEqual({
       audioRole: 'communicator',
       deviceEndpointType: 'earpiece',
-      enableStereoAudioOutput: true,
+      enableStereo: true,
     });
   });
 
@@ -198,10 +196,41 @@ describe('callManager.setStereoAudioOutput', () => {
     const nativeManager = makeNativeManager();
     const { publicCallManager } = loadCallManagers(nativeManager);
 
-    publicCallManager.setStereoAudioOutput(true);
+    publicCallManager.enableStereo(true);
 
     expect(nativeManager.setEnableStereoAudioOutput).not.toHaveBeenCalled();
     expect(publicCallManager.getStoredConfig()).toBeUndefined();
+  });
+});
+
+describe('musicMode given to callManager.start()', () => {
+  it('is what the join reads for a communicator, until the call ends', () => {
+    const { publicCallManager, internalCallManager } =
+      loadCallManagers(makeNativeManager());
+    expect(internalCallManager.getMusicMode?.()).toBeUndefined();
+
+    publicCallManager.start({
+      audioRole: 'communicator',
+      musicMode: true,
+      enableStereo: true,
+    });
+    publicCallManager.enableStereo(false);
+    expect(internalCallManager.getMusicMode?.()).toBe(true);
+
+    internalCallManager.stop({
+      isRingingTypeCall: false,
+      shouldStopCallManager: true,
+    });
+    expect(internalCallManager.getMusicMode?.()).toBeUndefined();
+  });
+
+  it('is not sent for a listener', () => {
+    const { publicCallManager, internalCallManager } =
+      loadCallManagers(makeNativeManager());
+
+    publicCallManager.start({ audioRole: 'listener' });
+
+    expect(internalCallManager.getMusicMode?.()).toBeUndefined();
   });
 });
 

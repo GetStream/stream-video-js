@@ -161,7 +161,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
       }
 
       StreamInCallManagerNativeModule.setEnableStereoAudioOutput(
-        config?.enableStereoAudioOutput ?? false,
+        config?.enableStereo ?? false,
       );
       if (Platform.OS === 'android') {
         // The profile picked before the join. Sent every time, also for voice, so a
@@ -221,6 +221,13 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
         ? (enabled) =>
             StreamInCallManagerNativeModule.setMicrophoneMusicMode(enabled)
         : undefined,
+    // Read by the join, which sets the call's microphone profile from it.
+    getMusicMode: () => {
+      const config = publicCallManager.getStoredConfig();
+      return config?.audioRole === 'communicator'
+        ? config.musicMode
+        : undefined;
+    },
     // Telecom owns the audio mode of a call it manages and keeps its call
     // filters, so music mode would not really apply there.
     canSwitchMicrophoneMusicMode: (cid) => !isAndroidTelecomManaged({ cid }),

@@ -1620,6 +1620,11 @@ export class Call {
     // globals resolve to the call's factory. Created after the coordinator
     // join, so a viewer sent to HLS never creates one. Idempotent across
     // reconnect/migration attempts.
+    if (!this.hasMediaEngine) {
+      await this.microphone.applyMusicModeAtJoin(
+        globalThis.streamRNVideoSDK?.callManager.getMusicMode?.(),
+      );
+    }
     await this.ensureMediaFactory();
     if (supersededByLeave()) {
       this.logger.debug('Join superseded by leave; not wiring media');

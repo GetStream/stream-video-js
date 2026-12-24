@@ -570,6 +570,12 @@ export type StreamRNVideoSDKGlobals = {
     setMicrophoneMusicMode?(enabled: boolean): Promise<void>;
 
     /**
+     * The `musicMode` the app gave to `callManager.start()`, or undefined when
+     * it gave none. Read once per join.
+     */
+    getMusicMode?(): boolean | undefined;
+
+    /**
      * False when the call's audio mode is not ours to change during the call,
      * for example when Android Telecom manages the call.
      */

@@ -362,15 +362,19 @@ export class CallManager {
    * Audio routing is controlled by the SDK.
    * - `'listener'`: For use cases like livestream viewing.
    * Audio routing is controlled by the OS, and manual switching is not supported.
-   * Playback is stereo unless `enableStereoAudioOutput` is `false`.
+   * Playback is stereo unless `enableStereo` is `false`.
    *
-   * @param config.enableStereoAudioOutput Whether to play the call in stereo. To change it during
-   * the call, use {@link setStereoAudioOutput}.
+   * @param config.enableStereo Whether to play the call in stereo. To change it during
+   * the call, use {@link enableStereo}.
    * - `'listener'`: defaults to `true`, with the phone's echo and noise filters off. `false` plays
    * the call like a voice call: in mono on iOS, while Android can still play stereo audio in
    * stereo.
    * - `'communicator'`: defaults to `false`. On Android, `true` plays the call as media instead of
    * as a voice call; the phone's echo and noise filters stay on. iOS ignores it and plays in mono.
+   *
+   * @param config.musicMode `'communicator'` only. Joins the call with the microphone set to music
+   * (HiFi) when `true`. HiFi audio must be enabled for the call. A profile picked with
+   * `call.microphone.setAudioBitrateProfile()` before the join wins.
    *
    * @param config.deviceEndpointType Overrides the default audio device endpoint. When omitted,
    * the SDK uses the device derived from the call settings. It can be one of the following:
@@ -384,13 +388,13 @@ export class CallManager {
     } else if (config.audioRole === 'listener') {
       this.storedConfig = {
         ...config,
-        enableStereoAudioOutput: config.enableStereoAudioOutput ?? true,
+        enableStereo: config.enableStereo ?? true,
       };
     } else {
       // communicator
       this.storedConfig = {
         ...config,
-        enableStereoAudioOutput: config.enableStereoAudioOutput ?? false,
+        enableStereo: config.enableStereo ?? false,
       };
     }
     videoLoggerSystem
@@ -410,18 +414,18 @@ export class CallManager {
    *
    * @param enable `true` for stereo playback.
    */
-  setStereoAudioOutput = (enable: boolean): void => {
+  enableStereo = (enable: boolean): void => {
     if (!this.storedConfig) {
       videoLoggerSystem
         .getLogger('CallManager')
-        .warn('setStereoAudioOutput: ignored, call callManager.start() first');
+        .warn('enableStereo: ignored, call callManager.start() first');
       return;
     }
     this.storedConfig = {
       ...this.storedConfig,
-      enableStereoAudioOutput: enable,
+      enableStereo: enable,
     };
-    safeNativeCall('setStereoAudioOutput', () =>
+    safeNativeCall('enableStereo', () =>
       NativeManager.setEnableStereoAudioOutput(enable),
     );
   };

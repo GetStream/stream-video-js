@@ -10,7 +10,7 @@ import { callManager } from '@stream-io/video-react-native-sdk';
  */
 export const useStereoPlaybackToggle = () => {
   const [stereoOn, setStereoOn] = useState(
-    () => callManager.getStoredConfig()?.enableStereoAudioOutput === true,
+    () => callManager.getStoredConfig()?.enableStereo === true,
   );
 
   const toggle = () => {
@@ -18,10 +18,10 @@ export const useStereoPlaybackToggle = () => {
     const audioRole =
       callManager.getStoredConfig()?.audioRole ?? 'communicator';
     if (!callManager.getStoredConfig()) {
-      // setStereoAudioOutput() is ignored without a config
-      callManager.start({ audioRole, enableStereoAudioOutput: next });
+      // enableStereo() is ignored without a config
+      callManager.start({ audioRole, enableStereo: next });
     }
-    callManager.setStereoAudioOutput(next);
+    callManager.enableStereo(next);
     setStereoOn(next);
   };
 

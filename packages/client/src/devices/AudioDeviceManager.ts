@@ -42,6 +42,12 @@ export abstract class AudioDeviceManager<
   protected lastStatusRequest: 'enable' | 'disable' | undefined;
 
   /**
+   * True when the app picked a profile before the join (React Native). That
+   * choice wins over `callManager.start({ musicMode })`.
+   */
+  private profilePickedBeforeJoin = false;
+
+  /**
    * Sets the audio bitrate profile and stereo mode.
    *
    * If the mic is on and capturing it with the new profile fails, the error
@@ -64,7 +70,10 @@ export abstract class AudioDeviceManager<
     const request = ++this.audioBitrateProfileRequest;
     this.doSetAudioBitrateProfile(profile);
     this.state.setAudioBitrateProfile(profile);
-    if (!readyToApply) return; // before join: saved above, join applies it
+    if (!readyToApply) {
+      this.profilePickedBeforeJoin = true;
+      return; // before join: saved above, join applies it
+    }
     // Race: the mic is turning on. enable() has already read the old profile,
     // but `enabled` is still false until it finishes, so returning here would
     // leave the new mic on the old profile. Wait for enable() to finish, then
@@ -186,6 +195,31 @@ export abstract class AudioDeviceManager<
       return false;
     }
   }
+
+  /**
+   * React Native: applies the `musicMode` given to `callManager.start()`. The
+   * join calls it once, before the call's media engine exists, so a reconnect
+   * doesn't undo a switch made during the call. When music can't be used (for
+   * example HiFi audio is not enabled), the call joins with its current profile.
+   *
+   * @internal
+   */
+  applyMusicModeAtJoin = async (musicMode: boolean | undefined) => {
+    const { MUSIC_HIGH_QUALITY, VOICE_STANDARD_UNSPECIFIED } =
+      AudioBitrateProfile;
+    const isMusic = this.state.audioBitrateProfile === MUSIC_HIGH_QUALITY;
+    try {
+      if (musicMode === undefined || musicMode === isMusic) return;
+      if (this.profilePickedBeforeJoin) return;
+      await this.setAudioBitrateProfile(
+        musicMode ? MUSIC_HIGH_QUALITY : VOICE_STANDARD_UNSPECIFIED,
+      );
+    } catch (err) {
+      this.logger.warn(`callManager.start: musicMode not applied`, err);
+    } finally {
+      this.profilePickedBeforeJoin = false;
+    }
+  };
 
   private isReadyToApplyAudioBitrateProfile(): boolean {
     if (!isReactNative()) return true;

@@ -25,9 +25,7 @@ export const useStereoPlaysOnBluetooth = (): boolean => {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const refresh = () =>
-      setStereoOn(
-        callManager.getStoredConfig()?.enableStereoAudioOutput === true,
-      );
+      setStereoOn(callManager.getStoredConfig()?.enableStereo === true);
     refresh();
     const interval = setInterval(refresh, REFRESH_INTERVAL_MS);
     return () => clearInterval(interval);
