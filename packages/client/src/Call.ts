@@ -12,6 +12,7 @@ import {
   isSfuEvent,
   muteTypeToTrackType,
   NegotiationError,
+  type OnReconnectionNeeded,
   Publisher,
   ReconnectReason,
   Subscriber,
@@ -365,6 +366,12 @@ export class Call {
   private reconnectAttempts = 0;
   private reconnectStrategy = WebsocketReconnectStrategy.UNSPECIFIED;
   private reconnectReason = '';
+  private isReconnectingFast = false;
+  // the REJOINs requested during a FAST reconnect, one of which may run after it
+  private pendingRejoins: {
+    reason: ReconnectReason;
+    isStillNeeded: () => boolean;
+  }[] = [];
   private fastReconnectDeadlineSeconds: number = 0;
   private disconnectionTimeoutSeconds: number = 0;
   private readonly offlineState: CallOfflineState;
@@ -2101,12 +2108,7 @@ export class Call {
       statsTimestampDriftThresholdMs: reportingIntervalMs / 2,
       clientPublishOptions: this.clientPublishOptions,
       e2ee: this.e2eeManager,
-      onReconnectionNeeded: (kind, reason, peerType) => {
-        this.reconnect(kind, reason).catch((err) => {
-          const message = `[Reconnect] Error reconnecting, after a ${PeerType[peerType]} error: ${reason}`;
-          this.logger.warn(message, err);
-        });
-      },
+      onReconnectionNeeded: this.handleReconnectionNeeded,
       onIceConnected: () => {
         // ICE has reached `connected`/`completed` end-to-end on at least
         // one peer connection, WebRTC is actually working, so the
@@ -2455,6 +2457,16 @@ export class Call {
     // `onclose` arriving after a reconnection already swapped in a new client).
     // Only the currently active client's death may drive a reconnection.
     if (sfuClient !== this.sfuClient) return;
+    // `reconnect` may drop a request while another reconnect is in flight, and
+    // a socket reports its close only once: check again after that one settles.
+    // If it replaced this client, the guard above ends it there.
+    if (hasPending(this.reconnectConcurrencyTag)) {
+      settled(this.reconnectConcurrencyTag)
+        .then(() => this.handleSfuSignalClose(sfuClient, reason))
+        .catch((err) => {
+          this.logger.warn('[Reconnect] Postponed signal close failed', err);
+        });
+    }
     const { callingState } = this.state;
     if (
       // SFU WS closed before we finished current join,
@@ -2493,6 +2505,28 @@ export class Call {
   };
 
   /**
+   * Handles a peer connection that needs the call to reconnect.
+   */
+  private handleReconnectionNeeded: OnReconnectionNeeded = (
+    strategy,
+    reason,
+    peerType,
+  ) => {
+    // the ICE restart of a FAST reconnect can bring a failed connection back
+    const isRecoverable =
+      reason === ReconnectReason.CONNECTION_FAILED ||
+      reason === ReconnectReason.ICE_NEVER_CONNECTED;
+    const isStillNeeded = () =>
+      !isRecoverable ||
+      !(this.publisher?.isHealthy() ?? true) ||
+      !(this.subscriber?.isHealthy() ?? true);
+    this.reconnect(strategy, reason, isStillNeeded).catch((err) => {
+      const message = `[Reconnect] Error reconnecting, after a ${PeerType[peerType]} error: ${reason}`;
+      this.logger.warn(message, err);
+    });
+  };
+
+  /**
    * Handles the reconnection flow.
    *
    * @internal
@@ -2501,11 +2535,28 @@ export class Call {
    * @param reason the reason for the reconnection. Pass a `ReconnectReason.*`
    *   constant when the SDK should react to it (e.g.
    *   `ICE_NEVER_CONNECTED` increments the unsupported-network counter).
+   * @param isStillNeeded checked before a REJOIN that had to wait for a FAST
+   *   reconnect runs, as that one may have resolved what it was requested for.
    */
   private reconnect = async (
     strategy: WebsocketReconnectStrategy,
     reason: ReconnectReason,
+    isStillNeeded: () => boolean = () => true,
   ): Promise<void> => {
+    // FAST keeps the peer connections, so it can't resolve what a REJOIN was
+    // requested for: run it once FAST settles. A failed ICE restart is the
+    // exception, as FAST restarts ICE itself, and closing the SFU client it
+    // replaces aborts the restarts still in flight on that client.
+    if (
+      this.isReconnectingFast &&
+      strategy === WebsocketReconnectStrategy.REJOIN
+    ) {
+      if (reason !== ReconnectReason.RESTART_ICE_FAILED) {
+        this.pendingRejoins.push({ reason, isStillNeeded });
+      }
+      return;
+    }
+
     const { callingState } = this.state;
     if (
       callingState === CallingState.JOINING ||
@@ -2533,7 +2584,7 @@ export class Call {
     const reconnectLeaveGeneration = this.leaveGeneration;
     const supersededByLeave = () =>
       this.leaveGeneration !== reconnectLeaveGeneration;
-    return withoutConcurrency(this.reconnectConcurrencyTag, async () => {
+    const runReconnect = async () => {
       if (supersededByLeave()) return;
       const reconnectStartTime = Date.now();
       this.reconnectStrategy = strategy;
@@ -2626,6 +2677,10 @@ export class Call {
         }
         const attemptedStrategy = this.reconnectStrategy;
         const currentStrategy = WebsocketReconnectStrategy[attemptedStrategy];
+        this.isReconnectingFast =
+          attemptedStrategy === WebsocketReconnectStrategy.FAST;
+        // any other strategy rebuilds the peer connections, as a REJOIN would
+        if (!this.isReconnectingFast) this.pendingRejoins = [];
         try {
           // wait until the network is available
           await this.offlineState.networkAvailable;
@@ -2766,7 +2821,35 @@ export class Call {
         this.state.callingState !== CallingState.LEFT
       );
       this.logger.info('[Reconnect] Reconnection flow finished');
-    });
+    };
+
+    try {
+      await withoutConcurrency(this.reconnectConcurrencyTag, runReconnect);
+    } catch (err) {
+      this.pendingRejoins = [];
+      throw err;
+    } finally {
+      this.isReconnectingFast = false;
+    }
+    if (this.pendingRejoins.length === 0) return;
+    // A REJOIN started while offline would count the outage toward its
+    // disconnection timeout, and block the reconnect that follows the outage.
+    // Awaited only while offline: whoever waits for this reconnect to settle
+    // must find the REJOIN already queued.
+    const { networkAvailable } = this.offlineState;
+    if (networkAvailable) await networkAvailable;
+    // the reconnect that followed the outage takes the pending REJOINs over
+    if (!supersededByLeave() && hasPending(this.reconnectConcurrencyTag)) {
+      return;
+    }
+    const rejoin = this.pendingRejoins.find((p) => p.isStillNeeded());
+    this.pendingRejoins = [];
+    if (!rejoin || supersededByLeave()) return;
+    await this.reconnect(
+      WebsocketReconnectStrategy.REJOIN,
+      rejoin.reason,
+      rejoin.isStillNeeded,
+    );
   };
 
   /**
@@ -2989,8 +3072,10 @@ export class Call {
   private reconnectAfterOffline = (offlineMs: number) => {
     // We shouldn't attempt FAST if we have exceeded the deadline.
     // The SFU would have already wiped out the session.
+    // Nor if a REJOIN requested before the outage is still needed.
     const strategy =
-      offlineMs / 1000 > this.fastReconnectDeadlineSeconds
+      offlineMs / 1000 > this.fastReconnectDeadlineSeconds ||
+      this.pendingRejoins.some((p) => p.isStillNeeded())
         ? WebsocketReconnectStrategy.REJOIN
         : WebsocketReconnectStrategy.FAST;
     this.reconnect(strategy, ReconnectReason.NETWORK_BACK_ONLINE).catch(
