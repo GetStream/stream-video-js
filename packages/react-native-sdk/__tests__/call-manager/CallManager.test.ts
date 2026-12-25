@@ -20,7 +20,6 @@ const makeNativeManager = () => ({
   chooseAudioDeviceEndpoint: jest.fn(),
   getAudioDeviceStatus: jest.fn(),
   setForceSpeakerphoneOn: jest.fn(),
-  reapplyAudioRoute: jest.fn(),
   onAudioDeviceChanged: jest.fn().mockReturnValue({ remove: jest.fn() }),
   onAudioInterruption: jest.fn().mockReturnValue({ remove: jest.fn() }),
 });

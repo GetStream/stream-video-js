@@ -8,7 +8,6 @@ import {
   audioDeviceModuleEvents,
 } from '@stream-io/react-native-webrtc';
 import { callManager } from '../../src/modules/call-manager';
-import { getCallingxLibIfAvailable } from '../../src/utils/push/libs/callingx';
 import { AudioSessionDiagnosticsTracer } from '../../src/providers/StreamCall/AudioSessionDiagnosticsTracer';
 
 const mockUseCall = jest.fn();
@@ -50,14 +49,10 @@ jest.mock('../../src/modules/call-manager', () => ({
     audioDevices: { addChangeListener: jest.fn() },
     ios: {
       getAudioSessionState: jest.fn(),
-      reactivateAudioSession: jest.fn(),
       addAudioSessionDiagnosticListener: jest.fn(),
       addAudioInterruptionListener: jest.fn(),
     },
   },
-}));
-jest.mock('../../src/utils/push/libs/callingx', () => ({
-  getCallingxLibIfAvailable: jest.fn(),
 }));
 
 const adm = AudioDeviceModule as unknown as {
@@ -69,7 +64,6 @@ const admEvents = audioDeviceModuleEvents as unknown as {
 };
 const iosCallManager = callManager.ios as unknown as {
   getAudioSessionState: jest.Mock;
-  reactivateAudioSession: jest.Mock;
   addAudioSessionDiagnosticListener: jest.Mock;
   addAudioInterruptionListener: jest.Mock;
 };
@@ -78,6 +72,9 @@ const audioDevices = callManager.audioDevices as unknown as {
 };
 const sessionState = {
   category: 'PlayAndRecord',
+  isActive: true,
+  isInterrupted: false,
+  sessionOwner: 'sdk',
   route: 'MicrophoneBuiltIn>Speaker',
   micPermission: 'undetermined',
 };
@@ -150,22 +147,6 @@ const reconnect = (call: TestCall) => {
   });
 };
 
-type CallingxListeners = Partial<Record<string, (event?: unknown) => void>>;
-/** Installs a set-up callingx lib and returns its registered listeners. */
-const mockCallingx = () => {
-  const listeners: CallingxListeners = {};
-  (getCallingxLibIfAvailable as jest.Mock).mockReturnValue({
-    isSetup: true,
-    addEventListener: jest.fn(
-      (name: string, listener: (event?: unknown) => void) => {
-        listeners[name] = listener;
-        return { remove: jest.fn() };
-      },
-    ),
-  });
-  return listeners;
-};
-
 /** Renders the tracer for a call that is already JOINED. */
 const renderJoined = async () => {
   const call = makeCall();
@@ -194,9 +175,7 @@ describe('AudioSessionDiagnosticsTracer', () => {
     (globalThis as any).streamRNVideoSDK = {
       permissions: { check: checkPermission },
     };
-    (getCallingxLibIfAvailable as jest.Mock).mockReturnValue(undefined);
     iosCallManager.getAudioSessionState.mockReturnValue(sessionState);
-    iosCallManager.reactivateAudioSession.mockResolvedValue(true);
     iosCallManager.addAudioSessionDiagnosticListener.mockImplementation(
       (listener) => {
         diagnosticListener = listener;
@@ -261,7 +240,6 @@ describe('AudioSessionDiagnosticsTracer', () => {
         isMicrophoneMuted: false,
       },
     ]);
-    expect(iosCallManager.getAudioSessionState).not.toHaveBeenCalled();
 
     // healthy: no re-check, no recovery, no session timeout
     await advance(20000);
@@ -492,7 +470,10 @@ describe('AudioSessionDiagnosticsTracer', () => {
       () =>
         adm.recoverEngineIfNeeded.mockImplementation(async () => {
           if (adm.recoverEngineIfNeeded.mock.calls.length === 3) {
-            interruptionListener({ source: 'callmanager', phase: 'began' });
+            iosCallManager.getAudioSessionState.mockReturnValue({
+              ...sessionState,
+              isInterrupted: true,
+            });
           }
           return { result: 'failed', before: deadEngine, codes: {} };
         }),
@@ -553,7 +534,11 @@ describe('AudioSessionDiagnosticsTracer', () => {
     ],
     [
       'the audio is interrupted',
-      () => interruptionListener({ source: 'callmanager', phase: 'began' }),
+      () =>
+        iosCallManager.getAudioSessionState.mockReturnValue({
+          ...sessionState,
+          isInterrupted: true,
+        }),
     ],
   ])(
     'skips the recovery when %s after the sample',
@@ -837,33 +822,31 @@ describe('AudioSessionDiagnosticsTracer', () => {
   it.each([
     [
       'interruptionEnded',
-      () => interruptionListener({ source: 'callmanager', phase: 'began' }),
       () => interruptionListener({ source: 'callmanager', phase: 'ended' }),
     ],
-    [
-      'appActive',
-      () => interruptionListener({ source: 'callmanager', phase: 'began' }),
-      () => appStateListener('active'),
-    ],
+    ['appActive', () => appStateListener('active')],
     [
       'audioSessionActivated',
-      (callingx: CallingxListeners) =>
-        callingx.didAudioInterruption?.({ source: 'callingx', phase: 'began' }),
-      (callingx: CallingxListeners) => callingx.didActivateAudioSession?.(),
+      () =>
+        diagnosticListener({
+          ...sessionState,
+          sessionOwner: 'system',
+          event: 'sessionActivated',
+        }),
     ],
   ])(
-    'checks nothing while the audio is interrupted, resumes on %s',
-    async (
-      _,
-      begin: (callingx: CallingxListeners) => void,
-      resume: (callingx: CallingxListeners) => void,
-    ) => {
-      const callingx = mockCallingx();
+    'checks nothing while native reports an interruption, resumes on %s',
+    async (trigger, resume: () => void) => {
       const call = await renderJoined();
       adm.getEngineState.mockClear();
       adm.getEngineState.mockResolvedValue(deadEngine);
+      iosCallManager.getAudioSessionState.mockReturnValue({
+        ...sessionState,
+        isActive: false,
+        isInterrupted: true,
+      });
 
-      begin(callingx);
+      interruptionListener({ source: 'callmanager', phase: 'began' });
       routeListener();
       act(() => {
         call.status$.next('disabled');
@@ -875,150 +858,26 @@ describe('AudioSessionDiagnosticsTracer', () => {
       expect(adm.getEngineState).not.toHaveBeenCalled();
       expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
 
-      resume(callingx);
+      iosCallManager.getAudioSessionState.mockReturnValue(sessionState);
+      resume();
       await advance(1000);
       expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
       expect(recoveryTraces(call).map((t) => [t.trigger, t.attempt])).toEqual([
-        [_, 1],
+        [trigger, 1],
       ]);
     },
   );
 
-  it('waits for the next signal, keeping the budget, while iOS refuses to re-activate the session', async () => {
-    const call = await renderJoined();
-    adm.getEngineState.mockResolvedValue({
-      ...deadEngine,
-      sessionActive: false,
-    });
-    iosCallManager.reactivateAudioSession.mockRejectedValue(
-      Object.assign(new Error('!int'), { code: '561017449' }),
-    );
-
-    appStateListener('active');
-    await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
-    expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
-    expect(recoveryTraces(call)).toEqual([
-      {
-        trigger: 'appActive',
-        result: 'skipped',
-        reason: 'sessionRefused',
-        attempt: 1,
-      },
-    ]);
-
-    // the mic toggle is not a signal
-    act(() => {
-      call.status$.next('disabled');
-    });
-    act(() => {
-      call.status$.next('enabled');
-    });
-    await advance(5000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
-    expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
-
-    // a route change is one (the holder may have released the hardware):
-    // tried again, still refused, no budget spent
-    routeListener();
-    await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(2);
-    expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
-    expect(recoveryTraces(call)).toHaveLength(1);
-
-    // the real interruption end re-activated the session: full budget left
-    adm.getEngineState.mockResolvedValue(deadEngine);
-    interruptionListener({ source: 'callmanager', phase: 'ended' });
-    await advance(1000);
-    expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
-    expect(
-      recoveryTraces(call)
-        .slice(1)
-        .map((t) => [t.trigger, t.attempt]),
-    ).toEqual([['interruptionEnded', 1]]);
-    expect(call.rejoinForAudioEngineRecovery).not.toHaveBeenCalled();
-  });
-
-  it('re-activates a refused session on a route change, when the holder released the hardware', async () => {
-    const call = await renderJoined();
-    adm.getEngineState.mockResolvedValue({
-      ...deadEngine,
-      sessionActive: false,
-    });
-    iosCallManager.reactivateAudioSession.mockResolvedValue(true);
-    iosCallManager.reactivateAudioSession.mockRejectedValueOnce(
-      Object.assign(new Error('!int'), { code: '561017449' }),
-    );
-    adm.recoverEngineIfNeeded.mockResolvedValue({
-      result: 'recovered',
-      before: deadEngine,
-      after: healthyEngine,
-      codes: { stopRecording: 0, startRecording: 0 },
-    });
-
-    appStateListener('active');
-    await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
-    expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
-
-    // FaceTime ended in its own window or by the other party: the app stays
-    // in the foreground and only a route change reaches it
-    await advance(3000);
-    routeListener();
-    await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(2);
-    expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
-    expect(recoveryTraces(call)).toEqual([
-      {
-        trigger: 'appActive',
-        result: 'skipped',
-        reason: 'sessionRefused',
-        attempt: 1,
-      },
-      expect.objectContaining({
-        trigger: 'audioRouteChanged',
-        result: 'recovered',
-        attempt: 1,
-      }),
-    ]);
-  });
-
-  it('keeps a release signal that arrives while a re-activation is pending', async () => {
+  it("does not check again on a regular call's own activation", async () => {
     await renderJoined();
-    adm.getEngineState.mockResolvedValue({
-      ...deadEngine,
-      sessionActive: false,
-    });
-    let rejectPending: (error: unknown) => void = () => {};
-    iosCallManager.reactivateAudioSession.mockResolvedValue(true);
-    iosCallManager.reactivateAudioSession.mockImplementationOnce(
-      () =>
-        new Promise<boolean>((_, reject) => {
-          rejectPending = reject;
-        }),
-    );
-    adm.recoverEngineIfNeeded.mockResolvedValue({
-      result: 'recovered',
-      before: deadEngine,
-      after: healthyEngine,
-      codes: { stopRecording: 0, startRecording: 0 },
-    });
+    adm.getEngineState.mockClear();
 
-    appStateListener('active');
-    await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
-
-    // the holder released the hardware while the attempt was pending; the
-    // attempt's refusal must not latch over that signal
-    routeListener();
-    rejectPending(Object.assign(new Error('!int'), { code: '561017449' }));
-    // the route-change check (1 s) waits out the attempt spacing (3 s)
-    await advance(3000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(2);
-    expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
+    diagnosticListener({ ...sessionState, event: 'sessionActivated' });
+    await advance(5000);
+    expect(adm.getEngineState).not.toHaveBeenCalled();
   });
 
-  it('recovers after re-activating the inactive session itself', async () => {
+  it('waits for native to re-activate an inactive session, then recovers on its report', async () => {
     const call = await renderJoined();
     adm.getEngineState.mockResolvedValue({
       ...deadEngine,
@@ -1033,28 +892,7 @@ describe('AudioSessionDiagnosticsTracer', () => {
 
     appStateListener('active');
     await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
-    expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
-    expect(recoveryTraces(call)).toEqual([
-      expect.objectContaining({
-        trigger: 'appActive',
-        result: 'recovered',
-        attempt: 1,
-      }),
-    ]);
-  });
-
-  it('re-checks a failed re-activation 3 s apart, at most 3 times, on a budget of its own', async () => {
-    const call = await renderJoined();
-    adm.getEngineState.mockResolvedValue({
-      ...deadEngine,
-      sessionActive: false,
-    });
-    iosCallManager.reactivateAudioSession.mockResolvedValue(false);
-
-    appStateListener('active');
-    await advance(1000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
+    expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
     expect(recoveryTraces(call)).toEqual([
       {
         trigger: 'appActive',
@@ -1063,55 +901,47 @@ describe('AudioSessionDiagnosticsTracer', () => {
         attempt: 1,
       },
     ]);
-    // an early trigger (checked 1 s later) is deferred to keep the
-    // attempts 3 s apart
-    routeListener();
-    await advance(2999);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(1);
-    await advance(1);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(2);
-    iosCallManager.reactivateAudioSession.mockRejectedValueOnce(new Error('x'));
-    await advance(3000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(3);
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      'failed to re-activate the audio session',
-      expect.anything(),
-    );
 
-    // episode over: no self-loop, no engine recovery or rejoin meanwhile
-    await advance(30000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(3);
+    // still inactive: no recovery, the unchanged state is not traced again
+    routeListener();
+    await advance(5000);
     expect(adm.recoverEngineIfNeeded).not.toHaveBeenCalled();
+    expect(recoveryTraces(call)).toHaveLength(1);
     expect(call.rejoinForAudioEngineRecovery).not.toHaveBeenCalled();
 
-    // not interrupted: the mic enable starts a new episode; two failed
-    // re-activations and a successful one leave the engine its full budget
-    iosCallManager.reactivateAudioSession
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(false)
-      .mockResolvedValue(true);
-    act(() => {
-      call.status$.next('disabled');
-    });
-    act(() => {
-      call.status$.next('enabled');
-    });
-    await advance(3000 + 6000);
-    expect(iosCallManager.reactivateAudioSession).toHaveBeenCalledTimes(6);
+    // native re-activated the session: full budget left
+    adm.getEngineState.mockResolvedValue(deadEngine);
+    const event = {
+      ...sessionState,
+      event: 'sessionReactivated',
+      trigger: 'audioRouteChanged',
+    };
+    diagnosticListener(event);
+    expect(call.tracer.trace).toHaveBeenCalledWith(
+      'ios.audioSession.sessionReactivated',
+      event,
+    );
+    await advance(1000);
     expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
-    await advance(6000);
-    expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(3);
-    expect(call.rejoinForAudioEngineRecovery).toHaveBeenCalledTimes(1);
-    // (the unchanged skipped state is not traced again)
     expect(
       recoveryTraces(call)
         .slice(1)
         .map((t) => [t.trigger, t.result, t.attempt]),
-    ).toEqual([
-      ['recheck', 'failed', 1],
-      ['recheck', 'failed', 2],
-      ['recheck', 'failed', 3],
-    ]);
+    ).toEqual([['sessionReactivated', 'recovered', 1]]);
+  });
+
+  it('checks without native session state when reading it throws', async () => {
+    iosCallManager.getAudioSessionState.mockImplementation(() => {
+      throw new Error('native failure');
+    });
+    adm.getEngineState.mockResolvedValue(deadEngine);
+    await renderJoined();
+
+    expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'failed to read the audio session state',
+      expect.any(Error),
+    );
   });
 
   it('traces audio engine errors and unsubscribes on unmount', () => {
@@ -1154,72 +984,25 @@ describe('AudioSessionDiagnosticsTracer', () => {
     }
   });
 
-  it('traces a session timeout when the session is inactive 10 s after joining', async () => {
-    adm.getEngineState.mockResolvedValue({
-      ...healthyEngine,
-      sessionActive: false,
-      sessionCategory: 'AVAudioSessionCategoryPlayback',
-    });
+  it("traces native's session timeout as audio.session.timeout", () => {
     const call = makeCall();
-    call.status$.next('disabled');
     mockUseCall.mockReturnValue(call);
     render(<AudioSessionDiagnosticsTracer />);
-    act(() => {
-      call.callingState$.next(CallingState.JOINED);
-    });
 
-    await advance(9999);
-    expect(tracesOf(call, 'audio.session.timeout')).toEqual([]);
-    await advance(1);
-    expect(tracesOf(call, 'audio.session.timeout')).toEqual([
-      { category: 'AVAudioSessionCategoryPlayback' },
-    ]);
-
-    // once per mount, not again after a reconnect
-    reconnect(call);
-    await advance(20000);
-    expect(tracesOf(call, 'audio.session.timeout')).toHaveLength(1);
-  });
-
-  it('still traces the session timeout when the session state read throws', async () => {
-    adm.getEngineState.mockResolvedValue({
-      ...healthyEngine,
-      sessionActive: false,
-    });
-    iosCallManager.getAudioSessionState.mockImplementation(() => {
-      throw new Error('native failure');
-    });
-    const call = makeCall();
-    call.status$.next('disabled');
-    call.callingState$.next(CallingState.JOINED);
-    mockUseCall.mockReturnValue(call);
-    render(<AudioSessionDiagnosticsTracer />);
-    await advance(10000);
-
-    expect(tracesOf(call, 'audio.session.timeout')).toHaveLength(1);
-    expect(mockLogger.warn).toHaveBeenCalledWith(
-      'failed to read the audio session state',
-      expect.any(Error),
-    );
-  });
-
-  it('does not trace a session timeout when callingx owns the session', async () => {
-    adm.getEngineState.mockResolvedValue({
-      ...healthyEngine,
-      sessionActive: false,
-    });
-    iosCallManager.getAudioSessionState.mockReturnValue({
+    diagnosticListener({
       ...sessionState,
-      callingxOwnsSession: true,
+      category: 'Playback',
+      isActive: false,
+      event: 'sessionTimeout',
     });
-    const call = makeCall();
-    call.status$.next('disabled');
-    call.callingState$.next(CallingState.JOINED);
-    mockUseCall.mockReturnValue(call);
-    render(<AudioSessionDiagnosticsTracer />);
-    await advance(10000);
 
-    expect(tracesOf(call, 'audio.session.timeout')).toEqual([]);
-    expect(adm.getEngineState).not.toHaveBeenCalled();
+    expect(tracesOf(call, 'audio.session.timeout')).toEqual([
+      { category: 'Playback' },
+    ]);
+    expect(tracesOf(call, 'ios.audioSession.sessionTimeout')).toEqual([]);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'the audio session is not active after joining',
+      expect.objectContaining({ event: 'sessionTimeout' }),
+    );
   });
 });

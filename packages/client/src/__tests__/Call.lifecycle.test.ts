@@ -852,6 +852,72 @@ describe('Call lifecycle wiring', () => {
     expect(call.state.callingState).toBe(CallingState.LEFT);
   });
 
+  it('call.leave() stops the RN call manager as a ringing call when it was started as one', async () => {
+    const start = vi.fn();
+    const stop = vi.fn();
+    setupRNJoin({ start, stop });
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    call['ringingSubject'].next(true);
+
+    await call.join();
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ isRingingTypeCall: true }),
+    );
+
+    // leave() clears `ringing` before it stops the call manager
+    await call.leave();
+    expect(stop).toHaveBeenCalledWith({
+      isRingingTypeCall: true,
+      shouldStopCallManager: true,
+    });
+  });
+
+  it('call.leave() stops the RN call manager as a regular call when the call is rung mid-call', async () => {
+    const start = vi.fn();
+    const stop = vi.fn();
+    setupRNJoin({ start, stop });
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+
+    await call.join();
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ isRingingTypeCall: false }),
+    );
+    call['ringingSubject'].next(true);
+
+    await call.leave();
+    expect(stop).toHaveBeenCalledWith({
+      isRingingTypeCall: false,
+      shouldStopCallManager: true,
+    });
+  });
+
+  it('call.join() after leave() starts the RN call manager again', async () => {
+    const start = vi.fn();
+    const stop = vi.fn();
+    setupRNJoin({ start, stop });
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+
+    await call.join();
+    await call.leave();
+    expect(start).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+
+    // leave() drops what setupRNJoin seeded for the first join
+    call['credentials'] = fromPartial({ ice_servers: [] });
+    call['lastStatsOptions'] = fromPartial({ reporting_interval_ms: 0 });
+    call['sfuClient'] = fromPartial({
+      isHealthy: true,
+      sessionId: 'test-session-2',
+      leaveAndClose: vi.fn().mockResolvedValue(undefined),
+    });
+    await call.join();
+    expect(start).toHaveBeenCalledTimes(2);
+    await call.leave();
+    expect(stop).toHaveBeenLastCalledWith(
+      expect.objectContaining({ shouldStopCallManager: true }),
+    );
+  });
+
   it('ignores old subscriber tracks while flushing stats during replacement', async () => {
     // Use real event dispatch so detaching a listener prevents late delivery.
     vi.spyOn(globalThis, 'RTCPeerConnection').mockImplementation(function () {
