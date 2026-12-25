@@ -228,3 +228,37 @@ it('rejects an existing ringing call', async () => {
   expect(endCallingxCall).not.toHaveBeenCalled();
   expect(onFulfill).toHaveBeenCalledWith(false);
 });
+
+it('leaves a joined call that did not ring when the user hangs up from the notification', async () => {
+  endCallingxCall.mockClear();
+  const call = {
+    cid: 'default:livestream',
+    ringing: false,
+    currentUserId: 'current-user',
+    state: {
+      callingState: CallingState.JOINED,
+      members: [{ user_id: 'current-user' }],
+    },
+    leave: jest.fn().mockResolvedValue(undefined),
+  };
+  const client = {
+    call: jest.fn(),
+    state: { calls: [call] },
+  };
+  const onFulfill = jest.fn();
+
+  await setup('android')(
+    { createStreamVideoClient: async () => client },
+    call.cid,
+    'decline',
+    onFulfill,
+  );
+
+  expect(client.call).not.toHaveBeenCalled();
+  expect(call.leave).toHaveBeenCalledWith({
+    reject: false,
+    reason: 'decline',
+  });
+  expect(endCallingxCall).not.toHaveBeenCalled();
+  expect(onFulfill).toHaveBeenCalledWith(false);
+});

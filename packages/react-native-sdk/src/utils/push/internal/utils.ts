@@ -143,14 +143,12 @@ export const processCallFromPushInBackground = async (
   } else if (action === 'decline') {
     /**
      * Callingx uses this action for both incoming declines and ongoing-call notification ends.
-     * Only match ringing calls; non-ringing Telecom events after RN runtime recreation are intentionally out of scope.
+     * Match any call that has not left, not only ringing ones: a call joined by ID, or a livestream
+     * host or viewer, also gets the hang-up button when ongoing calls are on, and must be left too.
      */
     const findCallForPushDecline = () =>
       videoClient.state.calls.find(
-        (c) =>
-          c.cid === call_cid &&
-          c.state.callingState !== CallingState.LEFT &&
-          c.ringing,
+        (c) => c.cid === call_cid && c.state.callingState !== CallingState.LEFT,
       );
     let existingCall = findCallForPushDecline();
     logger.debug(
