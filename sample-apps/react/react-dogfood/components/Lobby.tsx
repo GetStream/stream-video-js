@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { signIn, useSession } from 'next-auth/react';
 import {
-  Icon,
   MicCaptureErrorNotification,
   ToggleAudioPreviewButton,
   ToggleVideoPreviewButton,
@@ -255,7 +254,7 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
               call.type === 'restricted' &&
               !isCurrentUserCallMember ? (
                 <button
-                  className="rd__button rd__button--primary rd__button--large rd__lobby-join"
+                  className="rd__button rd__button--primary rd__lobby-join"
                   type="button"
                   data-testid="request-join-call-button"
                   disabled={isRequestToJoinCallSent}
@@ -267,12 +266,11 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
                     setIsRequestToJoinCallSent(true);
                   }}
                 >
-                  <Icon className="rd__button__icon" icon="login" />
                   Request to join
                 </button>
               ) : (
                 <button
-                  className="rd__button rd__button--primary rd__button--large rd__lobby-join"
+                  className="rd__button rd__button--primary rd__lobby-join"
                   type="button"
                   disabled={!toDisplayName(displayName) || needsEncryptionKey}
                   data-testid="join-call-button"
@@ -286,10 +284,9 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
                   }
                   onClick={() => onJoin(displayName)}
                 >
-                  <Icon className="rd__button__icon" icon="login" />
                   {hasOtherParticipants
                     ? t('lobby.join.label', 'Join')
-                    : t('lobby.startCall.label', 'Start call')}
+                    : t('lobby.startCall.label', 'Start Call')}
                 </button>
               )}
             </div>

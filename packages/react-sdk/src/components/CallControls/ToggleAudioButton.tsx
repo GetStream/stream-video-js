@@ -79,6 +79,13 @@ export const ToggleAudioPreviewButton = (
       <CompositeButton
         active={optionsAwareIsMute}
         caption={caption}
+        aria-label={
+          caption ||
+          t(
+            'callControls.toggleAudioButton.muteMicrophone.ariaLabel',
+            'Mute microphone',
+          )
+        }
         className={clsx(
           !hasBrowserPermission && 'str-video__device-unavailable',
         )}
@@ -202,6 +209,13 @@ export const ToggleAudioPublishingButton = (
           <CompositeButton
             active={optionsAwareIsMute}
             caption={caption}
+            aria-label={
+              caption ||
+              t(
+                'callControls.toggleAudioButton.muteMicrophone.ariaLabel',
+                'Mute microphone',
+              )
+            }
             variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
             disabled={
               isBrowserPermissionBlocked ||

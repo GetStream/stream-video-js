@@ -129,6 +129,7 @@ const DefaultDisplayName = ({ participant }: DisplayNameProps) => {
 
 const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleButtonRender(props, ref) {
+    const { t } = useI18n();
     return (
       <IconButton
         className="str-video__participant-listing-item__menu-button"
@@ -137,6 +138,7 @@ const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
         variant="secondary"
         ref={ref}
         icon="ellipsis"
+        aria-label={t('participantView.moreOptions.title', 'More options')}
       />
     );
   },

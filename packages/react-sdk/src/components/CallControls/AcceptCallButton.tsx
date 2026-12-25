@@ -2,6 +2,7 @@ import type { MouseEventHandler } from 'react';
 import { useCallback } from 'react';
 import { IconButton } from '../Button';
 import { useCall } from '@stream-io/video-react-bindings';
+import { useI18n } from '../../i18n';
 
 export type AcceptCallButtonProps = {
   disabled?: boolean;
@@ -15,6 +16,7 @@ export const AcceptCallButton = ({
   onClick,
 }: AcceptCallButtonProps) => {
   const call = useCall();
+  const { t } = useI18n();
   const handleClick: MouseEventHandler<HTMLButtonElement> = useCallback(
     async (e) => {
       if (onClick) {
@@ -38,6 +40,10 @@ export const AcceptCallButton = ({
       disabled={disabled}
       icon="call-accept"
       variant="secondary"
+      aria-label={t(
+        'callControls.acceptCallButton.acceptCall.ariaLabel',
+        'Accept call',
+      )}
       data-testid="accept-call-button"
       onClick={handleClick}
     />

@@ -3,40 +3,15 @@
  */
 
 @mixin variables {
-  --str-video__subtle: 25px; /** Subtle background blur. Used on scrims and glass surfaces where the content behind stays partly legible. */
-  --str-video__strong: 50px; /** Strong background blur. Used on scrims and glass surfaces where the content behind should be obscured. */
+  --str-video__subtle: 25px;
+  --str-video__strong: 50px;
   --str-video__base-transparent-white-10: rgba(255, 255, 255, 0.1);
   --str-video__base-transparent-white-20: rgba(255, 255, 255, 0.2);
-  --str-video__base-transparent-white-30: rgba(
-    255,
-    255,
-    255,
-    0.3
-  ); /** Legacy value, no longer defined in Figma. Kept for compatibility; prefer the 0/10/15/20/25/50/75 scale. */
-  --str-video__base-transparent-white-70: rgba(
-    255,
-    255,
-    255,
-    0.7
-  ); /** Legacy value, no longer defined in Figma. Kept for compatibility; prefer the 0/10/15/20/25/50/75 scale. */
-  --str-video__base-transparent-black-5: rgba(
-    0,
-    0,
-    0,
-    0.05
-  ); /** Legacy value, no longer defined in Figma. Kept for compatibility; prefer the 0/10/15/20/25/50/75 scale. */
-  --str-video__base-transparent-black-10: rgba(
-    0,
-    0,
-    0,
-    0.1
-  ); /** Used for bg in closeButton */
-  --str-video__base-transparent-black-70: rgba(
-    0,
-    0,
-    0,
-    0.7
-  ); /** Legacy value, no longer defined in Figma. Kept for compatibility; prefer the 0/10/15/20/25/50/75 scale. */
+  --str-video__base-transparent-white-30: rgba(255, 255, 255, 0.3);
+  --str-video__base-transparent-white-70: rgba(255, 255, 255, 0.7);
+  --str-video__base-transparent-black-5: rgba(0, 0, 0, 0.05);
+  --str-video__base-transparent-black-10: rgba(0, 0, 0, 0.1);
+  --str-video__base-transparent-black-70: rgba(0, 0, 0, 0.7);
   --str-video__base-transparent-black-0: rgba(0, 0, 0, 0);
   --str-video__base-transparent-black-15: rgba(0, 0, 0, 0.15);
   --str-video__base-transparent-black-20: rgba(0, 0, 0, 0.2);
@@ -226,13 +201,13 @@
   --str-video__w120: 1.2px;
   --str-video__w80: 0.8px;
   --str-video__font-family-geist: 'Geist';
-  --str-video__font-family-geist-mono: 'Geist Mono'; /** Primary monospace font for web typography. Use Geist Mono for code, timestamps, and technical text. Recommended fallbacks: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace. */
+  --str-video__font-family-geist-mono: 'Geist Mono';
   --str-video__font-family-sf-pro: 'SF Pro';
-  --str-video__font-family-sf-mono: 'SF Mono'; /** Primary monospace font for iOS typography. Use SF Mono for code, timestamps, and technical text. Recommended fallbacks: SFMono-Regular, Menlo, Monaco, Consolas, monospace. */
+  --str-video__font-family-sf-mono: 'SF Mono';
   --str-video__font-family-roboto: 'Roboto';
   --str-video__font-family-roboto-mono: 'Roboto Mono';
-  --str-video__font-family-inter: 'Inter'; /** Sans-serif typeface available for custom themes. */
-  --str-video__font-family-dm-mono: 'DM Mono'; /** Monospace typeface available for custom themes. */
+  --str-video__font-family-inter: 'Inter';
+  --str-video__font-family-dm-mono: 'DM Mono';
   --str-video__font-weight-w400: 400;
   --str-video__font-weight-w500: 500;
   --str-video__font-weight-w600: 600;
@@ -270,13 +245,13 @@
   --str-video__line-height-line-height-32: 32px;
   --str-video__line-height-line-height-40: 40px;
   --str-video__line-height-line-height-48: 48px;
-  --str-video__typography-font-weight-regular: 400; /** Default weight for body text and low-emphasis content. */
-  --str-video__typography-font-weight-medium: 500; /** Slightly emphasized weight for interactive labels, list items, and secondary headings. */
-  --str-video__typography-font-weight-semi-bold: 600; /** Strong emphasis for subheadings, active states, and UI labels that need to stand out. */
-  --str-video__typography-font-weight-bold: 700; /** Highest emphasis weight for titles, primary headings, and critical labels. */
+  --str-video__typography-font-weight-regular: 400;
+  --str-video__typography-font-weight-medium: 500;
+  --str-video__typography-font-weight-semi-bold: 600;
+  --str-video__typography-font-weight-bold: 700;
   --str-video__light-elevation-1:
     0px 0px 0px 1px rgba(0, 0, 0, 0.05), 0px 1px 2px 0px rgba(0, 0, 0, 0.1),
-    0px 4px 8px 0px rgba(0, 0, 0, 0.06); /** Low elevation level for subtle separation. */
+    0px 4px 8px 0px rgba(0, 0, 0, 0.06);
   --str-video__light-elevation-2:
     0px 0px 0px 1px rgba(0, 0, 0, 0.05), 0px 2px 4px 0px rgba(0, 0, 0, 0.12),
     0px 6px 16px 0px rgba(0, 0, 0, 0.06);
@@ -310,173 +285,63 @@
   --str-video__button-padding-x-with-label-md: 16px;
   --str-video__button-padding-x-with-label-sm: 16px;
   --str-video__button-padding-x-with-label-xs: 12px;
-  --str-video__background-core-overlay-dark: rgba(
-    26,
-    27,
-    37,
-    0.25
-  ); /** A dark semi-transparent layer. Used for image overlays. */
-  --str-video__background-core-overlay-dark-strong: rgba(
-    26,
-    27,
-    37,
-    0.75
-  ); /** A dark semi-transparent layer. Used for image overlays. */
-  --str-video__background-core-overlay-light: rgba(
-    255,
-    255,
-    255,
-    0.75
-  ); /** A light semi-transparent layer. Used to lighten surfaces and for hover states on dark backgrounds. */
-  --str-video__background-core-scrim: rgba(
-    26,
-    27,
-    37,
-    0.5
-  ); /** A heavy semi-transparent layer. Used behind sheets, drawers, and modals to separate them from content. */
-  --str-video__background-utility-hover: rgba(
-    26,
-    27,
-    37,
-    0.1
-  ); /** A semi-transparent overlay applied on pointer hover. Sits on top of any surface without replacing it. */
-  --str-video__background-utility-pressed: rgba(
-    26,
-    27,
-    37,
-    0.15
-  ); /** A slightly stronger overlay applied during an active press or tap. Provides tactile feedback on interactive elements. */
-  --str-video__background-utility-selected: rgba(
-    26,
-    27,
-    37,
-    0.2
-  ); /** Indicates an active or selected state. Used for selected messages, active list items, and toggled controls. */
-  --str-video__border-utility-hover: rgba(
-    26,
-    27,
-    37,
-    0.1
-  ); /** Applied on pointer hover over bordered interactive elements. */
-  --str-video__border-utility-pressed: rgba(
-    26,
-    27,
-    37,
-    0.2
-  ); /** Applied during an active press on bordered interactive elements. */
-  --str-video__border-utility-selected: rgba(
-    26,
-    27,
-    37,
-    0.15
-  ); /** Border for selected or active items. Used for highlighted list items and active controls. */
-  --str-video__border-core-opacity-strong: rgba(
-    26,
-    27,
-    37,
-    0.25
-  ); /** A stronger transparent border for elements on colored or dark backgrounds. Used for waveform bars and similar treatments. */
-  --str-video__border-core-opacity-subtle: rgba(
-    26,
-    27,
-    37,
-    0.1
-  ); /** A very light transparent border. Used as a frame treatment on images and media attachments. */
+  --str-video__background-core-overlay-dark: rgba(26, 27, 37, 0.25);
+  --str-video__background-core-overlay-dark-strong: rgba(26, 27, 37, 0.75);
+  --str-video__background-core-overlay-light: rgba(255, 255, 255, 0.75);
+  --str-video__background-core-scrim: rgba(26, 27, 37, 0.5);
+  --str-video__background-utility-hover: rgba(26, 27, 37, 0.1);
+  --str-video__background-utility-pressed: rgba(26, 27, 37, 0.15);
+  --str-video__background-utility-selected: rgba(26, 27, 37, 0.2);
+  --str-video__border-utility-hover: rgba(26, 27, 37, 0.1);
+  --str-video__border-utility-pressed: rgba(26, 27, 37, 0.2);
+  --str-video__border-utility-selected: rgba(26, 27, 37, 0.15);
+  --str-video__border-core-opacity-strong: rgba(26, 27, 37, 0.25);
+  --str-video__border-core-opacity-subtle: rgba(26, 27, 37, 0.1);
   --str-video__system-bg-blur: rgba(255, 255, 255, 0.01);
   --str-video__system-scrollbar: rgba(0, 0, 0, 0.5);
   --str-video__badge-bg-overlay: rgba(0, 0, 0, 0.75);
-  --str-video__base-transparent-0: var(
-    --str-video__base-transparent-white-0
-  ); /** Deprecated. Superseded by base/transparent/white-0%. Kept as an alias so existing integrations keep working; will be removed in a later release. */
-  --str-video__typography-font-family-sans: var(
-    --str-video__font-family-geist
-  ); /** The primary UI typeface. Maps to SF Pro on iOS, Roboto on Android, and Geist on web. */
+  --str-video__base-transparent-0: var(--str-video__base-transparent-white-0);
+  --str-video__typography-font-family-sans: var(--str-video__font-family-geist);
   --str-video__typography-font-family-mono: var(
     --str-video__font-family-geist-mono
-  ); /** The monospace typeface. Used for code snippets, and technical string values. */
-  --str-video__typography-font-size-xxs: var(
-    --str-video__font-size-size-10
-  ); /** Very small text for fine-print labels, counters, and compact secondary information */
-  --str-video__typography-font-size-xs: var(
-    --str-video__font-size-size-12
-  ); /** Small text for supporting labels, timestamps, and low-hierarchy metadata. */
-  --str-video__typography-font-size-sm: var(
-    --str-video__font-size-size-14
-  ); /** Secondary body text for subtitles, helper text, and de-emphasized UI copy. */
-  --str-video__typography-font-size-md: var(
-    --str-video__font-size-size-16
-  ); /** Default body text size for most readable UI content. */
-  --str-video__typography-font-size-lg: var(
-    --str-video__font-size-size-18
-  ); /** Emphasized body text for primary labels, section headings, and prominent UI copy. */
-  --str-video__typography-font-size-xl: var(
-    --str-video__font-size-size-20
-  ); /** Large text for titles, screen headings, and high-hierarchy labels */
-  --str-video__typography-font-size-2xl: var(
-    --str-video__font-size-size-24
-  ); /** Section titles, important headings. */
-  --str-video__typography-font-size-micro: var(
-    --str-video__font-size-size-8
-  ); /** Smallest text size. Reserved for legal, captions, or secondary metadata where space is extremely constrained. */
+  );
+  --str-video__typography-font-size-xxs: var(--str-video__font-size-size-10);
+  --str-video__typography-font-size-xs: var(--str-video__font-size-size-12);
+  --str-video__typography-font-size-sm: var(--str-video__font-size-size-14);
+  --str-video__typography-font-size-md: var(--str-video__font-size-size-16);
+  --str-video__typography-font-size-lg: var(--str-video__font-size-size-18);
+  --str-video__typography-font-size-xl: var(--str-video__font-size-size-20);
+  --str-video__typography-font-size-2xl: var(--str-video__font-size-size-24);
+  --str-video__typography-font-size-micro: var(--str-video__font-size-size-8);
   --str-video__typography-line-height-tight: var(
     --str-video__line-height-line-height-16
-  ); /** Compact line spacing for short labels, badges, and single-line UI text where vertical density matters. */
+  );
   --str-video__typography-line-height-normal: var(
     --str-video__line-height-line-height-20
-  ); /** Compact line spacing for short labels, badges, and single-line UI text where vertical density matters. */
+  );
   --str-video__typography-line-height-relaxed: var(
     --str-video__line-height-line-height-24
-  ); /** Generous line spacing for multi-line body text and message content where readability is the priority. */
-  --str-video__radius-none: var(
-    --str-video__radius-0
-  ); /** No border radius. Used for elements that must have sharp corners, such as full-width banners or flush containers. */
-  --str-video__radius-xxs: var(
-    --str-video__radius-2
-  ); /** 2px radius. Minimal rounding for compact elements like inline badges and tight chips. */
-  --str-video__radius-xs: var(
-    --str-video__radius-4
-  ); /** 4px radius. Subtle rounding for small interactive elements like tags and small buttons. */
-  --str-video__radius-sm: var(
-    --str-video__radius-6
-  ); /** 6px radius. Light rounding for inputs, secondary buttons, and contained UI elements. */
-  --str-video__radius-md: var(
-    --str-video__radius-8
-  ); /** 8px radius. Default radius for cards, modals, and standard interactive components. */
-  --str-video__radius-lg: var(
-    --str-video__radius-12
-  ); /** 12px radius. Prominent rounding for sheets, drawers, and larger containers. */
+  );
+  --str-video__radius-none: var(--str-video__radius-0);
+  --str-video__radius-xxs: var(--str-video__radius-2);
+  --str-video__radius-xs: var(--str-video__radius-4);
+  --str-video__radius-sm: var(--str-video__radius-6);
+  --str-video__radius-md: var(--str-video__radius-8);
+  --str-video__radius-lg: var(--str-video__radius-12);
   --str-video__radius-xl: var(--str-video__radius-16);
   --str-video__radius-2xl: var(--str-video__radius-20);
   --str-video__radius-max: var(--str-video__radius-full);
   --str-video__radius-3xl: var(--str-video__radius-24);
   --str-video__radius-4xl: var(--str-video__radius-32);
-  --str-video__spacing-none: var(
-    --str-video__space-0
-  ); /** No spacing. Used for tight component joins. */
-  --str-video__spacing-xxs: var(
-    --str-video__space-4
-  ); /** Base unit. Minimal padding, tight gaps. */
-  --str-video__spacing-xs: var(
-    --str-video__space-8
-  ); /** Small padding and default vertical gaps. */
-  --str-video__spacing-sm: var(
-    --str-video__space-12
-  ); /** Common internal spacing in inputs and buttons. */
-  --str-video__spacing-md: var(
-    --str-video__space-16
-  ); /** Default large padding for sections and cards. */
-  --str-video__spacing-xl: var(
-    --str-video__space-24
-  ); /** Comfortable spacing for chat bubbles and list items. */
-  --str-video__spacing-2xl: var(
-    --str-video__space-32
-  ); /** Larger spacing for panels, modals, and gutters. */
-  --str-video__spacing-3xl: var(
-    --str-video__space-40
-  ); /** Used for wide layout spacing and breathing room. */
-  --str-video__spacing-lg: var(
-    --str-video__space-20
-  ); /** Medium spacing for grouping elements and section breaks. */
+  --str-video__spacing-none: var(--str-video__space-0);
+  --str-video__spacing-xxs: var(--str-video__space-4);
+  --str-video__spacing-xs: var(--str-video__space-8);
+  --str-video__spacing-sm: var(--str-video__space-12);
+  --str-video__spacing-md: var(--str-video__space-16);
+  --str-video__spacing-xl: var(--str-video__space-24);
+  --str-video__spacing-2xl: var(--str-video__space-32);
+  --str-video__spacing-3xl: var(--str-video__space-40);
+  --str-video__spacing-lg: var(--str-video__space-20);
   --str-video__spacing-xxxs: var(--str-video__space-2);
   --str-video__device-safe-area-bottom: var(--str-video__space-0);
   --str-video__device-safe-area-top: var(--str-video__space-0);
@@ -488,23 +353,9 @@
   --str-video__button-visual-height-md: var(--str-video__size-40);
   --str-video__button-visual-height-lg: var(--str-video__size-48);
   --str-video__button-visual-height-xs: var(--str-video__size-24);
-  /**
-   * Minimum interactive hit target size.
-   *
-   * iOS / Android: enforce minimum touch target.
-   * Web: do not apply a min-width or min-height; size to content.
-   *
-   * Note: Web uses a placeholder value in Figma due to variable mode constraints.
-   */
+
   --str-video__button-hit-target-min-height: var(--str-video__size-48);
-  /**
-   * Minimum interactive hit target size.
-   *
-   * iOS / Android: enforce minimum touch target.
-   * Web: do not apply a min-width or min-height; size to content.
-   *
-   * Note: Web uses a placeholder value in Figma due to variable mode constraints.
-   */
+
   --str-video__button-hit-target-min-width: var(--str-video__size-48);
   --str-video__icon-size-xs: var(--str-video__size-12);
   --str-video__icon-size-sm: var(--str-video__size-16);
@@ -518,24 +369,19 @@
   --str-video__emoji-xl: var(--str-video__font-size-size-48);
   --str-video__emoji-2xl: var(--str-video__font-size-size-64);
   --str-video__input-radius-search-input: var(--str-video__radius-full);
-  --str-video__background-core-highlight: var(
-    --str-video__yellow-50
-  ); /** A tint for drawing attention to content. Used for highlights and pinned messages. */
+  --str-video__background-core-highlight: var(--str-video__yellow-50);
   --str-video__background-utility-skeleton-loading-highlight: var(
     --str-video__background-core-overlay-light
-  ); /** Highlight color for the default skeleton loading gradient. Used for the moving shimmer to indicate loading activity. */
+  );
   --str-video__control-call-control-error-badge-text: var(
     --str-video__base-black
-  ); /** Icon or text on the error badge. Pinned to black in every mode, because the badge background does not invert and a mode-aware text token would flip to white on yellow. */
-  --str-video__accent-success: var(
-    --str-video__green-400
-  ); /** Indicates a positive or completed state. Used for confirmations, sent indicators, and success feedback. */
-  --str-video__accent-warning: var(
-    --str-video__yellow-200
-  ); /** Indicates a cautionary state that requires attention. Used for moderation flags and non-critical alerts. */
-  --str-video__accent-error: var(
-    --str-video__red-500
-  ); /** Indicates a failure or destructive state. Used for failed messages, validation errors, and deletions. */
+  );
+  --str-video__accent-success: var(--str-video__green-400);
+  --str-video__accent-success-subtle: var(--str-video__green-50);
+  --str-video__accent-warning: var(--str-video__yellow-200);
+  --str-video__accent-warning-subtle: var(--str-video__yellow-50);
+  --str-video__accent-error: var(--str-video__red-500);
+  --str-video__accent-error-subtle: var(--str-video__red-50);
   --str-video__brand-50: var(--str-video__blue-50);
   --str-video__brand-100: var(--str-video__blue-100);
   --str-video__brand-150: var(--str-video__blue-150);
@@ -571,91 +417,46 @@
   --str-video__emoji-sm: var(--str-video__typography-font-size-md);
   --str-video__input-radius-text-input: var(--str-video__radius-lg);
   --str-video__input-radius-select-input: var(--str-video__radius-lg);
-  --str-video__input-radius-option-card: var(--str-video__radius-lg);
-  --str-video__background-core-app: var(
-    --str-video__chrome-0
-  ); /** The outermost application background. Sits behind all surfaces and is generally not overridden directly. */
-  --str-video__background-core-elevation-0: var(
-    --str-video__chrome-0
-  ); /** The base layer. Always white, used as the reference point for the elevation scale. Steps above this gain depth in dark mode through progressively lighter backgrounds. */
-  --str-video__background-core-elevation-1: var(
-    --str-video__chrome-0
-  ); /** Slightly raised surfaces. Used for content containers that sit directly on the base layer, such as the message list and channel list. */
-  --str-video__background-core-elevation-2: var(
-    --str-video__chrome-0
-  ); /** Floating and modal surfaces. Used for popovers, dropdowns, dialogs, and any element that interrupts the content flow. */
-  --str-video__background-core-elevation-3: var(
-    --str-video__chrome-0
-  ); /** Used for badge counts that float above other UI elements. */
-  --str-video__background-core-inverse: var(
-    --str-video__chrome-1000
-  ); /** The opposite of the primary surface. Used for tooltips, snackbars, and high-contrast floating elements. */
-  --str-video__background-core-on-accent: var(
-    --str-video__chrome-0
-  ); /** Background for elements placed on an accent-colored surface. Ensures legibility against brand colors. */
-  --str-video__background-core-on-elevation: var(
-    --str-video__chrome-100
-  ); /** Background for controls and elements inside a floating surface, such as a menu, dialog, or popover. Steps up in dark mode, where the elevated surface has already lightened and a plain surface background would disappear into it. */
-  --str-video__background-core-surface-card: var(
-    --str-video__chrome-50
-  ); /** Background for contained, card-style elements. Matches the surface in light mode but lifts slightly in dark mode to maintain visual separation. */
-  --str-video__background-core-surface-default: var(
-    --str-video__chrome-100
-  ); /** Background for sectioned content areas. Used for grouped containers, and distinct content regions. */
-  --str-video__background-core-surface-strong: var(
-    --str-video__chrome-150
-  ); /** A more prominent background. Used for elements that need to stand out from the main surface. */
-  --str-video__background-core-surface-subtle: var(
-    --str-video__chrome-50
-  ); /** A slightly receded background. Used for secondary containers or to create soft visual separation. */
-  --str-video__background-utility-disabled: var(
-    --str-video__chrome-100
-  ); /** Background for non-interactive elements. Flattens the element visually to signal unavailability. */
+  --str-video__input-radius-option-card: var(--str-video__radius-2xl);
+  --str-video__background-core-app: var(--str-video__chrome-0);
+  --str-video__background-core-elevation-0: var(--str-video__chrome-0);
+  --str-video__background-core-elevation-1: var(--str-video__chrome-0);
+  --str-video__background-core-elevation-2: var(--str-video__chrome-0);
+  --str-video__background-core-elevation-3: var(--str-video__chrome-0);
+  --str-video__background-core-inverse: var(--str-video__chrome-1000);
+  --str-video__background-core-on-accent: var(--str-video__chrome-0);
+  --str-video__background-core-on-elevation: var(--str-video__chrome-100);
+  --str-video__background-core-surface-card: var(--str-video__chrome-50);
+  --str-video__background-core-surface-default: var(--str-video__chrome-100);
+  --str-video__background-core-surface-strong: var(--str-video__chrome-150);
+  --str-video__background-core-surface-subtle: var(--str-video__chrome-50);
+  --str-video__background-utility-disabled: var(--str-video__chrome-100);
   --str-video__background-utility-skeleton-loading-base: var(
     --str-video__base-transparent-0
-  ); /** Base color for the default skeleton loading gradient. Used as the background tone for placeholder surfaces. */
-  --str-video__border-utility-focused: var(
-    --str-video__brand-150
-  ); /** Focus ring for keyboard and accessibility navigation. Uses the brand color to signal input focus. */
-  --str-video__border-utility-success: var(
-    --str-video__accent-success
-  ); /** Border for positive or confirmed states. Used on validated inputs and success indicators. */
-  --str-video__border-utility-warning: var(
-    --str-video__accent-warning
-  ); /** Border for cautionary states. Used on inputs or elements requiring attention. */
-  --str-video__border-utility-error: var(
-    --str-video__accent-error
-  ); /** Border for failure or invalid states. Used on failed inputs and destructive confirmations. */
-  --str-video__border-utility-disabled: var(
-    --str-video__chrome-100
-  ); /** Border for non-interactive elements. Matches the disabled surface to visually flatten the element. */
-  --str-video__border-utility-disabled-on-surface: var(
-    --str-video__chrome-150
-  ); /** Border for disabled elements on elevated surfaces. Stays visually distinct from the surface without drawing attention to a non-interactive element. */
-  --str-video__border-core-default: var(
-    --str-video__chrome-150
-  ); /** Standard border for surfaces and containers. Used for input fields, cards, and dividers on neutral backgrounds. */
-  --str-video__border-core-on-accent: var(
-    --str-video__chrome-0
-  ); /** Border on accent-colored surfaces. Stays white in both modes since the accent background doesn't invert. */
-  --str-video__border-core-on-elevation: var(
-    --str-video__chrome-150
-  ); /** Border for controls and elements inside a floating surface, such as a menu, dialog, or popover. Steps up in dark mode to keep the edge visible once the elevated surface has lightened. Use border/core/on-surface instead for elements on a plain surface. */
-  --str-video__border-core-on-inverse: var(
-    --str-video__chrome-0
-  ); /** Border on inverse-colored surfaces. Stays legible when the background flips between light and dark mode. */
-  --str-video__border-core-on-surface: var(
-    --str-video__chrome-300
-  ); /** Border for elements sitting on elevated surfaces. Uses a stronger value than default to maintain visible separation when the background is darker. */
-  --str-video__border-core-strong: var(
-    --str-video__chrome-300
-  ); /** An emphatic border for elements that need clear definition. Used for focused containers and prominent dividers. */
-  --str-video__border-core-subtle: var(
-    --str-video__chrome-100
-  ); /** A lighter border for minimal separation. Used where a full-strength border would feel too heavy. */
-  --str-video__avatar-presence-bg-online: var(
-    --str-video__accent-success
-  ); /** The green online indicator. Uses success accent in normal themes. In high-contrast, color is dropped and replaced with strong black for maximum clarity. */
+  );
+  --str-video__background-utility-success-subtle: var(
+    --str-video__accent-success-subtle
+  );
+  --str-video__background-utility-warning-subtle: var(
+    --str-video__accent-warning-subtle
+  );
+  --str-video__background-utility-error-subtle: var(
+    --str-video__accent-error-subtle
+  );
+  --str-video__border-utility-focused: var(--str-video__brand-150);
+  --str-video__border-utility-success: var(--str-video__accent-success);
+  --str-video__border-utility-warning: var(--str-video__accent-warning);
+  --str-video__border-utility-error: var(--str-video__accent-error);
+  --str-video__border-utility-disabled: var(--str-video__chrome-100);
+  --str-video__border-utility-disabled-on-surface: var(--str-video__chrome-150);
+  --str-video__border-core-default: var(--str-video__chrome-150);
+  --str-video__border-core-on-accent: var(--str-video__chrome-0);
+  --str-video__border-core-on-elevation: var(--str-video__chrome-150);
+  --str-video__border-core-on-inverse: var(--str-video__chrome-0);
+  --str-video__border-core-on-surface: var(--str-video__chrome-300);
+  --str-video__border-core-strong: var(--str-video__chrome-300);
+  --str-video__border-core-subtle: var(--str-video__chrome-100);
+  --str-video__avatar-presence-bg-online: var(--str-video__accent-success);
   --str-video__avatar-bg-default: var(--str-video__brand-150);
   --str-video__avatar-bg-placeholder: var(--str-video__chrome-150);
   --str-video__avatar-text-default: var(--str-video__brand-900);
@@ -666,69 +467,40 @@
   --str-video__control-checkbox-bg: var(--str-video__base-transparent-0);
   --str-video__control-radio-button-bg: var(--str-video__base-transparent-0);
   --str-video__control-radio-check-bg: var(--str-video__base-transparent-0);
-  --str-video__control-accept-call-button-bg: var(
-    --str-video__accent-success
-  ); /** Background for the accept call action. Green rather than the primary accent, so accept and decline read as opposites rather than as two primary actions. */
+  --str-video__control-accept-call-button-bg: var(--str-video__accent-success);
   --str-video__control-call-control-error-badge-bg: var(
     --str-video__accent-warning
-  ); /** Background for the error badge on a call control button. Yellow rather than red, so it stays legible on a red button and over video. */
-  --str-video__control-decline-call-button-bg: var(
-    --str-video__accent-error
-  ); /** Background for the decline call action. Red rather than the destructive button token, so accept and decline read as a matched pair. */
-  --str-video__text-primary: var(
-    --str-video__chrome-900
-  ); /** Main body text. Used for message content, titles, and any text that carries primary meaning. */
-  --str-video__text-secondary: var(
-    --str-video__chrome-700
-  ); /** Supporting metadata text. Used for timestamps, subtitles, and secondary labels. */
-  --str-video__text-tertiary: var(
-    --str-video__chrome-500
-  ); /** De-emphasized text. Used for hints, placeholders, and lowest-priority supporting information. */
-  --str-video__text-on-inverse: var(
-    --str-video__chrome-0
-  ); /** Text on inverse-colored surfaces. Flips between light and dark to maintain legibility when the background inverts. */
-  --str-video__text-on-accent: var(
-    --str-video__chrome-0
-  ); /** Text on accent-colored surfaces. Stays white in both light and dark mode since the accent background doesn't invert. */
-  --str-video__text-disabled: var(
-    --str-video__chrome-300
-  ); /** Text for non-interactive or unavailable states. Communicates that an element can't be interacted with. */
-  --str-video__text-link: var(
-    --str-video__brand-500
-  ); /** Hyperlinks and inline actions. Uses the brand color to signal interactivity within text content. */
-  --str-video__accent-primary: var(
-    --str-video__brand-500
-  ); /** The main brand color. Used for interactive elements, buttons, links, and primary actions. Override this to apply your brand color across the SDK. */
-  --str-video__accent-neutral: var(
-    --str-video__chrome-500
-  ); /** A mid-tone gray for de-emphasized UI elements. */
-  --str-video__label-bg-neutral: var(
-    --str-video__chrome-150
-  ); /** Background for a neutral label. */
-  --str-video__label-bg-primary: var(
-    --str-video__brand-150
-  ); /** Background for a primary label. */
-  --str-video__label-text-primary: var(
-    --str-video__brand-900
-  ); /** Text on a primary label. */
+  );
+  --str-video__control-decline-call-button-bg: var(--str-video__accent-error);
+  --str-video__text-primary: var(--str-video__chrome-900);
+  --str-video__text-secondary: var(--str-video__chrome-700);
+  --str-video__text-tertiary: var(--str-video__chrome-500);
+  --str-video__text-on-inverse: var(--str-video__chrome-0);
+  --str-video__text-on-accent: var(--str-video__chrome-0);
+  --str-video__text-disabled: var(--str-video__chrome-300);
+  --str-video__text-link: var(--str-video__brand-500);
+  --str-video__accent-primary: var(--str-video__brand-500);
+  --str-video__accent-primary-subtle: var(--str-video__brand-50);
+  --str-video__accent-neutral: var(--str-video__chrome-500);
+  --str-video__label-bg-neutral: var(--str-video__chrome-150);
+  --str-video__label-bg-primary: var(--str-video__brand-150);
+  --str-video__label-text-primary: var(--str-video__brand-900);
   --str-video__indicator-connection-quality-fair: var(
     --str-video__accent-warning
-  ); /** Reduced connection. Fills two bars on the connection quality indicator. */
+  );
   --str-video__indicator-connection-quality-great: var(
     --str-video__accent-success
-  ); /** Strongest connection. Fills all three bars on the connection quality indicator. */
+  );
   --str-video__indicator-connection-quality-poor: var(
     --str-video__accent-error
-  ); /** Weak connection. Fills one bar, and is the only quality state worth interrupting the user for. */
+  );
   --str-video__indicator-microphone-level-bar-active: var(
     --str-video__brand-400
-  ); /** A filled bar in the microphone level meter. The number filled tracks the live input level from the selected device. */
+  );
   --str-video__indicator-microphone-level-bar-inactive: var(
     --str-video__chrome-200
-  ); /** An unfilled bar in the microphone level meter. Always drawn, so the meter keeps a constant width as the level moves. */
-  --str-video__indicator-sound-indicator-speaking: var(
-    --str-video__brand-400
-  ); /** Shown while a remote participant is talking. Only meaningful once the call is connected, since speaking state arrives from SFU events. */
+  );
+  --str-video__indicator-sound-indicator-speaking: var(--str-video__brand-400);
   --str-video__button-primary-bg: var(--str-video__accent-primary);
   --str-video__button-primary-text: var(--str-video__accent-primary);
   --str-video__button-primary-text-on-accent: var(--str-video__text-on-accent);
@@ -761,30 +533,17 @@
   --str-video__button-destructive-border-on-dark: var(
     --str-video__text-on-inverse
   );
-  --str-video__input-text-default: var(
-    --str-video__text-primary
-  ); /** Main text inside the chat input. */
-  --str-video__input-text-placeholder: var(
-    --str-video__text-tertiary
-  ); /** Placeholder text for the input. Lower emphasis than main text. */
-  --str-video__input-text-disabled: var(
-    --str-video__text-disabled
-  ); /** Placeholder text for the input. Lower emphasis than main text. */
-  --str-video__input-text-icon: var(
-    --str-video__text-tertiary
-  ); /** Icons inside the input area (attach, emoji, camera, send when idle). Matches secondary text strength. */
-  --str-video__input-text-icon-active: var(
-    --str-video__text-primary
-  ); /** Icons inside the input area in their active state. Steps up from the resting icon colour to primary text. */
-  --str-video__border-utility-active: var(
-    --str-video__accent-primary
-  ); /** Active input border. Used for focused text fields and selected form elements. */
-  --str-video__avatar-presence-border: var(
-    --str-video__border-core-on-inverse
-  ); /** The thin outline around the presence dot. Matches the local surface behind the avatar. In high-contrast it uses the base surface. */
-  --str-video__avatar-presence-bg-offline: var(
-    --str-video__accent-neutral
-  ); /** The green online indicator. Uses success accent in normal themes. In high-contrast, color is dropped and replaced with strong black for maximum clarity. */
+  --str-video__input-text-default: var(--str-video__text-primary);
+  --str-video__input-text-placeholder: var(--str-video__text-tertiary);
+  --str-video__input-text-disabled: var(--str-video__text-disabled);
+  --str-video__input-text-icon: var(--str-video__text-tertiary);
+  --str-video__input-text-icon-active: var(--str-video__text-primary);
+  --str-video__background-utility-info-subtle: var(
+    --str-video__accent-primary-subtle
+  );
+  --str-video__border-utility-active: var(--str-video__accent-primary);
+  --str-video__avatar-presence-border: var(--str-video__border-core-on-inverse);
+  --str-video__avatar-presence-bg-offline: var(--str-video__accent-neutral);
   --str-video__system-caret: var(--str-video__accent-primary);
   --str-video__badge-bg-default: var(--str-video__background-core-elevation-3);
   --str-video__badge-bg-primary: var(--str-video__accent-primary);
@@ -799,7 +558,7 @@
   );
   --str-video__control-progress-bar-fill-audio: var(
     --str-video__accent-primary
-  ); /** Progress fill for audio playback, distinct from the neutral fill used elsewhere. */
+  );
   --str-video__control-toggle-switch-bg: var(--str-video__accent-neutral);
   --str-video__control-toggle-switch-bg-selected: var(
     --str-video__accent-primary
@@ -831,23 +590,13 @@
   --str-video__control-chip-text: var(--str-video__text-primary);
   --str-video__control-accept-call-button-text: var(
     --str-video__text-on-accent
-  ); /** Icon or label on the accept call action, sitting on the success background. */
+  );
   --str-video__control-decline-call-button-text: var(
     --str-video__text-on-accent
-  ); /** Icon or label on the decline call action, sitting on the error background. */
-  --str-video__label-text-neutral: var(
-    --str-video__text-primary
-  ); /** Text on a neutral label. */
-  --str-video__tab-indicator: var(
-    --str-video__accent-primary
-  ); /** The underline on the selected tab. */
-  --str-video__tab-text: var(
-    --str-video__text-secondary
-  ); /** Label colour of an unselected tab. */
-  --str-video__tab-text-selected: var(
-    --str-video__accent-primary
-  ); /** Label colour of the selected tab. */
-  --str-video__tab-track: var(
-    --str-video__border-core-default
-  ); /** The line running under the tab bar. */
+  );
+  --str-video__label-text-neutral: var(--str-video__text-primary);
+  --str-video__tab-indicator: var(--str-video__accent-primary);
+  --str-video__tab-text: var(--str-video__text-secondary);
+  --str-video__tab-text-selected: var(--str-video__accent-primary);
+  --str-video__tab-track: var(--str-video__border-core-default);
 }

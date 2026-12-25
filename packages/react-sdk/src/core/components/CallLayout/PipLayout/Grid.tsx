@@ -120,6 +120,10 @@ export const Grid = (props: PipLayoutGridProps) => {
         {pageArrowsVisible && page > 0 && (
           <IconButton
             icon="caret-left"
+            aria-label={t(
+              'callLayout.paginatedGridLayout.previousPage.ariaLabel',
+              'Previous page',
+            )}
             size="sm"
             variant="secondary"
             onClick={() =>
@@ -150,6 +154,10 @@ export const Grid = (props: PipLayoutGridProps) => {
         {pageArrowsVisible && page < pageCount - 1 && (
           <IconButton
             icon="caret-right"
+            aria-label={t(
+              'callLayout.paginatedGridLayout.nextPage.ariaLabel',
+              'Next page',
+            )}
             size="sm"
             variant="secondary"
             onClick={() =>

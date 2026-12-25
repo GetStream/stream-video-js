@@ -82,6 +82,13 @@ export const ToggleVideoPreviewButton = (
         <CompositeButton
           active={optionsAwareIsMute}
           caption={caption}
+          aria-label={
+            caption ||
+            t(
+              'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+              'Turn off camera',
+            )
+          }
           className={clsx(
             !hasBrowserPermission && 'str-video__device-unavailable',
           )}
@@ -220,6 +227,13 @@ export const ToggleVideoPublishingButton = (
             <CompositeButton
               active={optionsAwareIsMute}
               caption={caption}
+              aria-label={
+                caption ||
+                t(
+                  'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+                  'Turn off camera',
+                )
+              }
               variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
               disabled={
                 isBrowserPermissionBlocked ||

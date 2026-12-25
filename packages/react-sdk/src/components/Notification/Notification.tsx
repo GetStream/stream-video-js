@@ -8,7 +8,7 @@ export type NotificationState = 'success' | 'error' | 'loading';
 
 const ICON_BY_STATE: Record<NotificationState, string> = {
   success: 'checkmark',
-  error: 'exclamation-circle-fill',
+  error: 'exclamation-circle',
   loading: 'loading',
 };
 

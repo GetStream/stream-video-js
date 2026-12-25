@@ -29,7 +29,7 @@ const tourData: Step[] = Array.from({
 tourData[StepNames.Start] = {
   header: 'Modern SDKs',
   placement: 'bottom-start',
-  anchor: '.rd__documentation-button .str-video__composite-button__group',
+  anchor: '.rd__documentation-button .str-video__composite-button__action',
   component: TourSDKOptions,
   explanation: `
     Modern SDKs to build video calling, audio rooms and livestreaming in days.
@@ -37,7 +37,7 @@ tourData[StepNames.Start] = {
   offset: {
     mainAxis: 10,
     crossAxis: 0,
-    alignmentAxis: -12,
+    alignmentAxis: -20,
   },
 };
 tourData[StepNames.Network] = {
