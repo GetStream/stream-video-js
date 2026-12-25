@@ -276,10 +276,10 @@ export abstract class BasePeerConnection {
    *
    * @param sfuClient the SFU client to use.
    */
-  setSfuClient = (sfuClient: StreamSfuClient) => {
+  setSfuClient(sfuClient: StreamSfuClient) {
     this.sfuClient = sfuClient;
     this.tag = sfuClient.tag;
-  };
+  }
 
   /**
    * Returns the result of the `RTCPeerConnection.getStats()` method

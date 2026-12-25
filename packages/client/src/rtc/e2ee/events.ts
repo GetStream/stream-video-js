@@ -45,6 +45,9 @@ export type MissingKeyEvent = {
  * A remote frame arrived unencrypted and went to the decoder as-is. Expected
  * when the call's mode is `available` and that peer publishes plain; where every
  * peer must encrypt, it means media renders without authentication.
+ *
+ * Not fired for the silence and blank key frames the SFU makes itself, if the
+ * SFU marks them.
  */
 export type UnencryptedFrameEvent = {
   userId: string;

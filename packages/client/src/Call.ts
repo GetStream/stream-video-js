@@ -393,6 +393,7 @@ export class Call {
    */
   private clientCapabilities = new Set<ClientCapability>([
     ClientCapability.SUBSCRIBER_VIDEO_PAUSE,
+    ClientCapability.SFU_FRAME_MARKER,
   ]);
 
   /**
@@ -1698,7 +1699,7 @@ export class Call {
         : [];
 
       const unifiedSessionId = this.unifiedSessionId;
-      const capabilities = Array.from(this.clientCapabilities);
+      const capabilities = this.getClientCapabilities();
       try {
         const {
           callState,
@@ -1943,6 +1944,18 @@ export class Call {
       previousSessionId: performingRejoin ? previousSessionId || '' : '',
       reason: this.reconnectReason,
     };
+  };
+
+  /**
+   * The enabled capabilities that this call can honor. Without E2EE, or with a
+   * manager that cannot remove the marker, a marked frame would reach the
+   * decoder as it is, so the SFU must not send any.
+   */
+  private getClientCapabilities = (): ClientCapability[] => {
+    const canRemoveMarker = !!this.e2eeManager?.setSfuFrameMarker;
+    return Array.from(this.clientCapabilities).filter(
+      (c) => c !== ClientCapability.SFU_FRAME_MARKER || canRemoveMarker,
+    );
   };
 
   /**

@@ -144,6 +144,12 @@ export class StreamSfuClient {
   readonly edgeName: string;
 
   /**
+   * The bytes that end every frame this SFU makes itself on an E2EE call.
+   * `undefined` until the join response arrives, or if the SFU marks nothing.
+   */
+  sfuFrameMarker?: Uint8Array;
+
+  /**
    * Holds the current WebSocket connection to the SFU.
    */
   private signalWs!: WebSocket;
@@ -673,6 +679,12 @@ export class StreamSfuClient {
       (joinResponse) => {
         cleanupJoinSubscriptions();
         this.keepAlive();
+        const { sfuFrameMarker } = joinResponse;
+        // Copied: the decoded field is a view over the whole response, which
+        // would otherwise stay in memory and be cloned into the E2EE worker.
+        this.sfuFrameMarker = sfuFrameMarker?.length
+          ? sfuFrameMarker.slice()
+          : undefined;
         current.resolve(joinResponse);
       },
     );

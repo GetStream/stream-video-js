@@ -12,7 +12,7 @@ import {
 } from '../gen/video/sfu/models/models';
 import { FastReconnectRejectedError } from '../errors/FastReconnectRejectedError';
 import { fromPartial } from '@total-typescript/shoehorn';
-import type { JoinRequest } from '../gen/video/sfu/event/events';
+import { JoinResponse, type JoinRequest } from '../gen/video/sfu/event/events';
 
 /**
  * Minimal `WebSocket` stub used to drive `StreamSfuClient.close()` while the
@@ -541,7 +541,7 @@ describe('StreamSfuClient RPC headers', () => {
   });
 });
 
-describe('StreamSfuClient fast reconnect rejected by the SFU', () => {
+describe('StreamSfuClient join', () => {
   const participantNotFound = () => ({
     eventPayload: {
       oneofKind: 'error' as const,
@@ -553,6 +553,13 @@ describe('StreamSfuClient fast reconnect rejected by the SFU', () => {
         },
         reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
       },
+    },
+  });
+
+  const joined = (sfuFrameMarker: Uint8Array) => ({
+    eventPayload: {
+      oneofKind: 'joinResponse' as const,
+      joinResponse: JoinResponse.create({ sfuFrameMarker }),
     },
   });
 
@@ -610,6 +617,28 @@ describe('StreamSfuClient fast reconnect rejected by the SFU', () => {
     dispatcher.dispatch(participantNotFound(), 'test');
 
     await expect(join).rejects.toBeInstanceOf(FastReconnectRejectedError);
+    sfuClient.close(1000, 'cleanup');
+  });
+
+  it('keeps its own copy of the SFU frame marker', async () => {
+    const { dispatcher, sfuClient, join } = await startJoin(false);
+    expect(sfuClient.sfuFrameMarker).toBeUndefined();
+
+    // A decoded bytes field is a view over the whole message.
+    const message = new Uint8Array([9, 9, 1, 2, 3, 9]);
+    dispatcher.dispatch(joined(message.subarray(2, 5)), 'test');
+    await join;
+
+    expect(sfuClient.sfuFrameMarker).toEqual(new Uint8Array([1, 2, 3]));
+    expect(sfuClient.sfuFrameMarker!.buffer.byteLength).toBe(3);
+    sfuClient.close(1000, 'cleanup');
+  });
+
+  it('has no SFU frame marker when the join response has none', async () => {
+    const { dispatcher, sfuClient, join } = await startJoin(false);
+    dispatcher.dispatch(joined(new Uint8Array()), 'test');
+    await join;
+    expect(sfuClient.sfuFrameMarker).toBeUndefined();
     sfuClient.close(1000, 'cleanup');
   });
 

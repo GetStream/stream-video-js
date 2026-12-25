@@ -1376,6 +1376,14 @@ export enum ClientCapability {
    * @generated from protobuf enum value: CLIENT_CAPABILITY_COORDINATOR_STATS = 2;
    */
   COORDINATOR_STATS = 2,
+  /**
+   * The client can recognize and remove JoinResponse.sfu_frame_marker from the
+   * frames that the SFU makes itself on end-to-end encrypted calls. Set it only
+   * when E2EE is on and the decryptor in use supports the marker.
+   *
+   * @generated from protobuf enum value: CLIENT_CAPABILITY_SFU_FRAME_MARKER = 3;
+   */
+  SFU_FRAME_MARKER = 3,
 }
 /**
  * DegradationPreference represents the RTCDegradationPreference from WebRTC.

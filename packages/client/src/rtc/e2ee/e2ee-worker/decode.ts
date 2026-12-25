@@ -11,11 +11,17 @@ import { ReplayWindow } from './replayWindow';
 import { keyStore } from './keyStore';
 import { decodeStats } from './perf';
 import { DecodeNotifier } from './notifications';
+import {
+  endsWithMarker,
+  getSfuFrameMarker,
+  isKnownSfuFrame,
+} from './sfuFrames';
 import type { EncodedFrame, FrameController } from './types';
 
 export const decodeTransform = (
   userId: string,
   trackType: string | undefined,
+  receiverId?: number,
 ) => {
   // Counts a peer's audio and video apart.
   const trackKey = trackType ?? 'unknown';
@@ -93,6 +99,22 @@ export const decodeTransform = (
       }
 
       const src = new Uint8Array(frame.data);
+
+      // Read per frame: a reconnect can change the marker under a live
+      // transform.
+      const marker = getSfuFrameMarker(receiverId);
+      if (marker && endsWithMarker(src, marker)) {
+        // Made by the SFU, not by the peer, so it is never encrypted. Anything
+        // off the fixed list is dropped: forwarding it would let whoever holds
+        // the marker get plaintext media past E2EE.
+        const payload = src.slice(0, src.length - marker.length);
+        if (!isKnownSfuFrame(payload)) return;
+        frame.data = payload.buffer;
+        controller.enqueue(frame);
+        stats.bump();
+        return;
+      }
+
       const trailer = readTrailer(src);
 
       if (!trailer) {
