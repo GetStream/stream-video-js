@@ -151,6 +151,60 @@ describe('getAvailableAudioEndpoints', () => {
   });
 });
 
+describe('registerIOSCall', () => {
+  const args = ['call-1', '+1', 'Alice', true] as const;
+
+  test('binds answer and cleanup to each registration, even with the same cid', async () => {
+    platform.OS = 'ios';
+    const registerIOSCall = jest
+      .fn()
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second')
+      .mockResolvedValueOnce(null);
+    const answerRegistration = jest.fn().mockResolvedValue(true);
+    const endRegistration = jest.fn();
+    const bridge = {
+      ...nativeModule,
+      registerIOSCall,
+      answerRegistration,
+      endRegistration,
+    };
+    getEnforcing.mockReturnValue(bridge);
+    const module = load();
+    const first = await module.registerIOSCall!(...args, true);
+    const second = await module.registerIOSCall!(...args, false);
+    expect(registerIOSCall).toHaveBeenNthCalledWith(1, ...args, true);
+    expect(registerIOSCall).toHaveBeenNthCalledWith(2, ...args, false);
+    await expect(first!.answer()).resolves.toBe(true);
+    expect(answerRegistration).toHaveBeenCalledWith('first');
+    first!.end('canceled');
+    second!.end('local');
+    expect(endRegistration.mock.calls).toEqual([
+      ['first', 2],
+      ['second', -1],
+    ]);
+    expect(nativeModule.endCallWithReason).not.toHaveBeenCalled();
+    await expect(module.registerIOSCall!(...args, false)).resolves.toBeNull();
+    expect(module.answerIncomingCall('call-1')).toBeUndefined();
+    await expect(module.startCall(...args)).resolves.toBeUndefined();
+    expect(nativeModule.answerIncomingCall).toHaveBeenCalledWith('call-1');
+    expect(nativeModule.startCall).toHaveBeenCalledWith(...args, {
+      displayTitle: 'Alice',
+    });
+  });
+
+  test('keeps the standard path for modules without iOS registration support', () => {
+    platform.OS = 'ios';
+    expect(load().registerIOSCall).toBeUndefined();
+  });
+
+  test('never selects the iOS path on Android', () => {
+    const bridge = { ...nativeModule, registerIOSCall: jest.fn() };
+    getEnforcing.mockReturnValue(bridge);
+    expect(load().registerIOSCall).toBeUndefined();
+  });
+});
+
 test('addEventListener subscribes once and removes after the last listener', () => {
   const module = load();
   const first = module.addEventListener('answerCall', jest.fn());

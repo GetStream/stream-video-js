@@ -17,6 +17,7 @@ const mockCallingxModule = {
     mockTracked.add(cid);
   }),
   answerIncomingCall: jest.fn(),
+  registerIOSCall: undefined as jest.Mock | undefined,
   endCallWithReason: jest.fn((cid: string) => {
     mockTracked.delete(cid);
   }),
@@ -50,6 +51,7 @@ describe('joinCallingxCall', () => {
     jest.clearAllMocks();
     mockTracked.clear();
     mockCallingxModule.isOngoingCallsEnabled = false;
+    mockCallingxModule.registerIOSCall = undefined;
   });
 
   it('registers an incoming call that is still wanted', async () => {
@@ -180,6 +182,30 @@ describe('joinCallingxCall', () => {
     );
     expect(mockTracked.has('default:target')).toBe(false);
   });
+
+  it.each([false, true])(
+    'preserves UUID-scoped cleanup when a cancelled answer settles with %s',
+    async (accepted) => {
+      const {
+        joinCallingxCall,
+      } = require('../../src/utils/internal/callingx/callingx');
+      const call = makeCall();
+      let cancelled = false;
+      const end = jest.fn();
+      mockCallingxModule.registerIOSCall = jest.fn(async () => ({
+        answer: async () => {
+          cancelled = true;
+          if (!accepted) mockTracked.add(call.cid);
+          return accepted;
+        },
+        end,
+      }));
+      await joinCallingxCall(call, [], () => cancelled);
+      expect(mockCallingxModule.endCallWithReason).not.toHaveBeenCalled();
+      expect(end).toHaveBeenCalledWith('canceled');
+      if (!accepted) expect(mockTracked.has(call.cid)).toBe(true);
+    },
+  );
 
   it('ends an ordinary ongoing registration that outlived its join', async () => {
     mockCallingxModule.isOngoingCallsEnabled = true;

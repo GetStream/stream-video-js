@@ -36,7 +36,7 @@ protocol CallingxBackend: AnyObject {
         reject: RCTPromiseRejectBlock?
     )
     /// `reason` is the JS/ObjC ended reason int contract (CallKit's raw values).
-    func endCall(_ callId: String, reason: Int)
+    func endCall(_ call: CallingxCall, reason: Int)
     /// CallKit: a connected call on the device (any app's). LiveCommunicationKit: this app's
     /// conversation is joined or paused, or CallKit reports a connected call on the device.
     func hasAnyActiveCall() -> Bool
@@ -46,12 +46,12 @@ protocol CallingxBackend: AnyObject {
 
     // MARK: - Call management
 
-    func answerIncomingCall(_ callId: String) -> Bool
-    func endCall(_ callId: String) -> Bool
+    func answerIncomingCall(_ uuid: UUID, completion: ((Bool) -> Void)?) -> Bool
+    func endCall(_ call: CallingxCall) -> Bool
     func setCurrentCallActive(_ callId: String) -> Bool
     func setMutedCall(_ callId: String, isMuted: Bool) -> Bool
     func setOnHoldCall(_ callId: String, isOnHold: Bool) -> Bool
-    func startCall(callId: String, phoneNumber: String, callerName: String, hasVideo: Bool)
+    func startCall(callId: String, phoneNumber: String, callerName: String, hasVideo: Bool, completion: ((UUID?) -> Void)?)
     func updateDisplay(callId: String, phoneNumber: String, callerName: String) -> Bool
     func fulfillAnswerCallAction(_ callId: String, didFail: Bool)
     func fulfillEndCallAction(_ callId: String, didFail: Bool)

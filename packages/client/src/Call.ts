@@ -989,6 +989,7 @@ export class Call {
       this.clientState.unregisterCall(this);
 
       globalThis.streamRNVideoSDK?.callManager.stop({
+        call: this,
         isRingingTypeCall: this.ringing,
         shouldStopCallManager: this.callManagerStarted,
       });
@@ -1843,6 +1844,7 @@ export class Call {
     // order with the publish irrelevant). leave() stops it (callManagerStarted).
     if (!this.callManagerStarted && !supersededByLeave()) {
       globalThis.streamRNVideoSDK?.callManager.start({
+        call: this,
         isRingingTypeCall: this.ringing,
         cid: this.cid,
         defaultDevice: getRNDefaultAudioDevice(this.state.settings),

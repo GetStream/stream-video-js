@@ -117,6 +117,18 @@ export interface ICallingxModule {
     hasVideo: boolean,
   ): Promise<void>;
 
+  /** @internal */
+  registerIOSCall?(
+    callId: string,
+    phoneNumber: string,
+    callerName: string,
+    hasVideo: boolean,
+    incoming: boolean,
+  ): Promise<{
+    answer: () => Promise<boolean>;
+    end: (reason: EndCallReason) => void;
+  } | null>;
+
   /**
    * Set the current call active. This method is used to set the current call active.
    * This method is used to activate the call that was registered with {@link startCall}.
