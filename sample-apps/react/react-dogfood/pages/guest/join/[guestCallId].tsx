@@ -86,7 +86,7 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
 
   const [call, setCall] = useState<Call>();
   useEffect(() => {
-    const _call = client?.call(callType, callId, { reuseInstance: true });
+    const _call = client?.call(callType, callId);
     // Web Audio playback is off by default in the SDK; dogfood enables it on WebKit.
     _call?.dynascaleManager?.setUseWebAudio(Browsers.isWebKit());
     setCall(_call);

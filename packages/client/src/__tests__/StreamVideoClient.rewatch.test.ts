@@ -272,9 +272,9 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     });
   });
 
-  it('queryCalls returns an independent instance for registered calls', async () => {
+  it('queryCalls returns the call in use, and it stays watched after a leave', async () => {
     // e.g. being on a call while watching a dashboard of calls:
-    // leaving the joined instance must not silence the dashboard instance
+    // leaving the call must not silence the call the dashboard shows
     const joinedCall = await setupRingingCall();
     vi.spyOn(client.streamClient, 'doAxiosRequest').mockResolvedValue({
       data: queryCallsResponse(CallRingPayload.call),
@@ -282,10 +282,13 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
 
     const result = await client.queryCalls({ watch: true });
     const [dashboardCall] = result.calls;
-    expect(dashboardCall).not.toBe(joinedCall);
-    expect(client.state.calls[0]).toBe(joinedCall);
+    expect(dashboardCall).toBe(joinedCall);
+    expect(client.state.calls).toEqual([joinedCall]);
 
     await joinedCall.leave({ reject: false });
+    // left: not in the list of calls, and not the call in use anymore
+    expect(client.state.calls).toHaveLength(0);
+    expect(client.call(joinedCall.type, joinedCall.id)).not.toBe(joinedCall);
 
     client.streamClient.dispatchEvent({
       type: 'call.updated',

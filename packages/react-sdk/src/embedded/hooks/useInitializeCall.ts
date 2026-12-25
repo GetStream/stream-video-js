@@ -23,7 +23,7 @@ export const useInitializeCall = ({
     if (!client || !callId) return;
 
     let cancelled = false;
-    const _call = client.call(callType, callId);
+    const _call = client.call(callType, callId, { watchAfterLeave: true });
 
     _call
       .get()
@@ -39,6 +39,7 @@ export const useInitializeCall = ({
     return () => {
       cancelled = true;
       setCall(undefined);
+      _call.stopWatching();
       if (_call.state.callingState !== CallingState.LEFT) {
         _call
           .leave()

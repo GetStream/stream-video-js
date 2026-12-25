@@ -370,12 +370,15 @@ export class Call {
   private callManagerStarted = false;
   private leaveGeneration = 0;
   private leavesInProgress = 0;
+  private leaveRequests = 0;
   private credentials?: Credentials;
   // The server-minted id of the latest ring of this call, sent back on
   // accept, reject and join. Cleared on leave.
   private currentRingId?: string;
 
   private initialized = false;
+  private stopStateUpdater?: () => void;
+  private watchRequested = false;
   private readonly acceptRejectConcurrencyTag = Symbol('acceptRejectTag');
   private readonly joinLeaveConcurrencyTag = Symbol('joinLeaveConcurrencyTag');
 
@@ -510,15 +513,18 @@ export class Call {
    * @internal an internal method and should not be used outside the SDK.
    */
   setup = async () => {
+    const leaveRequests = this.leaveRequests;
     await withoutConcurrency(this.joinLeaveConcurrencyTag, async () => {
       if (this.initialized) return;
 
-      this.leaveCallHooks.add(
-        this.on('all', (event) => {
-          // update state with the latest event data
-          this.state.updateFromEvent(event);
-        }),
-      );
+      if (this.leaveRequests === leaveRequests) {
+        this.clientState.addCall(this);
+      }
+      this.clientState.removeCallWatchedAfterLeave(this);
+
+      this.stopStateUpdater ??= this.on('all', (event) => {
+        this.state.updateFromEvent(event);
+      });
 
       this.leaveCallHooks.add(
         this.on('changePublishOptions', (event) => {
@@ -830,6 +836,8 @@ export class Call {
 
   /**
    * Leave the call and stop the media streams that were published by the call.
+   * A call that is watched after leave keeps its state updated until
+   * {@link Call.stopWatching}.
    */
   leave = async ({ reject, reason, message }: CallLeaveOptions = {}) => {
     if (this.state.callingState === CallingState.LEFT) {
@@ -847,6 +855,11 @@ export class Call {
     // in progress from a live call, as the calling state stays JOINED until
     // the very end.
     this.leavesInProgress += 1;
+
+    // also before the first await: the next `client.call()` gets a new object
+    this.leaveRequests += 1;
+    this.clientState.removeCall(this);
+
     await withoutConcurrency(this.joinLeaveConcurrencyTag, async () => {
       const callingState = this.state.callingState;
 
@@ -969,6 +982,13 @@ export class Call {
       // They belong to this join: a reused call registers its own again.
       this.leaveCallHooks.forEach((hook) => hook());
       this.leaveCallHooks.clear();
+      if (this.watchRequested && this.stopStateUpdater) {
+        // the state keeps following the backend, until `stopWatching()`
+        this.clientState.addCallWatchedAfterLeave(this);
+      } else {
+        this.stopStateUpdater?.();
+        this.stopStateUpdater = undefined;
+      }
       this.initialized = false;
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
@@ -1002,10 +1022,20 @@ export class Call {
 
       const stopOnLeavePromises: Promise<void>[] = [];
       if (this.camera.stopOnLeave) {
-        stopOnLeavePromises.push(this.camera.disable(true));
+        stopOnLeavePromises.push(
+          this.camera.disable(true).then(() => {
+            this.camera.state.setStatus(undefined);
+            this.camera.state.setPendingStatus(undefined);
+          }),
+        );
       }
       if (this.microphone.stopOnLeave) {
-        stopOnLeavePromises.push(this.microphone.disable(true));
+        stopOnLeavePromises.push(
+          this.microphone.disable(true).then(() => {
+            this.microphone.state.setStatus(undefined);
+            this.microphone.state.setPendingStatus(undefined);
+          }),
+        );
       }
       if (this.screenShare.stopOnLeave) {
         stopOnLeavePromises.push(this.screenShare.disable(true));
@@ -1027,6 +1057,10 @@ export class Call {
       }
     })
       .catch((err) => {
+        // not left: the call in use again, unless another took its place
+        if (this.state.callingState !== CallingState.LEFT) {
+          this.clientState.addCall(this);
+        }
         if (
           // only this leave (still counted until `finally`): a leave queued
           // behind it owns the watchdogs now, a queued `setup()` doesn't
@@ -1237,6 +1271,28 @@ export class Call {
   };
 
   /**
+   * Keeps the state updated after {@link Call.leave}.
+   *
+   * @internal use `client.call(type, id, { watchAfterLeave: true })`.
+   */
+  keepWatchingAfterLeave = () => {
+    this.watchRequested = true;
+  };
+
+  /**
+   * Stops the updates of a call that is watched after {@link Call.leave}.
+   * While the call is in use, they stop once it is left.
+   */
+  stopWatching = () => {
+    this.watchRequested = false;
+    this.clientState.removeCallWatchedAfterLeave(this);
+    // a call that is in use needs its updates until it is left
+    if (this.initialized) return;
+    this.stopStateUpdater?.();
+    this.stopStateUpdater = undefined;
+  };
+
+  /**
    * Loads the information about the call and creates it if it doesn't exist.
    *
    * @param data the data to create the call with.
@@ -1362,9 +1418,8 @@ export class Call {
   /**
    * Will start to watch for call related WebSocket events and initiate a call session with the server.
    *
-   * One instance is one call flow: discard it after leaving, cancelling, or a
-   * failed join, and create a fresh one for a later flow. Reconnection inside a
-   * live call is handled here and needs no new instance.
+   * A call that was left can be joined again on the same instance.
+   * Reconnection inside a live call is handled here.
    *
    * @returns a promise which resolves once the call join-flow has finished.
    */

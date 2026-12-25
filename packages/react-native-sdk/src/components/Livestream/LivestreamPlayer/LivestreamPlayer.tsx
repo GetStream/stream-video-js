@@ -64,9 +64,10 @@ export const LivestreamPlayer = ({
     if (!client) {
       return;
     }
-    const myCall = client.call(callType, callId);
+    const myCall = client.call(callType, callId, { watchAfterLeave: true });
     setCall(myCall);
     return () => {
+      myCall.stopWatching();
       if (myCall.state.callingState !== CallingState.LEFT) {
         myCall.leave().catch((e) => {
           const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
@@ -80,6 +81,7 @@ export const LivestreamPlayer = ({
   useEffect(() => {
     return () => {
       // this handles unmount on metro reloads
+      call?.stopWatching();
       if (call?.state.callingState !== CallingState.LEFT) {
         call?.leave().catch((e) => {
           const logger = videoLoggerSystem.getLogger('LivestreamPlayer');

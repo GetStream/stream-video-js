@@ -14,6 +14,11 @@ export class ClientState {
   private connectedUserSubject = subject<OwnUserResponse>();
   private callsSubject = subject<Call[]>([]);
 
+  // the call in use per cid, also before it is loaded
+  private callsByCid = new Map<string, Call>();
+  // left calls that are still watched
+  private watchedAfterLeave = new Set<Call>();
+
   /** Data describing a user successfully connected over WS to the coordinator. */
   connectedUser$ = this.connectedUserSubject.asObservable();
 
@@ -97,5 +102,64 @@ export class ClientState {
    */
   findCall = (type: string, id: string) => {
     return this.calls.find((c) => c.type === type && c.id === id);
+  };
+
+  /**
+   * The call in use for the given cid.
+   *
+   * @internal
+   */
+  getCall = (cid: string) => {
+    return this.callsByCid.get(cid);
+  };
+
+  /**
+   * Makes the call the one in use for its cid, unless one is already.
+   *
+   * @internal
+   */
+  addCall = (call: Call) => {
+    if (!this.callsByCid.has(call.cid)) this.callsByCid.set(call.cid, call);
+  };
+
+  /**
+   * The call stops being the one in use for its cid.
+   *
+   * @internal
+   */
+  removeCall = (call: Call) => {
+    if (this.callsByCid.get(call.cid) === call) {
+      this.callsByCid.delete(call.cid);
+    }
+  };
+
+  /**
+   * The calls in use, and the ones watched after a leave.
+   *
+   * @internal
+   */
+  getAllCalls = () => {
+    return [
+      ...new Set([
+        ...this.calls,
+        ...this.callsByCid.values(),
+        ...this.watchedAfterLeave,
+      ]),
+    ];
+  };
+
+  /** @internal */
+  getCallsWatchedAfterLeave = () => {
+    return [...this.watchedAfterLeave];
+  };
+
+  /** @internal */
+  addCallWatchedAfterLeave = (call: Call) => {
+    this.watchedAfterLeave.add(call);
+  };
+
+  /** @internal */
+  removeCallWatchedAfterLeave = (call: Call) => {
+    this.watchedAfterLeave.delete(call);
   };
 }

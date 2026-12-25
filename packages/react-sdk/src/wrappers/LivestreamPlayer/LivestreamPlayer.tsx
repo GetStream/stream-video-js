@@ -62,13 +62,15 @@ export const LivestreamPlayer = (
 
   useEffect(() => {
     if (!client) return;
-    const myCall = client.call(callType, callId);
+    // stays updated after the viewer is taken out of the call
+    const myCall = client.call(callType, callId, { watchAfterLeave: true });
     setCall(myCall);
     myCall.get().catch((e) => {
       console.error('Failed to fetch call', e);
       onError(e);
     });
     return () => {
+      myCall.stopWatching();
       myCall.leave().catch((e) => {
         console.error('Failed to leave call', e);
       });

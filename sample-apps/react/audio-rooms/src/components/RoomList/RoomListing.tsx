@@ -71,7 +71,9 @@ export const RoomListing = ({ liveState }: { liveState: RoomLiveState }) => {
     return client.on('call.live_started', async (event) => {
       const { call: callResponse } = event;
       if (liveState === 'live') {
-        const newCall = client.call(callResponse.type, callResponse.id);
+        const newCall = client.call(callResponse.type, callResponse.id, {
+          watchAfterLeave: true,
+        });
         await newCall.get();
         setCalls((prevCalls) => [newCall, ...prevCalls]);
       } else if (liveState === 'upcoming') {
@@ -89,7 +91,7 @@ export const RoomListing = ({ liveState }: { liveState: RoomLiveState }) => {
       const { call_cid } = event;
       const [type, id] = call_cid.split(':');
       if (liveState === 'ended') {
-        const newCall = client.call(type, id);
+        const newCall = client.call(type, id, { watchAfterLeave: true });
         await newCall.get();
         setCalls((prevCalls) => [newCall, ...prevCalls]);
       } else if (liveState === 'live') {

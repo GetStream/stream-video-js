@@ -28,7 +28,7 @@ export default function Stats(props: ServerSideCredentialsProps) {
     window.client = _client;
 
     const [type, id] = cid.split(':');
-    const _call = _client.call(type, id, { reuseInstance: true });
+    const _call = _client.call(type, id);
     (async () => {
       try {
         await _call.get();
