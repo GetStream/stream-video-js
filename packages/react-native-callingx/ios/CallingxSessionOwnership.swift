@@ -34,4 +34,10 @@ public class CallingxSessionOwnership: NSObject {
             _callingxOwnsSession = newValue
         }
     }
+
+    /// Called by the SDK through the optional Objective-C bridge.
+    @objc(setScreenShareAudioMixing:source:)
+    public class func setScreenShareAudioMixing(_ enabled: NSNumber, source: NSObject) {
+        AudioSessionManager.shared.setScreenShareAudioMixing(enabled.boolValue, source: source)
+    }
 }
