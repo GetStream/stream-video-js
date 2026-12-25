@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
-import { Image, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { useMemo } from 'react';
+import type { ViewStyle } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useAppGlobalStoreSetState } from '../contexts/AppContext';
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import { useOrientation } from '../hooks/useOrientation';

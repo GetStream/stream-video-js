@@ -1,19 +1,19 @@
-import React from 'react';
+import type React from 'react';
 import {
+  type StyleProp,
   StyleSheet,
   Text,
-  View,
-  type StyleProp,
   type TextStyle,
+  View,
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Theme } from '../../theme';
+import type { Theme } from '../../theme';
 import { RecordCall, ScreenShare, Verified } from '../../icons';
 import {
-  useToggleCallRecording,
-  useLocalParticipant,
   useE2eeEnabled,
+  useLocalParticipant,
+  useToggleCallRecording,
 } from '@stream-io/video-react-bindings';
 import { hasScreenShare } from '@stream-io/video-client';
 

@@ -1,20 +1,13 @@
-import {
-  createContext,
-  Dispatch,
-  PropsWithChildren,
-  SetStateAction,
-  useContext,
-  useMemo,
-  useState,
-} from 'react';
-import {
+import type { Dispatch, PropsWithChildren, SetStateAction } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
+import type {
   LogLevel,
   ParticipantFilter,
   StreamVideoParticipant,
 } from '@stream-io/video-react-sdk';
 
-import { Layout, ScreenshareLayout } from './components/layouts';
-import { CustomActions } from './components/CustomActionsContext';
+import type { Layout, ScreenshareLayout } from './components/layouts';
+import type { CustomActions } from './components/CustomActionsContext';
 
 const DEFAULT_USER_ID = 'egress';
 const DEFAULT_CALL_TYPE = 'default';

@@ -1,6 +1,7 @@
-import { CallingState, CallState } from '../store';
+import type { CallState } from '../store';
+import { CallingState } from '../store';
 import type { Subscriber } from '../rtc';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import { hasAudio, hasScreenShareAudio } from './participantUtils';
 import { videoLoggerSystem } from '../logger';
 

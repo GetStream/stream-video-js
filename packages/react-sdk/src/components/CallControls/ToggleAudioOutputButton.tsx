@@ -1,4 +1,5 @@
-import { CompositeButton, CompositeButtonProps } from '../Button';
+import type { CompositeButtonProps } from '../Button';
+import { CompositeButton } from '../Button';
 import { useI18n } from '../../i18n';
 import { Icon } from '../Icon';
 import { DeviceSelectorAudioOutput } from '../DeviceSettings';

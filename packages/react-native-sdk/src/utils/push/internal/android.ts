@@ -1,9 +1,9 @@
-import {
+import type {
   AllCallEvents,
   AllClientEventTypes,
-  CallingState,
   StreamVideoClient,
 } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 import type { RingCallPushPayload } from '@stream-io/react-native-callingx';
 import { AppState, Platform } from 'react-native';
 import { getCallingxLib, getCallingxLibIfAvailable } from '../libs';

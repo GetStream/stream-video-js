@@ -1,6 +1,6 @@
 import {
-  useParticipants,
   useAnonymousParticipantCount,
+  useParticipants,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 

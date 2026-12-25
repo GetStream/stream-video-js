@@ -1,6 +1,6 @@
+import type { CoordinatorSocket } from '@stream-io/ws';
 import {
   API_ERROR_CODES,
-  CoordinatorSocket,
   CoordinatorSocketError,
   type CoordinatorSocketState,
 } from '@stream-io/ws';

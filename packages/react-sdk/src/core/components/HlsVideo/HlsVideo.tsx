@@ -1,4 +1,5 @@
-import { ComponentPropsWithoutRef, useLayoutEffect, useState } from 'react';
+import type { ComponentPropsWithoutRef } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import clsx from 'clsx';
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { useCall, usePlaybackType } from '@stream-io/video-react-bindings';

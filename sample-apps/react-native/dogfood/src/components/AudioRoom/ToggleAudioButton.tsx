@@ -3,10 +3,10 @@ import {
   OwnCapability,
   useCall,
   useConnectedUser,
-  useLocalParticipant,
   useHasPermissions,
+  useLocalParticipant,
 } from '@stream-io/video-react-native-sdk';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from 'react-native';
 
 export default function ToggleAudioButton() {

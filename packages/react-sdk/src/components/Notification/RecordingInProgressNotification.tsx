@@ -1,4 +1,5 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useState } from 'react';
 import { useToggleCallRecording } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import { Notification } from './Notification';

@@ -6,7 +6,8 @@ import {
   readPreferences,
   writePreferences,
 } from '../devicePersistence';
-import { createLocalStorageMock, LocalStorageMock } from './mocks';
+import type { LocalStorageMock } from './mocks';
+import { createLocalStorageMock } from './mocks';
 
 const storageKey = '@test/device-preferences';
 

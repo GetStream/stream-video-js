@@ -1,4 +1,4 @@
-import { User } from '@stream-io/video-react-native-sdk';
+import type { User } from '@stream-io/video-react-native-sdk';
 import { router } from 'expo-router';
 
 export class StaticNavigationService {

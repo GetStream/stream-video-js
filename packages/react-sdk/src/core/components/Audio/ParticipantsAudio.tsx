@@ -1,5 +1,6 @@
-import { ComponentProps, Fragment } from 'react';
-import { StreamVideoParticipant } from '@stream-io/video-client';
+import type { ComponentProps } from 'react';
+import { Fragment } from 'react';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import { Audio } from './Audio';
 
 export type ParticipantsAudioProps = {

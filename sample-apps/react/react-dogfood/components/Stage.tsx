@@ -25,7 +25,7 @@ export const Stage = ({
     <SelectedComponent
       {...props}
       // @ts-expect-error - TS doesn't know about the groupSize prop
-      // eslint-disable-next-line react/prop-types
+
       groupSize={!groupSize || groupSize > 16 ? props?.groupSize : groupSize}
     />
   );

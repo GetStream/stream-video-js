@@ -1,7 +1,8 @@
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
-  useIsCallLive,
   useIsCallHLSBroadcastingInProgress,
+  useIsCallLive,
 } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { FollowerCount } from '../LivestreamTopView/FollowerCount';

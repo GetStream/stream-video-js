@@ -10,7 +10,7 @@ import { StreamClient } from '../../coordinator/connection/client';
 import { ClientEventReporter } from '../../reporting';
 import { generateUUIDv4 } from '../../coordinator/connection/utils';
 import { CallingState, ClientState } from '../../store';
-import { CallSettingsResponse } from '../../gen/coordinator';
+import type { CallSettingsResponse } from '../../gen/coordinator';
 
 const TIMEOUT_MS = 30_000;
 

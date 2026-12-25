@@ -1,9 +1,6 @@
-import { NextRouter } from 'next/router';
-import {
-  Call,
-  PreferredCodec,
-  EncryptionManager,
-} from '@stream-io/video-react-sdk';
+import type { NextRouter } from 'next/router';
+import type { Call, PreferredCodec } from '@stream-io/video-react-sdk';
+import { EncryptionManager } from '@stream-io/video-react-sdk';
 import { deriveKeyFromPassphrase, SHARED_KEY_INDEX } from './e2ee';
 
 export const getQueryConfigParams = (query: NextRouter['query']) => {

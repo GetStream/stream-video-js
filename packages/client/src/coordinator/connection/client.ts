@@ -1,10 +1,10 @@
-import axios, {
+import type {
   AxiosError,
-  AxiosHeaders,
   AxiosInstance,
   AxiosRequestConfig,
   AxiosResponse,
 } from 'axios';
+import axios, { AxiosHeaders } from 'axios';
 import https from 'https';
 import { CoordinatorSocket, NetworkMonitor, TokenManager } from '@stream-io/ws';
 import {
@@ -24,25 +24,26 @@ import {
   type VideoCoordinatorSocket,
 } from './socket';
 import { getUserFromToken } from './signing';
-import {
+import type {
   AllClientEvents,
   AllClientEventTypes,
   APIErrorResponse,
   ClientEventListener,
   ConnectAPIResponse,
-  ErrorFromResponse,
   StreamClientOptions,
   StreamVideoEvent,
   TokenOrProvider,
   User,
   UserWithId,
 } from './types';
+import { ErrorFromResponse } from './types';
 import { getLocationHint } from './location';
 import { stringifyQueryParams } from './query-params';
 import { buildRequestMetadata } from './api-client';
 import type { ConnectedEvent } from '../../gen/coordinator';
 import type { CreateGuestRequest, CreateGuestResponse } from '../../gen/shims';
-import { ScopedLogger, videoLoggerSystem } from '../../logger';
+import type { ScopedLogger } from '../../logger';
+import { videoLoggerSystem } from '../../logger';
 import { getTimers } from '../../timers';
 import { isReactNative } from '../../helpers/platforms';
 
@@ -676,8 +677,8 @@ export class StreamClient {
           message: `Stream error code ${responseData.code}: ${responseData.message}`,
           code: responseData.code ?? null,
           unrecoverable: responseData.unrecoverable ?? null,
-          response: response,
-          status: status,
+          response,
+          status,
           metadata: buildRequestMetadata(response),
         });
       }

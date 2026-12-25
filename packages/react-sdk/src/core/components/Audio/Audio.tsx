@@ -1,5 +1,6 @@
-import { ComponentPropsWithoutRef, memo, useEffect, useState } from 'react';
-import {
+import type { ComponentPropsWithoutRef } from 'react';
+import { memo, useEffect, useState } from 'react';
+import type {
   AudioTrackType,
   StreamVideoParticipant,
 } from '@stream-io/video-client';

@@ -1,11 +1,11 @@
 import { forwardRef } from 'react';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   CompositeButton,
   Icon,
   MenuToggle,
   MenuVisualType,
-  ToggleMenuButtonProps,
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 

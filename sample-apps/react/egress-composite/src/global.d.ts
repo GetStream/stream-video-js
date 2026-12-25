@@ -1,5 +1,5 @@
-import { Call, StreamVideoClient } from '@stream-io/video-react-sdk';
-import { ConfigurationValue } from './ConfigurationContext';
+import type { Call, StreamVideoClient } from '@stream-io/video-react-sdk';
+import type { ConfigurationValue } from './ConfigurationContext';
 
 declare global {
   interface Window {

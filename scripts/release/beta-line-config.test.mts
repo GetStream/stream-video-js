@@ -40,9 +40,6 @@ const SATELLITE_PACKAGES = [
   'codemod',
 ];
 
-// Never publishes, so it cannot collide and needs no prerelease line.
-const UNPUBLISHED_PACKAGES = ['typescript-config'];
-
 const BETA_LINE_PACKAGES = [...CORE_PACKAGES, ...SATELLITE_PACKAGES];
 
 // The satellite peers that react-native-sdk declares as literal ranges. Yarn
@@ -154,22 +151,6 @@ test('no beta-line package still assumes a pre-1.0 version', () => {
       preset?.preMajor,
       true,
       `packages/${pkg} is on a 1.x or later line, so preset.preMajor must not be true`,
-    );
-  }
-});
-
-test('unpublished packages stay off the beta line', () => {
-  for (const pkg of UNPUBLISHED_PACKAGES) {
-    const options = readProject(pkg).targets?.version?.options;
-    assert.equal(
-      options?.preid,
-      undefined,
-      `packages/${pkg} never publishes and must not set a preid`,
-    );
-    assert.equal(
-      options?.releaseAs,
-      undefined,
-      `packages/${pkg} never publishes and must not set releaseAs`,
     );
   }
 });

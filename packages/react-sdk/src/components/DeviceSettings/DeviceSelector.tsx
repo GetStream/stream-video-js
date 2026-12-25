@@ -1,12 +1,13 @@
 import clsx from 'clsx';
-import {
+import type {
   ChangeEventHandler,
   ComponentType,
   PropsWithChildren,
-  useCallback,
 } from 'react';
+import { useCallback } from 'react';
 
-import { DeviceListItem, useDeviceList } from '../../hooks';
+import type { DeviceListItem } from '../../hooks';
+import { useDeviceList } from '../../hooks';
 import { DropDownSelect, DropDownSelectOption } from '../DropdownSelect';
 import { useMenuContext } from '../Menu';
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { PermissionRequestEvent } from '@stream-io/video-react-sdk';
 import {
   OwnCapability,
-  PermissionRequestEvent,
   useCall,
   useHasPermissions,
 } from '@stream-io/video-react-sdk';

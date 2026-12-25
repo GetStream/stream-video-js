@@ -1,16 +1,15 @@
-import React from 'react';
+import type { ImageURISource } from 'react-native';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
   Image,
-  ImageURISource,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
+import type { BlurIntensity } from '@stream-io/video-react-native-sdk';
 import {
   useBackgroundFilters,
-  BlurIntensity,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { useCustomVideoFilters } from './CustomFilters';

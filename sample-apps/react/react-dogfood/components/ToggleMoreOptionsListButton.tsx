@@ -1,5 +1,6 @@
 import { forwardRef, type ReactNode } from 'react';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   CompositeButton,
   defaultReactions,
@@ -7,7 +8,6 @@ import {
   Icon,
   MenuToggle,
   MenuVisualType,
-  ToggleMenuButtonProps,
 } from '@stream-io/video-react-sdk';
 
 import { Feedback } from './Feedback/Feedback';

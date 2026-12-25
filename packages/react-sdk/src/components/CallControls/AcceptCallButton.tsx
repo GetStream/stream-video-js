@@ -1,4 +1,5 @@
-import { MouseEventHandler, useCallback } from 'react';
+import type { MouseEventHandler } from 'react';
+import { useCallback } from 'react';
 import { IconButton } from '../Button';
 import { useCall } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';

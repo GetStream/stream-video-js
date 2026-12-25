@@ -1,19 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ViewStyle } from 'react-native';
 import {
   Image,
   KeyboardAvoidingView,
   StyleSheet,
   Text,
   View,
-  ViewStyle,
 } from 'react-native';
 import {
   useAppGlobalStoreSetState,
   useAppGlobalStoreValue,
 } from '../../contexts/AppContext';
 import { randomId } from '../../modules/helpers/randomId';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { MeetingStackParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { MeetingStackParamList } from '../../../types';
 import { TextInput } from '../../components/TextInput';
 import { deeplinkCall$ } from '../../hooks/useDeepLinkEffect';
 import { MeetingEncryptionSetup } from '../../components/MeetingEncryptionSetup';

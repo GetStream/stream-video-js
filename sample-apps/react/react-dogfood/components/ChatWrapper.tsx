@@ -1,5 +1,5 @@
-import { PropsWithChildren } from 'react';
-import { StreamChat } from 'stream-chat';
+import type { PropsWithChildren } from 'react';
+import type { StreamChat } from 'stream-chat';
 import { Chat } from 'stream-chat-react';
 import { useAppI18n } from '../hooks/useAppI18n';
 import { useSettings } from '../context/SettingsContext';

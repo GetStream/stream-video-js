@@ -139,7 +139,7 @@ export class ExpoVideoPlayer extends BaseHlsPlayer<ExpoVideoPlayerSnapshot> {
     return { uri: this.playlistUrl, contentType: 'hls' };
   }
 
-  protected startMedia = () => {
+  protected override startMedia = () => {
     const createVideoPlayer = getExpoVideoLib()?.createVideoPlayer;
     if (!createVideoPlayer) {
       this.playbackError('other', 'other expo: expo-video is not installed');
@@ -174,7 +174,7 @@ export class ExpoVideoPlayer extends BaseHlsPlayer<ExpoVideoPlayerSnapshot> {
     if (!this.isPaused) videoPlayer.play();
   };
 
-  protected pauseMedia = (paused: boolean) => {
+  protected override pauseMedia = (paused: boolean) => {
     const { videoPlayer } = this.getSnapshot();
     if (!videoPlayer) return;
     if (paused) {

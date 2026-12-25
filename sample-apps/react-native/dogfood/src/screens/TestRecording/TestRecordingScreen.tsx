@@ -1,22 +1,22 @@
+import type { Call } from '@stream-io/video-react-native-sdk';
 import {
-  Call,
   CallingState,
   StreamCall,
   useCall,
+  useCallCallingState,
   useLoopbackRecording,
   useStreamVideoClient,
   useTheme,
-  useCallCallingState,
 } from '@stream-io/video-react-native-sdk';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { TestRecordingStackParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { TestRecordingStackParamList } from '../../../types';
 import { randomId } from '../../modules/helpers/randomId';
 import {
+  InlineCallStats,
   LoopbackPanel,
   RecordingControls,
-  InlineCallStats,
 } from './components';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 

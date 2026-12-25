@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { type LobbyProps } from './Lobby';
+import { useState } from 'react';
+import type { LobbyProps } from './Lobby';
 import { useCall } from '@stream-io/video-react-bindings';
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { Button } from '../../utility/Button';

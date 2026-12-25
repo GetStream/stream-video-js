@@ -1,4 +1,4 @@
-import { StreamVideoParticipant } from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import { CallParticipantListingItem } from './CallParticipantListingItem';
 
 export type CallParticipantListingProps = {

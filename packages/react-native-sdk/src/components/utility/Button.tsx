@@ -1,16 +1,15 @@
-import React from 'react';
+import type React from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 import {
   Pressable,
   type PressableProps,
-  StyleProp,
   StyleSheet,
   Text,
   View,
   type ViewProps,
-  ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { type BaseButtonSizes, type BaseButtonVariants } from '../../theme';
+import type { BaseButtonSizes, BaseButtonVariants } from '../../theme';
 
 interface ButtonProps {
   /**

@@ -1,4 +1,5 @@
-import { PropsWithChildren, useCallback, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useCallback, useState } from 'react';
 import { Notification, useCallStatsReport } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
 

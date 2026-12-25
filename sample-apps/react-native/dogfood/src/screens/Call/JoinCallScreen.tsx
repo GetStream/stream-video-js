@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { ViewStyle } from 'react-native';
 import {
   Alert,
   Image,
@@ -10,13 +11,12 @@ import {
   StyleSheet,
   Text,
   View,
-  ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useAppGlobalStoreValue } from '../../contexts/AppContext';
+import type { MemberRequest } from '@stream-io/video-react-native-sdk';
 import {
-  MemberRequest,
   useStreamVideoClient,
   useTheme,
 } from '@stream-io/video-react-native-sdk';

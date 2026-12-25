@@ -1,4 +1,5 @@
-import { StreamVideoClient, videoLoggerSystem } from '@stream-io/video-client';
+import type { StreamVideoClient } from '@stream-io/video-client';
+import { videoLoggerSystem } from '@stream-io/video-client';
 import { AppState, Platform } from 'react-native';
 import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import { getCallingxLibIfAvailable } from './libs';

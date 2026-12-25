@@ -1,17 +1,16 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
+import type { Call, SfuModels } from '@stream-io/video-client';
 import {
-  Call,
   CallingState,
   DebounceType,
   hasScreenShare,
   hasVideo,
-  SfuModels,
   type StreamVideoParticipant,
   type VideoTrackType,
 } from '@stream-io/video-client';
+import type { BehaviorSubject } from 'rxjs';
 import {
-  BehaviorSubject,
   combineLatest,
   distinctUntilChanged,
   distinctUntilKeyChanged,

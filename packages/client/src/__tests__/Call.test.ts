@@ -1,21 +1,14 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  MockInstance,
-  vi,
-} from 'vitest';
+import type { MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { StreamVideoClient } from '../StreamVideoClient';
 import 'dotenv/config';
 import { StreamClient } from '@stream-io/node-sdk';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { CallingState } from '../store';
-import { Dispatcher } from '../rtc';
-import { Call } from '../Call';
-import { StreamVideoParticipant } from '../types';
+import type { Dispatcher } from '../rtc';
+import type { Call } from '../Call';
+import type { StreamVideoParticipant } from '../types';
 import { TrackType } from '../gen/video/sfu/models/models';
 import type { E2EEManager } from '../rtc/e2ee/E2EEManager';
 import { nowNs } from '../helpers/time';

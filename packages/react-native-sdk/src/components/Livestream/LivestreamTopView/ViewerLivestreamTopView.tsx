@@ -1,11 +1,6 @@
-import React from 'react';
-import {
-  StyleProp,
-  StyleSheet,
-  ViewStyle,
-  View,
-  type ViewProps,
-} from 'react-native';
+import type React from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
+import { StyleSheet, View, type ViewProps } from 'react-native';
 import {
   DurationBadge as DefaultDurationBadge,
   type DurationBadgeProps,

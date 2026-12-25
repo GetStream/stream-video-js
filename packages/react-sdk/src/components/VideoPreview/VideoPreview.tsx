@@ -1,9 +1,10 @@
-import { ComponentType, useEffect, useState } from 'react';
+import type { ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { createSoundDetector } from '@stream-io/video-client';
 import {
-  useMicrophoneState,
   useCameraState,
+  useMicrophoneState,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import { BaseVideo } from '../../core/components/Video';

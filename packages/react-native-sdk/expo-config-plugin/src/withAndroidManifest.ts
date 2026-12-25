@@ -3,7 +3,7 @@ import {
   type ConfigPlugin,
   withAndroidManifest,
 } from '@expo/config-plugins';
-import { type ConfigProps } from './common/types';
+import type { ConfigProps } from './common/types';
 
 const { getMainActivityOrThrow } = AndroidConfig.Manifest;
 

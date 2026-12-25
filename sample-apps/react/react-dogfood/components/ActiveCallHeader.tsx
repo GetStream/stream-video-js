@@ -1,29 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { TimestampNS } from '@stream-io/video-react-sdk';
 import {
-  convertTimestampToDate,
   CallingState,
   CancelCallConfirmButton,
+  convertTimestampToDate,
   humanize,
   Icon,
   Notification,
-  WithTooltip,
-  TimestampNS,
-  useCallStatsReport,
-  useE2eeEnabled,
-  useParticipants,
-  useParticipantCount,
   useCallCallingState,
   useCallSession,
-  useIsCallRecordingInProgress,
-  useIsCallRawRecordingInProgress,
+  useCallStatsReport,
+  useE2eeEnabled,
   useIsCallIndividualRecordingInProgress,
+  useIsCallRawRecordingInProgress,
+  useIsCallRecordingInProgress,
+  useParticipantCount,
+  useParticipants,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
 
 import { CallHeaderTitle } from './CallHeaderTitle';
 import { ToggleSettingsTabModal } from './Settings/SettingsTabModal';
 import { ToggleDocumentationButton } from './ToggleDocumentationButton';
-import { LayoutSelectorProps } from './LayoutSelector';
+import type { LayoutSelectorProps } from './LayoutSelector';
 import { LockIcon } from './LockIcon';
 import {
   useIsDemoEnvironment,
@@ -183,8 +183,8 @@ export const ActiveCallHeader = ({
         <div className="rd__call-header__settings">
           <ToggleSettingsTabModal
             layoutProps={{
-              selectedLayout: selectedLayout,
-              onMenuItemClick: onMenuItemClick,
+              selectedLayout,
+              onMenuItemClick,
             }}
             tabModalProps={{ inMeeting: true }}
           />

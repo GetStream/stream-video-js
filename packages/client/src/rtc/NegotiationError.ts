@@ -1,4 +1,4 @@
-import { Error as SfuError } from '../gen/video/sfu/models/models';
+import type { Error as SfuError } from '../gen/video/sfu/models/models';
 
 /**
  * NegotiationError is thrown when there is an error during the negotiation process.

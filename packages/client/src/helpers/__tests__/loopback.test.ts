@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BehaviorSubject } from 'rxjs';
 import { fromPartial } from '@total-typescript/shoehorn';
 import {
+  clampLoopbackRecordingDuration,
   DEFAULT_LOOPBACK_RECORDING_DURATION_MS,
+  getLoopbackStreams,
+  getLoopbackTracks,
   LoopbackStreamsTimeoutError,
   MAX_LOOPBACK_RECORDING_DURATION_MS,
   MIN_LOOPBACK_RECORDING_DURATION_MS,
-  clampLoopbackRecordingDuration,
-  getLoopbackStreams,
-  getLoopbackTracks,
   waitForLoopbackStreams,
   withLoopbackAudioEnabled,
 } from '../loopback';

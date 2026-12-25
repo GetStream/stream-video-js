@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -14,9 +14,9 @@ import {
   useChatContext,
 } from 'stream-chat-react-native';
 import { AuthenticationProgress } from '../../components/AuthenticatingProgress';
-import { Channel as ChannelType } from 'stream-chat';
-import { MeetingStackParamList } from '../../../types';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { Channel as ChannelType } from 'stream-chat';
+import type { MeetingStackParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import {

@@ -1,16 +1,18 @@
 import clsx from 'clsx';
-import { MenuToggle, ToggleMenuButtonProps } from '../Menu';
-import {
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle } from '../Menu';
+import type {
   ComponentProps,
   ComponentType,
-  forwardRef,
   PropsWithChildren,
   ReactElement,
 } from 'react';
-import { Placement } from '@floating-ui/react';
+import { forwardRef } from 'react';
+import type { Placement } from '@floating-ui/react';
 import { useI18n } from '../../i18n';
 
-import { Button, ButtonAppearance, ButtonSize, ButtonVariant } from './Button';
+import type { ButtonAppearance, ButtonSize, ButtonVariant } from './Button';
+import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { isComponentType } from '../../utilities';
 

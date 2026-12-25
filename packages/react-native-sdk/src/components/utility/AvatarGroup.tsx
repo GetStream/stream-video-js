@@ -1,11 +1,11 @@
-import { View, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Avatar, type AvatarUser } from './Avatar';
 import { useTheme } from '../../contexts';
 import { Z_INDEX } from '../../constants';
-import {
-  type AvatarGroupPosition,
-  type AvatarGroupSize,
-  type AvatarGroupStyle,
+import type {
+  AvatarGroupPosition,
+  AvatarGroupSize,
+  AvatarGroupStyle,
 } from '../../theme';
 
 export type AvatarGroupProps = {
@@ -50,7 +50,7 @@ export const AvatarGroup = ({ users, size = '2xl' }: AvatarGroupProps) => {
     return <Avatar user={usersToShow[0]!} size={size} />;
   }
 
-  if (usersToShow.length == 2) {
+  if (usersToShow.length === 2) {
     return (
       <View style={[styles.container, avatarGroup.container[size]]}>
         <Avatar
@@ -65,7 +65,7 @@ export const AvatarGroup = ({ users, size = '2xl' }: AvatarGroupProps) => {
     );
   }
 
-  if (usersToShow.length == 3) {
+  if (usersToShow.length === 3) {
     return (
       <View style={[styles.container, avatarGroup.container[size]]}>
         <Avatar
@@ -84,7 +84,7 @@ export const AvatarGroup = ({ users, size = '2xl' }: AvatarGroupProps) => {
     );
   }
 
-  if (usersToShow.length == 4) {
+  if (usersToShow.length === 4) {
     return (
       <View style={[styles.container, avatarGroup.container[size]]}>
         <Avatar

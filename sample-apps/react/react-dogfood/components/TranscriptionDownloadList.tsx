@@ -1,4 +1,5 @@
-import { CallTranscription, Icon } from '@stream-io/video-react-sdk';
+import type { CallTranscription } from '@stream-io/video-react-sdk';
+import { Icon } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
 
 /**

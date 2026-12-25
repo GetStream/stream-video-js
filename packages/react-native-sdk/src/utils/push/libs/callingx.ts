@@ -1,4 +1,4 @@
-import { StreamVideoConfig } from '../../StreamVideoRN/types';
+import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 
 export type RNCallingxType =
   import('@stream-io/react-native-callingx').ICallingxModule;

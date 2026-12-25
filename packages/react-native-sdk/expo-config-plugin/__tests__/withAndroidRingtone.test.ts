@@ -1,7 +1,7 @@
 import withAndroidRingtone from '../src/withCallResources/withAndroidRingtone';
 import { normalizeAndroidResourceName } from '../src/withCallResources/withAndroidRingtone';
-import { ExpoConfig } from '@expo/config-types';
-import { ConfigProps } from '../src/common/types';
+import type { ExpoConfig } from '@expo/config-types';
+import type { ConfigProps } from '../src/common/types';
 import * as fs from 'fs';
 
 interface CustomExpoConfig extends ExpoConfig {

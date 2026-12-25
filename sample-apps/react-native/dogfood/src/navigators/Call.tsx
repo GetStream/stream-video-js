@@ -1,8 +1,8 @@
-import React, { useEffect, useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import JoinCallScreen from '../screens/Call/JoinCallScreen';
 
+import type { Call as StreamCallType } from '@stream-io/video-react-native-sdk';
 import {
-  Call as StreamCallType,
   CallingState,
   RingingCallContent,
   StreamCall,
@@ -10,7 +10,7 @@ import {
 } from '@stream-io/video-react-native-sdk';
 import { StyleSheet, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { CallStackParamList } from '../../types';
+import type { CallStackParamList } from '../../types';
 import { NavigationHeader } from '../components/NavigationHeader';
 import { useOrientation } from '../hooks/useOrientation';
 import { ActiveCall } from '../components/ActiveCall';

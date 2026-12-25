@@ -1,16 +1,18 @@
-import { Observable, of } from 'rxjs';
+import type { Observable } from 'rxjs';
+import { of } from 'rxjs';
 import {
   AudioDeviceManager,
   createAudioConstraints,
 } from './AudioDeviceManager';
 import { ScreenShareState } from './ScreenShareState';
-import { Call } from '../Call';
-import { AudioBitrateProfile, TrackType } from '../gen/video/sfu/models/models';
+import type { Call } from '../Call';
+import type { AudioBitrateProfile } from '../gen/video/sfu/models/models';
+import { TrackType } from '../gen/video/sfu/models/models';
 import { getScreenShareStream } from './devices';
-import { ScreenShareSettings } from '../types';
+import type { ScreenShareSettings } from '../types';
 import { createSubscription } from '../store/rxUtils';
 import { normalize } from './devicePersistence';
-import { TrackPublishOptions } from '../rtc';
+import type { TrackPublishOptions } from '../rtc';
 import { getCallExtraOpts } from '../helpers/extraOpts';
 
 export class ScreenShareManager extends AudioDeviceManager<

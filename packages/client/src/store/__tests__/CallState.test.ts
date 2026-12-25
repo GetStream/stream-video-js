@@ -3,10 +3,17 @@ import { dateToNs, msToNs } from '../../helpers/time';
 import { describe, expect, it, vi } from 'vitest';
 import { anyNumber } from 'vitest-mock-extended';
 import { fromPartial } from '@total-typescript/shoehorn';
-import { StreamVideoParticipant, VisibilityState } from '../../types';
+import type { StreamVideoParticipant } from '../../types';
+import { VisibilityState } from '../../types';
 import { CallingState } from '../CallingState';
 import { CallState } from '../CallState';
-import type { VideoEvent } from '../../gen/coordinator';
+import type {
+  CallAcceptedEvent,
+  CallEndedEvent,
+  CallUpdatedEvent,
+  MemberResponse,
+  VideoEvent,
+} from '../../gen/coordinator';
 import {
   type CallState as SfuCallState,
   TrackType,
@@ -22,13 +29,7 @@ import {
   publishingVideo,
   screenSharing,
 } from '../../sorting';
-import {
-  CallAcceptedEvent,
-  CallEndedEvent,
-  CallUpdatedEvent,
-  MemberResponse,
-  OwnCapability,
-} from '../../gen/coordinator';
+import { OwnCapability } from '../../gen/coordinator';
 import type { GetCallRingStateResponse } from '../../gen/coordinator';
 import * as TestData from '../../sorting/__tests__/participant-data';
 

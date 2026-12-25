@@ -3,15 +3,12 @@ import { ApiClient } from '../../coordinator/connection/api-client';
 import { describe, expect, it, vi } from 'vitest';
 import { CallingState, ClientState } from '../../store';
 import { watchCallEnded, watchSfuCallEnded } from '../call';
-import {
-  CallEndedEvent,
-  OwnCapability,
-  RejectCallResponse,
-} from '../../gen/coordinator';
+import type { CallEndedEvent, RejectCallResponse } from '../../gen/coordinator';
+import { OwnCapability } from '../../gen/coordinator';
 import { Call } from '../../Call';
 import { StreamClient } from '../../coordinator/connection/client';
 import { ClientEventReporter } from '../../reporting';
-import { SfuEvent } from '../../gen/video/sfu/event/events';
+import type { SfuEvent } from '../../gen/video/sfu/event/events';
 import { CallEndedReason } from '../../gen/video/sfu/models/models';
 import type { StreamResponse } from '../../coordinator/connection/api-client';
 import { fromPartial } from '@total-typescript/shoehorn';

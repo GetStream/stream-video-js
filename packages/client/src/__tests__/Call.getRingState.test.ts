@@ -9,7 +9,7 @@ import { StreamClient } from '../coordinator/connection/client';
 import { ClientEventReporter } from '../reporting';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { ClientState } from '../store';
-import { CallSessionResponse } from '../gen/coordinator';
+import type { CallSessionResponse } from '../gen/coordinator';
 import { dateToNs } from '../helpers/time';
 
 describe('Call.getRingState', () => {

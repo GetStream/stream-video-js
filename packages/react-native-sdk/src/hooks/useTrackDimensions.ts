@@ -1,6 +1,6 @@
-import {
-  type StreamVideoParticipant,
-  type VideoTrackType,
+import type {
+  StreamVideoParticipant,
+  VideoTrackType,
 } from '@stream-io/video-client';
 import { useEffect, useState } from 'react';
 import { NativeEventEmitter, NativeModules } from 'react-native';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useChatContext } from 'stream-chat-react-native';
-import { Channel as ChannelType, EventHandler } from 'stream-chat';
+import type { Channel as ChannelType, EventHandler } from 'stream-chat';
 import { useCall } from '@stream-io/video-react-native-sdk';
 
 /**

@@ -1,10 +1,7 @@
-import React, { type PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 import { act, renderHook } from '@testing-library/react-native';
-import {
-  Call,
-  CallSettingsResponse,
-  OwnCapability,
-} from '@stream-io/video-client';
+import type { Call, CallSettingsResponse } from '@stream-io/video-client';
+import { OwnCapability } from '@stream-io/video-client';
 import { StreamCallProvider } from '@stream-io/video-react-bindings';
 import { useRequestPermission } from '../../src';
 import { mockClientWithUser } from '../mocks/client';

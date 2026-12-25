@@ -1,6 +1,6 @@
 import { useCall, useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { ValuePoller } from './ValuePoller';
-import { ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { TransportDiagram } from './TransportDiagram';
 
 export function ConnectivityDash() {

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LoopbackRecordingState } from '@stream-io/video-react-native-sdk';
 import { useTheme } from '@stream-io/video-react-native-sdk/src/contexts/ThemeContext';

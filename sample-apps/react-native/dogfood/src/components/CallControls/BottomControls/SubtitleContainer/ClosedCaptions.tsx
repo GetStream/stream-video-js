@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
-  useTheme,
   useCallClosedCaptions,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 
 export const ClosedCaptions = () => {

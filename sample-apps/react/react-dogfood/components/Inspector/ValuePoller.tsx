@@ -1,10 +1,5 @@
-import {
-  CSSProperties,
-  ElementType,
-  ReactNode,
-  useEffect,
-  useRef,
-} from 'react';
+import type { CSSProperties, ElementType, ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import useSWR from 'swr';
 
 export function useValuePoller<T>(

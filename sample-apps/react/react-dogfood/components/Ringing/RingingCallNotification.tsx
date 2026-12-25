@@ -4,10 +4,10 @@ import {
   Notification,
   StreamCall,
   useCall,
-  useCalls,
-  useConnectedUser,
   useCallMembers,
+  useCalls,
   useCallSession,
+  useConnectedUser,
 } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
 import { useEffect, useRef } from 'react';

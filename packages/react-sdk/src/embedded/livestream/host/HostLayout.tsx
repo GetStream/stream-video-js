@@ -3,8 +3,8 @@ import clsx from 'clsx';
 import { OwnCapability } from '@stream-io/video-client';
 import {
   Restricted,
-  useParticipantCount,
   useCallSession,
+  useParticipantCount,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import { useLayout } from '../../hooks';

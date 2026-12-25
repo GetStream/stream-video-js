@@ -1,11 +1,12 @@
-import React from 'react';
+import type React from 'react';
 import { hasScreenShare } from '@stream-io/video-client';
 import {
   useCall,
-  useParticipants,
   useHasOngoingScreenShare,
+  useParticipants,
 } from '@stream-io/video-react-bindings';
-import { StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
+import type { StyleProp } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { usePaginatedLayoutSortPreset } from '../../../hooks/usePaginatedLayoutSortPreset';
 import { useTheme } from '../../../contexts';
 import {

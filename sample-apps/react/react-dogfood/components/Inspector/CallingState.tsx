@@ -1,5 +1,5 @@
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   StreamCall,
   useCall,
   useCallCallingState,

@@ -1,4 +1,4 @@
-import { TrackType } from '../gen/video/sfu/models/models';
+import type { TrackType } from '../gen/video/sfu/models/models';
 
 export type CameraStats = {
   frameHeight?: number;

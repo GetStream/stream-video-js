@@ -3,7 +3,7 @@ import { DeviceManagerState } from './DeviceManagerState';
 import { isReactNative } from '../helpers/platforms';
 import { getVideoBrowserPermission } from './devices';
 import { RxUtils } from '../store';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 
 export type CameraDirection = 'front' | 'back' | undefined;
 

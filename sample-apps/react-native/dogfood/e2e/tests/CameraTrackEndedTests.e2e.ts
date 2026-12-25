@@ -1,4 +1,4 @@
-import { describe, expect as jestExpect, it } from '@jest/globals';
+import { describe, it, expect as jestExpect } from '@jest/globals';
 
 import { Options, UserControls } from '../robots';
 import {

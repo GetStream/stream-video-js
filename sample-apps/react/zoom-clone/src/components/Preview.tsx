@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  createSoundDetector,
   DeviceSettings,
   IconButton,
-  VideoPreview,
-  createSoundDetector,
-  useMicrophoneState,
   useCameraState,
+  useMicrophoneState,
+  VideoPreview,
 } from '@stream-io/video-react-sdk';
 
 export const Preview = {

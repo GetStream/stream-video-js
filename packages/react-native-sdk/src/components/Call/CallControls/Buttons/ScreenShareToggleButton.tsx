@@ -1,11 +1,11 @@
-import React, { useRef } from 'react';
+import { useRef } from 'react';
 import { Platform } from 'react-native';
 import { ScreenCapturePickerView } from '@stream-io/react-native-webrtc';
-import { ScreenShare, ControlButtonIcon } from '../../../../icons';
+import { ControlButtonIcon, ScreenShare } from '../../../../icons';
 import { useTheme } from '../../../../contexts/ThemeContext';
 import {
-  useScreenShareButton,
   type ScreenShareOptions,
+  useScreenShareButton,
 } from '../../../../hooks/useScreenShareButton';
 import { CallControlsButton } from './CallControlsButton';
 

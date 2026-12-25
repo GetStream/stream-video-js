@@ -1,13 +1,13 @@
-import {
+import type {
   AudioBitrateProfile,
   PeerType,
   PublishOption,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
-import { StreamSfuClient } from '../StreamSfuClient';
-import { CallState } from '../store';
-import { Dispatcher } from './Dispatcher';
+import type { StreamSfuClient } from '../StreamSfuClient';
+import type { CallState } from '../store';
+import type { Dispatcher } from './Dispatcher';
 import type { OptimalVideoLayer } from './layers';
 import type { ClientPublishOptions, ScreenShareSettings } from '../types';
 import type { E2EEManager } from './e2ee/E2EEManager';

@@ -1,12 +1,9 @@
-import React from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import { Z_INDEX } from '../../../constants';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { CallDurationIndicator } from '../../utility/CallDurationIndicator';
-import {
-  HangUpCallButton,
-  HangUpCallButtonProps,
-} from './Buttons/HangupCallButton';
+import type { HangUpCallButtonProps } from './Buttons/HangupCallButton';
+import { HangUpCallButton } from './Buttons/HangupCallButton';
 import { ToggleCameraFaceButton } from './Buttons/ToggleCameraFaceButton';
 
 /**

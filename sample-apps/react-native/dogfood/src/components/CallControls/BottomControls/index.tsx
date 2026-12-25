@@ -4,8 +4,9 @@ import {
   ToggleVideoPublishingButton,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, { useEffect, useMemo, useState } from 'react';
-import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { MoreActionsButton } from '../MoreActionsButton';
 import { ParticipantsButton } from './ParticipantsButton';
 import { ChatButton } from './ChatButton';

@@ -1,4 +1,4 @@
-import React, {
+import {
   type PropsWithChildren,
   useCallback,
   useContext,
@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { MediaStream } from '@stream-io/react-native-webrtc';
+import type { MediaStream } from '@stream-io/react-native-webrtc';
 import { useCall } from '@stream-io/video-react-bindings';
 import { Image, Platform } from 'react-native';
 import {

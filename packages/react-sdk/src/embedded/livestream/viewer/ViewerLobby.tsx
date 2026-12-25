@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
-  useCallStartsAt,
   useCallEndedAt,
-  useHasPermissions,
-  useParticipantCount,
-  useIsCallLive,
   useCallSettings,
+  useCallStartsAt,
+  useHasPermissions,
+  useIsCallLive,
+  useParticipantCount,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import { Button, Icon } from '../../../components';

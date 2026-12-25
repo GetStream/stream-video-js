@@ -1,15 +1,11 @@
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import {
-  StreamVideoParticipant,
   videoLoggerSystem,
   type VideoTrackType,
 } from '@stream-io/video-client';
-import React, {
-  createContext,
-  useContext,
-  RefObject,
-  useCallback,
-  useMemo,
-} from 'react';
+import type { RefObject } from 'react';
+import type React from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import { findNodeHandle, Platform } from 'react-native';
 import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
 

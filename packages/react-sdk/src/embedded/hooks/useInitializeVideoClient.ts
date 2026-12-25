@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  LogLevel,
-  StreamVideoClient,
-  TokenProvider,
-  User,
-} from '@stream-io/video-client';
+import type { LogLevel, TokenProvider, User } from '@stream-io/video-client';
+import { StreamVideoClient } from '@stream-io/video-client';
 import type { EmbeddedUser } from '../types';
 
 export interface UseInitializeVideoClientProps {

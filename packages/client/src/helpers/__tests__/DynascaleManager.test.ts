@@ -6,6 +6,7 @@ import { ApiClient } from '../../coordinator/connection/api-client';
 
 import '../../rtc/__tests__/mocks/webrtc.mocks';
 
+import type { Mock } from 'vitest';
 import {
   afterAll,
   afterEach,
@@ -13,10 +14,9 @@ import {
   describe,
   expect,
   it,
-  Mock,
   vi,
 } from 'vitest';
-import { DynascaleManager } from '../DynascaleManager';
+import type { DynascaleManager } from '../DynascaleManager';
 import { sharedAudioContext } from '../SharedAudioContext';
 import { Call } from '../../Call';
 import { StreamClient } from '../../coordinator/connection/client';

@@ -1,9 +1,9 @@
 import type {
-  StreamVideoClient,
   Call,
   EncryptionSettingsResponse,
   KeyStateReport,
   PerfReport,
+  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 
 // AV1 is deliberately excluded: it has no E2EE framing scheme, so the worker

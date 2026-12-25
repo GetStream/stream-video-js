@@ -1,5 +1,6 @@
-import { createContext, PropsWithChildren, useContext } from 'react';
-import { Call } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext } from 'react';
+import type { Call } from '@stream-io/video-client';
 import { SdkErrorObserver } from './SdkErrorObserver';
 
 const StreamCallContext = createContext<Call | undefined>(undefined);

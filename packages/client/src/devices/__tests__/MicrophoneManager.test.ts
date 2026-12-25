@@ -1,6 +1,7 @@
 import { VideoApi } from '../../gen/coordinator/video/VideoApi';
 import { ApiClient } from '../../coordinator/connection/api-client';
-import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
+import type { Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { NoiseCancellationStub } from './NoiseCancellationStub';
 import { Call } from '../../Call';
@@ -27,14 +28,10 @@ import { setupAudioContextMock } from './web-audio.mocks';
 import { getAudioStream } from '../devices';
 import { MicrophoneManager } from '../MicrophoneManager';
 import { of } from 'rxjs';
-import {
-  createSoundDetector,
-  SoundStateChangeHandler,
-} from '../../helpers/sound-detector';
-import {
-  createNoAudioDetector,
-  NoAudioDetectorOptions,
-} from '../../helpers/no-audio-detector';
+import type { SoundStateChangeHandler } from '../../helpers/sound-detector';
+import { createSoundDetector } from '../../helpers/sound-detector';
+import type { NoAudioDetectorOptions } from '../../helpers/no-audio-detector';
+import { createNoAudioDetector } from '../../helpers/no-audio-detector';
 import { PermissionsContext } from '../../permissions';
 import { Tracer } from '../../stats';
 import { settled, withoutConcurrency } from '../../helpers/concurrency';

@@ -1,11 +1,12 @@
+import type { AudioDeviceEndpointType } from '@stream-io/video-react-native-sdk';
 import {
-  AudioDeviceEndpointType,
   callManager,
   useAudioDeviceStatus,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
   Easing,

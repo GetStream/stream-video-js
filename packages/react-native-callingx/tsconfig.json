@@ -1,5 +1,8 @@
 {
-  "extends": "@stream-io/typescript-config/library-rn.json",
+  "extends": [
+    "@stream-io/js-config/tsconfig/library-rn.json",
+    "@stream-io/js-config/tsconfig/strictest.json"
+  ],
   "include": ["src"],
   "compilerOptions": {
     "rootDir": ".",
@@ -7,7 +10,6 @@
       "react-native-callingx": ["./src/index"]
     },
     "customConditions": ["react-native-strict-api"],
-    "noEmit": true,
-    "verbatimModuleSyntax": true
+    "noEmit": true
   }
 }

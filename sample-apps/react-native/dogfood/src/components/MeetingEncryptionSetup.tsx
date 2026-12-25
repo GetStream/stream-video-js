@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import { LockIcon } from './LockIcon';

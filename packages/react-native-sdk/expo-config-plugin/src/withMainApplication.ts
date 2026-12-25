@@ -3,7 +3,7 @@ import {
   addImports,
   appendContentsInsideDeclarationBlock,
 } from '@expo/config-plugins/build/android/codeMod';
-import { type ConfigProps } from './common/types';
+import type { ConfigProps } from './common/types';
 
 const withStreamVideoReactNativeSDKMainApplication: ConfigPlugin<
   ConfigProps

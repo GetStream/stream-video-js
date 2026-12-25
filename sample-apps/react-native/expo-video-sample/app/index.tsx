@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import {
-  StyleSheet,
+  Alert,
+  KeyboardAvoidingView,
   PermissionsAndroid,
   Platform,
   ScrollView,
-  KeyboardAvoidingView,
-  Alert,
+  StyleSheet,
 } from 'react-native';
 import { useCalls } from '@stream-io/video-react-native-sdk';
 import * as Notifications from 'expo-notifications';
@@ -42,11 +42,6 @@ export default function CreateCallScreen() {
       } else {
         router.push('/ringing');
       }
-    }
-  }, [calls]);
-
-  useEffect(() => {
-    if (calls.length === 1) {
     }
   }, [calls]);
 

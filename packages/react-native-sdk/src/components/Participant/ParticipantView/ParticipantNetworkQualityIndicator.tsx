@@ -1,9 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 import { Path, Svg } from 'react-native-svg';
 import { SfuModels } from '@stream-io/video-client';
-import React from 'react';
 import { Z_INDEX } from '../../../constants';
-import { type ParticipantViewProps } from './ParticipantView';
+import type { ParticipantViewProps } from './ParticipantView';
 import { useTheme } from '../../../contexts/ThemeContext';
 
 /**

@@ -1,10 +1,5 @@
-import React, {
-  useRef,
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-} from 'react';
+import type React from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 import { createMMKV } from 'react-native-mmkv';
 

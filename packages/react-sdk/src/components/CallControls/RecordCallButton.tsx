@@ -8,18 +8,12 @@ import {
 import { useI18n } from '../../i18n';
 import { Button, CompositeButton } from '../Button/';
 import { Icon } from '../Icon';
-import {
-  MenuToggle,
-  MenuVisualType,
-  ToggleMenuButtonProps,
-  useMenuContext,
-} from '../Menu';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle, MenuVisualType, useMenuContext } from '../Menu';
 import { LoadingIndicator } from '../LoadingIndicator';
 import { WithTooltip } from '../Tooltip';
-import {
-  createCallControlHandler,
-  PropsWithErrorHandler,
-} from '../../utilities/callControlHandler';
+import type { PropsWithErrorHandler } from '../../utilities/callControlHandler';
+import { createCallControlHandler } from '../../utilities/callControlHandler';
 
 export type RecordCallButtonProps = PropsWithErrorHandler<{
   caption?: string;
@@ -81,7 +75,7 @@ const RecordEndConfirmation = (props: PropsWithErrorHandler) => {
 const ToggleEndRecordingMenuButton = forwardRef<
   HTMLDivElement,
   ToggleMenuButtonProps
->(function ToggleEndRecordingMenuButtonRender(props, ref) {
+>(function ToggleEndRecordingMenuButtonRender(_props, ref) {
   const { t } = useI18n();
   return (
     <CompositeButton

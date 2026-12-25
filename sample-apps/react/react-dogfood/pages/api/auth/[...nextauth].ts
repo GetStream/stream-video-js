@@ -1,15 +1,16 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import type { NextAuthOptions, Profile } from 'next-auth';
 import NextAuth from 'next-auth';
-import GoogleProvider, { GoogleProfile } from 'next-auth/providers/google';
+import type { GoogleProfile } from 'next-auth/providers/google';
+import GoogleProvider from 'next-auth/providers/google';
 import {
   getRandomName,
   getUserIdFromEmail,
   toDisplayName,
 } from '../../../lib/names';
 import { userId } from '../../../lib/idGenerators';
-import { CredentialsConfig } from 'next-auth/providers/credentials';
-import { Provider } from 'next-auth/providers/index';
+import type { CredentialsConfig } from 'next-auth/providers/credentials';
+import type { Provider } from 'next-auth/providers/index';
 
 /**
  * A custom provider that allows users to sign in with Stream Demo Account.

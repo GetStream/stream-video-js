@@ -4,13 +4,14 @@ import {
   LoadingIndicator,
   noopComparator,
   useCall,
-  useModeration,
   useCallCallingState,
+  useModeration,
 } from '@stream-io/video-react-sdk';
 import Gleap from 'gleap';
 import { useRouter } from 'next/router';
-import { JSX, useCallback, useEffect, useState } from 'react';
-import { StreamChat } from 'stream-chat';
+import type { JSX } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { StreamChat } from 'stream-chat';
 
 import {
   useIsE2EEEnvironment,
@@ -25,11 +26,12 @@ import {
 import { ActiveCall } from './ActiveCall';
 import { DefaultAppHeader } from './DefaultAppHeader';
 import { Feedback } from './Feedback/Feedback';
-import { Lobby, UserMode } from './Lobby';
+import type { UserMode } from './Lobby';
+import { Lobby } from './Lobby';
 import { getRandomName, sanitizeUserId, toDisplayName } from '../lib/names';
+import type { RemoteFilePublisher } from './RemoteFilePublisher';
 import {
   publishRemoteFile,
-  RemoteFilePublisher,
   RemoteFilePublisherContext,
 } from './RemoteFilePublisher';
 import { applyDisplayName } from '../helpers/client';

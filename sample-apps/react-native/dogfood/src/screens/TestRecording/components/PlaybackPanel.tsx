@@ -1,7 +1,8 @@
 import { useTheme } from '@stream-io/video-react-native-sdk';
-import React, { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Video, { VideoRef } from 'react-native-video';
+import type { VideoRef } from 'react-native-video';
+import Video from 'react-native-video';
 
 export const PlaybackPanel = ({ uri }: { uri: string }) => {
   const styles = useStyles();

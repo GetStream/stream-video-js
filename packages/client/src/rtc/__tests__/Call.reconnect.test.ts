@@ -12,10 +12,10 @@ import { NegotiationError } from '../NegotiationError';
 import { ReconnectReason } from '../types';
 import {
   AudioBitrateProfile,
+  ErrorCode,
   PeerType,
   TrackType,
   WebsocketReconnectStrategy,
-  ErrorCode,
 } from '../../gen/video/sfu/models/models';
 import * as connectionUtils from '../../coordinator/connection/utils';
 import { Publisher } from '../Publisher';

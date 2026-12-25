@@ -1,7 +1,10 @@
-import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
-import {
+import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type {
   AggregatedStatsReport,
   CallStatsReport,
+} from '@stream-io/video-react-sdk';
+import {
   Icon,
   SfuModels,
   useCallStatsReport,

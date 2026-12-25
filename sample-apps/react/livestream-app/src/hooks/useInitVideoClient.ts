@@ -1,5 +1,7 @@
-import { StreamVideoClient, User } from '@stream-io/video-react-sdk';
-import { PropsWithChildren, useEffect, useMemo, useState } from 'react';
+import type { User } from '@stream-io/video-react-sdk';
+import { StreamVideoClient } from '@stream-io/video-react-sdk';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getUser } from '../utils/getUser';
 import { getURLCredentials } from '../utils/getURLCredentials';
 import { useParams } from 'react-router';

@@ -1,13 +1,13 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import type { INoiseCancellation } from '@stream-io/audio-filters-web';
 import { useEffectEvent as useEffectEventShim } from '@stream-io/video-react-bindings';
 
 import { StreamCall, StreamVideo } from '../core';
 import {
-  StreamTheme,
-  type StreamThemeMode,
   BackgroundFiltersProvider,
   NoiseCancellationProvider,
+  StreamTheme,
+  type StreamThemeMode,
 } from '../components';
 import { ConfigurationProvider } from './context';
 import { useEmbeddedClient } from './hooks';

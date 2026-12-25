@@ -1,4 +1,4 @@
-import { afterEach, describe, expect as jestExpect, it } from '@jest/globals';
+import { afterEach, describe, it, expect as jestExpect } from '@jest/globals';
 
 import { E2E_RING_BY_PUSH_ONLY_USER_PREFIX } from '../../src/utils/ignoreRingEventsFromWebSocket';
 import { CALLINGX_CALL_SERVICE, foregroundServices } from '../support/Adb';

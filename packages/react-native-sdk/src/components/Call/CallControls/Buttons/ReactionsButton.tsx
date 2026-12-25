@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
-import { type LayoutChangeEvent, type LayoutRectangle } from 'react-native';
+import { useState } from 'react';
+import type { LayoutChangeEvent, LayoutRectangle } from 'react-native';
 import { Restricted } from '@stream-io/video-react-bindings';
 import { OwnCapability } from '@stream-io/video-client';
 import { ButtonTestIds } from '../../../../constants/TestIds';
-import { Reaction, ControlButtonIcon } from '../../../../icons';
+import { ControlButtonIcon, Reaction } from '../../../../icons';
 import { ReactionsPicker } from '../internal/ReactionsPicker';
-import { type StreamReactionType } from '../../CallContent';
+import type { StreamReactionType } from '../../CallContent';
 import { CallControlsButton } from './CallControlsButton';
 
 /**

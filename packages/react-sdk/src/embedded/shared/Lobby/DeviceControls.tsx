@@ -1,6 +1,6 @@
 import {
-  useConnectedUser,
   useCameraState,
+  useConnectedUser,
   useMicrophoneState,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -7,13 +7,15 @@ import {
   Text,
   View,
 } from 'react-native';
-import {
+import type {
   Call,
   GetCallRingStateResponse,
+} from '@stream-io/video-react-native-sdk';
+import {
   useCall,
-  useTheme,
   useCallCallingState,
   useCallSession,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { Z_INDEX } from '../../constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
