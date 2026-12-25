@@ -1044,6 +1044,72 @@ describe('Call lifecycle wiring', () => {
     expect(callingX.endCall).toHaveBeenCalledWith(call, 'error');
   });
 
+  it('call.join() keeps an accepted ring in joining while it waits to retry', async () => {
+    const backoff = promiseWithResolvers<void>();
+    let waiting = false;
+    sleepControl.onSleep = () => {
+      waiting = true;
+      return backoff.promise;
+    };
+    const doJoin = vi
+      .spyOn(internalCall, 'doJoin')
+      .mockRejectedValueOnce(new Error('transient failure'))
+      .mockResolvedValue(undefined);
+    const leave = vi.spyOn(call, 'leave');
+    call['clientState'].setConnectedUser(fromPartial({ id: 'callee' }));
+    call['ringingSubject'].next(true);
+
+    const joinTask = call.join({ maxJoinRetries: 3 });
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    expect(call.state.callingState).toBe(CallingState.JOINING);
+    call.state.updateFromCallResponse(
+      fromPartial({
+        blocked_user_ids: [],
+        egress: {},
+        session: {
+          accepted_by: { callee: 1 },
+          rejected_by: {},
+          participants: [],
+          participants_count_by_role: {},
+        },
+      }),
+    );
+    backoff.resolve();
+    await joinTask;
+
+    expect(leave).not.toHaveBeenCalled();
+    expect(doJoin).toHaveBeenCalledTimes(2);
+    await call.leave();
+  });
+
+  it.each([CallingState.RINGING, CallingState.IDLE])(
+    'call.join() goes back to %s once retries are exhausted',
+    async (stateBeforeJoin) => {
+      sleepControl.onSleep = () => Promise.resolve();
+      mockJoin().mockRejectedValue(new Error('transient failure'));
+      call.state.setCallingState(stateBeforeJoin);
+
+      await expect(call.join({ maxJoinRetries: 2 })).rejects.toThrow(
+        'transient failure',
+      );
+
+      expect(call.state.callingState).toBe(stateBeforeJoin);
+    },
+  );
+
+  it('call.join() keeps a state that changed while it was joining', async () => {
+    mockJoin().mockImplementation(async () => {
+      call.state.setCallingState(CallingState.OFFLINE);
+      throw new Error('transient failure');
+    });
+
+    await expect(call.join({ maxJoinRetries: 1 })).rejects.toThrow(
+      'transient failure',
+    );
+
+    expect(call.state.callingState).toBe(CallingState.OFFLINE);
+  });
+
   it('call.leave() runs each setup hook once, also when the call is reused', async () => {
     const on = call.on;
     const unsubscribes: Array<ReturnType<typeof vi.fn>> = [];
