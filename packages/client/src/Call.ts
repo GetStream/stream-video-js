@@ -98,6 +98,7 @@ import type {
   StopNoiseCancellationRequest,
 } from './gen/video/sfu/signal_rpc/signal';
 import {
+  AudioBitrateProfile,
   ClientCapability,
   ClientDetails,
   Codec,
@@ -1626,7 +1627,16 @@ export class Call {
     // globals resolve to the call's factory. Created after the coordinator
     // join, so a viewer sent to HLS never creates one. Idempotent across
     // reconnect/migration attempts.
+    if (!this.hasMediaEngine) {
+      await this.microphone.applyMusicModeAtJoin(
+        globalThis.streamRNVideoSDK?.callManager.getMusicMode?.(),
+      );
+    }
     await this.ensureMediaFactory();
+    // Forget that the user picked voice or music before the join. We do it only
+    // now, because the step above can fail and the join then tries again: the
+    // retry must still use the user's pick and not `musicMode`.
+    this.microphone.profilePickedBeforeJoin = false;
     if (supersededByLeave()) {
       this.logger.debug('Join superseded by leave; not wiring media');
       return;
@@ -1846,6 +1856,9 @@ export class Call {
         isRingingTypeCall: this.ringing,
         cid: this.cid,
         defaultDevice: getRNDefaultAudioDevice(this.state.settings),
+        musicMode:
+          this.microphone.state.audioBitrateProfile ===
+          AudioBitrateProfile.MUSIC_HIGH_QUALITY,
       });
       this.callManagerStarted = true;
     }

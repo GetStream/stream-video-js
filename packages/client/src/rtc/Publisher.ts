@@ -8,6 +8,7 @@ import {
 import { isFirefox } from '../helpers/browsers';
 import { withoutConcurrency } from '../helpers/concurrency';
 import { isReactNative } from '../helpers/platforms';
+import { canCaptureStereo } from '../helpers/client-details';
 import { promiseWithResolvers } from '../helpers/promise';
 import { BasePeerConnection } from './BasePeerConnection';
 import { isSvcCodec } from './codecs';
@@ -734,8 +735,9 @@ export class Publisher extends BasePeerConnection {
     const transceiverIndex = this.transceiverCache.indexOf(transceiver);
     const audioSettings = this.state.settings?.audio;
     const stereo =
-      publishOption.trackType === TrackType.SCREEN_SHARE_AUDIO ||
-      (isAudioTrack && !!audioSettings?.hifi_audio_enabled);
+      canCaptureStereo() &&
+      (publishOption.trackType === TrackType.SCREEN_SHARE_AUDIO ||
+        (isAudioTrack && !!audioSettings?.hifi_audio_enabled));
 
     return {
       trackId: track.id,

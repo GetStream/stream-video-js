@@ -12,6 +12,7 @@ import { LiveStreamParamList } from '../../../types';
 import { useSetCall } from '../../hooks/useSetCall';
 import { LivestreamPlayer } from '@stream-io/video-react-native-sdk/src/components';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ViewerLivestreamWithStereo } from '../../components/LiveStream/ViewerLivestreamWithStereo';
 
 type ViewerLiveStreamScreenProps = NativeStackScreenProps<
   LiveStreamParamList,
@@ -82,6 +83,7 @@ export const ViewLiveStreamChildren = ({
       callType="livestream"
       enableHlsPlayback={enableHlsPlayback}
       insets={insets}
+      ViewerLivestream={ViewerLivestreamWithStereo}
     />
   );
 };

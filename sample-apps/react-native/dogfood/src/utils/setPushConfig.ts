@@ -20,7 +20,8 @@ export function setPushConfig() {
     },
     android: {
       pushProviderName: 'rn-fcm-video',
-      enableOngoingCalls: true,
+      // the lobby's Telecom switch (LobbyTelecom)
+      enableOngoingCalls: !readPersistedString('disableTelecom'),
       callsHistory: true,
     },
     shouldRejectCallWhenBusy: false,

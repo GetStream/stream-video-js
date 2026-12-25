@@ -17,8 +17,10 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Holds the audio system in [AudioManager.MODE_IN_COMMUNICATION] for the duration
- * of a communicator-role call.
+ * Holds the audio system in [AudioManager.MODE_IN_COMMUNICATION] while a
+ * communicator-role call is in call mode: voice mode, or music mode with a Bluetooth
+ * headset. Music mode on any other route keeps the call in `MODE_NORMAL` on purpose, so
+ * [AudioDeviceManager] stops the keep-alive there.
  *
  * Why this is needed: from Android 11 (API 30) the platform demotes the
  * audio mode back to `MODE_NORMAL` about six seconds after `setMode()` unless the
@@ -213,6 +215,9 @@ internal class SilentPlaybackKeepAlive(
     private fun reapplyModeIfReset() {
         // Read/write the mode on the shared audio thread so it can't race routing changes.
         AudioDeviceManager.runInAudioThread {
+            // `live` is never true while the call should be in MODE_NORMAL: AudioDeviceManager stops
+            // the keep-alive before it sets MODE_NORMAL, on this same thread, and only starts it
+            // when the call should be in call mode. So this can't pull a music-mode call back.
             if (!live) return@runInAudioThread
             val audioManager = context.getSystemService(AUDIO_SERVICE) as AudioManager
             if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {

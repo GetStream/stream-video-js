@@ -97,7 +97,31 @@ export type StreamInCallManagerConfig =
   | {
       audioRole: 'communicator';
       deviceEndpointType?: DeviceEndpointType;
+      /**
+       * Joins the call with the microphone set to music (HiFi) when `true`, or to voice when
+       * `false`.
+       * A profile picked with `call.microphone.setAudioBitrateProfile()` before the join wins.
+       * To change it during the call, use `call.microphone.setAudioBitrateProfile()`.
+       */
+      musicMode?: boolean;
+      /**
+       * Asks for stereo playback in a call that also uses the microphone. Defaults to `false`.
+       *
+       * On Android, `true` plays the call as media instead of as a voice call. iOS ignores the
+       * value and plays in mono. The phone's echo and noise filters stay on. Change it during
+       * the call with `callManager.enableStereo()`.
+       */
+      enableStereo?: boolean;
     }
   | {
       audioRole: 'listener';
+      /**
+       * Plays the call in stereo when the host sends stereo audio, with the phone's echo and
+       * noise filters off. Defaults to `true`.
+       *
+       * `false` plays the call like a voice call, with the filters on: in mono on iOS. On
+       * Android it does not force mono, so stereo audio can still play in stereo. Change it
+       * during the call with `callManager.enableStereo()`.
+       */
+      enableStereo?: boolean;
     };

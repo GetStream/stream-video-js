@@ -6,7 +6,15 @@ import { ApiClient } from '../coordinator/connection/api-client';
 
 import '../rtc/__tests__/mocks/webrtc.mocks';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { Call } from '../Call';
 import * as sfu from '../StreamSfuClient';
@@ -16,6 +24,7 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import type { GetCallResponse, JoinCallResponse } from '../gen/coordinator';
 import {
+  AudioBitrateProfile,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
@@ -765,7 +774,11 @@ describe('Call lifecycle wiring', () => {
 
   /** A joinable call with mocked peers and an RN call manager installed. */
   const setupRNJoin = (
-    callManager: { start: () => void; stop: () => void },
+    callManager: {
+      start: () => void;
+      stop: () => void;
+      getMusicMode?: () => boolean | undefined;
+    },
     settings: Record<string, unknown> = { audio: {} },
   ) => {
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
@@ -807,6 +820,7 @@ describe('Call lifecycle wiring', () => {
       isRingingTypeCall: false,
       cid: call.cid,
       defaultDevice: 'speaker',
+      musicMode: false,
     });
     expect(configure).toHaveBeenCalledWith(expect.anything(), {
       publish: true,
@@ -818,6 +832,90 @@ describe('Call lifecycle wiring', () => {
     expect(stop).toHaveBeenCalledWith(
       expect.objectContaining({ shouldStopCallManager: true }),
     );
+  });
+
+  it('call.join() sends a music profile picked before the join to the RN call manager', async () => {
+    const start = vi.fn();
+    setupRNJoin(
+      { start, stop: vi.fn() },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    // before the join there is no engine, so this only stores the profile
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+    );
+
+    await call.join();
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: true }),
+    );
+  });
+
+  it('call.join() applies the musicMode of the RN call manager once, before the media engine exists', async () => {
+    const start = vi.fn();
+    const getMusicMode = vi.fn(() => true);
+    setupRNJoin(
+      { start, stop: vi.fn(), getMusicMode },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    const engineAtApply: boolean[] = [];
+    const apply = call.microphone.applyMusicModeAtJoin;
+    call.microphone.applyMusicModeAtJoin = async (musicMode) => {
+      engineAtApply.push(call.hasMediaEngine);
+      await apply(musicMode);
+    };
+
+    await call.join();
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: true }),
+    );
+
+    // the user switches to voice, then the call reconnects
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
+    await call['doJoin']();
+
+    expect(call.microphone.state.audioBitrateProfile).toBe(
+      AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
+    expect(engineAtApply).toEqual([false]);
+  });
+
+  it('call.join() keeps a voice profile picked before the join when the first attempt fails', async () => {
+    const originalNavigator = globalThis.navigator;
+    vi.stubGlobal('navigator', { product: 'ReactNative' });
+    onTestFinished(() => {
+      vi.stubGlobal('navigator', originalNavigator);
+    });
+    const start = vi.fn();
+    setupRNJoin(
+      { start, stop: vi.fn(), getMusicMode: () => true },
+      { audio: { hifi_audio_enabled: true } },
+    );
+    call['credentials'] = fromPartial({
+      ice_servers: [],
+      server: { edge_name: 'test-sfu' },
+    });
+    vi.spyOn(internalCall, 'applyDeviceConfig').mockResolvedValue(undefined);
+    const ensureMediaFactory = vi
+      .spyOn(internalCall, 'ensureMediaFactory')
+      .mockRejectedValueOnce(new Error('no media factory'));
+    await call.microphone.setAudioBitrateProfile(
+      AudioBitrateProfile.VOICE_STANDARD_UNSPECIFIED,
+    );
+
+    await call.join();
+
+    expect(ensureMediaFactory).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ musicMode: false }),
+    );
+    expect(call.microphone.profilePickedBeforeJoin).toBe(false);
   });
 
   it('call.join() does not start the RN call manager when leave() lands before the join flow reaches it', async () => {

@@ -20,6 +20,7 @@ import { LiveStreamParamList } from '../../../types';
 import { Text, View } from 'react-native';
 import { HostLivestreamMediaControls } from '../../components/LiveStream/HostLivestreamMediaControls';
 import { TranscodeModeStatus } from '../../components/LiveStream/TranscodeModeStatus';
+import { HostLivestreamMediaControlsWithAudio } from '../../components/LiveStream/HostHiFiAudioButton';
 import BottomSheetChatWrapper, {
   BottomSheetWrapperMethods,
 } from './BottomSheetChatWrapper';
@@ -123,6 +124,7 @@ export const HostLiveStreamScreen = ({
                   : undefined
             }
             // LivestreamMediaControls={CustomHostLivestreamMediaControls}
+            LivestreamMediaControls={HostLivestreamMediaControlsWithAudio}
             onEndStreamHandler={() => {
               call.leave();
               navigation.goBack();

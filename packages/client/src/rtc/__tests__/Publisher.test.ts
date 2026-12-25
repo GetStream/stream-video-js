@@ -27,6 +27,7 @@ import { promiseWithResolvers } from '../../helpers/promise';
 import { settled, withoutConcurrency } from '../../helpers/concurrency';
 import { isFirefox } from '../../helpers/browsers';
 import { isReactNative } from '../../helpers/platforms';
+import { setOSInfo } from '../../helpers/client-details';
 
 vi.mock('../../StreamSfuClient', () => {
   console.log('MOCKING StreamSfuClient');
@@ -2907,6 +2908,56 @@ describe('Publisher', () => {
       expect(publisher['pc'].addTransceiver).toHaveBeenCalledTimes(1);
       expect(publisher['transceiverCache'].items()).toHaveLength(1);
       expect(announcedKeys()).toEqual([`${TrackType.VIDEO}:1`]);
+    });
+  });
+
+  describe('stereo flag', () => {
+    const announcedStereo = () =>
+      publisher.getAnnouncedTracks(undefined).map((track) => track.stereo);
+
+    beforeEach(async () => {
+      await publisher.dispose();
+      publisher = new Publisher(
+        { sfuClient, dispatcher, state, tag: 'test', enableTracing: false },
+        // @ts-expect-error - incomplete data
+        [{ id: 1, trackType: TrackType.AUDIO, codec: { name: 'opus' } }],
+      );
+      state.updateFromCallResponse(
+        fromPartial({
+          egress: {},
+          settings: { audio: { hifi_audio_enabled: true } },
+        }),
+      );
+      const transceiver = new RTCRtpTransceiver();
+      // @ts-expect-error test setup
+      transceiver.sender.track = new MediaStreamTrack();
+      publisher['transceiverCache'].add({
+        publishOption: publisher['publishOptions'][0],
+        transceiver,
+        options: {},
+        negotiated: true,
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(isReactNative).mockReturnValue(false);
+      setOSInfo({ name: '', version: '', architecture: '' });
+    });
+
+    it('announces the HiFi microphone as stereo on web', () => {
+      expect(announcedStereo()).toEqual([true]);
+    });
+
+    it('announces the HiFi microphone as mono on React Native Android', () => {
+      vi.mocked(isReactNative).mockReturnValue(true);
+      setOSInfo({ name: 'android', version: '36', architecture: '' });
+      expect(announcedStereo()).toEqual([false]);
+    });
+
+    it('announces the HiFi microphone as mono on React Native iOS', () => {
+      vi.mocked(isReactNative).mockReturnValue(true);
+      setOSInfo({ name: 'iOS', version: '26.0', architecture: '' });
+      expect(announcedStereo()).toEqual([false]);
     });
   });
 });

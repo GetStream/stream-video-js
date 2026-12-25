@@ -206,6 +206,8 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
 
   override enable(): Promise<void> {
     if (isReactNative() && !this.call.hasMediaEngine) {
+      // record it, so a mute from an earlier call (leave) doesn't block the voice retry
+      this.lastStatusRequest = 'enable';
       this.state.setPendingStatus('enabled');
       return Promise.resolve();
     }
@@ -219,6 +221,7 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     forceStopOrOptions?: boolean | { forceStop?: boolean },
   ): Promise<void> {
     if (isReactNative() && !this.call.hasMediaEngine) {
+      this.lastStatusRequest = 'disable';
       this.state.setPendingStatus('disabled');
       return;
     }
@@ -233,9 +236,9 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
 
   override toggle(): Promise<void> {
     if (isReactNative() && !this.call.hasMediaEngine) {
-      this.state.setPendingStatus(
-        this.state.optimisticStatus === 'enabled' ? 'disabled' : 'enabled',
-      );
+      const turnOn = this.state.optimisticStatus !== 'enabled';
+      this.lastStatusRequest = turnOn ? 'enable' : 'disable';
+      this.state.setPendingStatus(turnOn ? 'enabled' : 'disabled');
       return Promise.resolve();
     }
 
@@ -506,7 +509,8 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     if (isReactNative() && publish && canPublish) {
       // On RN the microphone is enabled/disabled optimistically before JOINED. Reconcile now
       // acquires the track and publishes it, so it fully owns the publish.
-      await this.reconcileOptimisticStatus();
+      // Music picked in the lobby follows the same failure rules as enable().
+      await this.withVoiceFallback(this.reconcileOptimisticStatus);
     } else {
       const { mediaStream } = this.state;
       if (canPublish && publish && this.enabled && mediaStream) {
@@ -560,6 +564,11 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
     // Ensure the call's media factory exists before capture so the resulting
     // track is owned by it (the WebRTC globals resolve to the live factory).
     await this.call.ensureMediaFactory();
+    // Android: set the native capture (source, hardware AEC/NS) for the profile
+    // before the new track is captured. Not available on web and iOS.
+    await globalThis.streamRNVideoSDK?.callManager.setMicrophoneMusicMode?.(
+      this.state.audioBitrateProfile === AudioBitrateProfile.MUSIC_HIGH_QUALITY,
+    );
     return getAudioStream(
       constraints,
       this.call.tracer,
@@ -624,10 +633,14 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
 
   protected override doSetAudioBitrateProfile(profile: AudioBitrateProfile) {
     const { channelCount, ...processing } = createAudioConstraints(profile);
-    const base: MediaTrackConstraints = { ...this.state.defaultConstraints };
+    // highpassFilter is not a web constraint: only react-native-webrtc reads it
+    const base: MediaTrackConstraints & { highpassFilter?: boolean } = {
+      ...this.state.defaultConstraints,
+    };
     delete base.autoGainControl;
     delete base.echoCancellation;
     delete base.noiseSuppression;
+    delete base.highpassFilter;
     // music turns the audio processing off; voice profiles leave it to the
     // call settings and the SDK defaults
     const isMusic = profile === AudioBitrateProfile.MUSIC_HIGH_QUALITY;
@@ -635,6 +648,9 @@ export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState
       ...base,
       channelCount,
       ...(isMusic ? processing : {}),
+      // React Native keeps WebRTC's low-cut filter on unless told otherwise,
+      // and it removes the deepest bass
+      ...(isMusic && isReactNative() ? { highpassFilter: false } : {}),
     });
 
     if (this.noiseCancellation) {

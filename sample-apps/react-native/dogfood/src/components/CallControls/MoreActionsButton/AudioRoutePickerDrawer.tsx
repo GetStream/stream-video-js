@@ -22,6 +22,8 @@ import {
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAppI18n } from '../../../hooks/useAppI18n';
+import { useStereoPlaysOnBluetooth } from '../../../hooks/useStereoPlaysOnBluetooth';
 
 type DrawerProps = {
   isVisible: boolean;
@@ -53,6 +55,8 @@ export const AudioRoutePickerDrawer: React.FC<AudioRoutePickerDrawerProps> = ({
   const screenHeight = useWindowDimensions().height;
   const drawerHeight = screenHeight * 0.8;
   const styles = useStyles();
+  const { t } = useAppI18n();
+  const stereoPlaysOnBluetooth = useStereoPlaysOnBluetooth();
 
   const audioDeviceStatus = useAudioDeviceStatus();
   const audioRoutes = audioDeviceStatus?.devices ?? [];
@@ -164,7 +168,19 @@ export const AudioRoutePickerDrawer: React.FC<AudioRoutePickerDrawerProps> = ({
                       style={styles.routeIcon}
                       source={endpointTypeToIconImage(item.type)}
                     />
-                    <Text style={styles.label}>{item.name}</Text>
+                    <View style={styles.labelContainer}>
+                      <Text style={styles.label}>{item.name}</Text>
+                      {stereoPlaysOnBluetooth &&
+                        (item.type === 'Speaker' ||
+                          item.type === 'Earpiece') && (
+                          <Text style={styles.note}>
+                            {t(
+                              'meeting.audioRoute.stereoOnBluetooth.helperText',
+                              "Won't work now: stereo is on and a Bluetooth headset is connected",
+                            )}
+                          </Text>
+                        )}
+                    </View>
                     {item.id === selectedDeviceId && (
                       <Text style={styles.selectedIcon}>✓</Text> // Checkmark for selected item
                     )}
@@ -199,6 +215,13 @@ const useStyles = () => {
           height: 24,
           marginHorizontal: 8,
           tintColor: semantics.textPrimary,
+        },
+        labelContainer: {
+          flexShrink: 1,
+        },
+        note: {
+          fontSize: primitives.typographyFontSizeSm,
+          color: semantics.textSecondary,
         },
         selectedIcon: {
           marginLeft: 'auto', // Push checkmark to the right

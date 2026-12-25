@@ -42,6 +42,18 @@ export const setOSInfo = (info: OS) => {
   osInfo = info;
 };
 
+/** Whether the React Native SDK runs on Android (false on web, even in Android browsers). */
+export const isReactNativeAndroid = () =>
+  isReactNative() && osInfo?.name === 'android';
+
+/**
+ * Whether this platform can record audio in stereo.
+ * React Native can't, on Android or iOS: the microphone and screen-share audio
+ * are captured in mono, so a stereo track would only repeat the same sound on
+ * both sides.
+ */
+export const canCaptureStereo = () => !isReactNative();
+
 export const setDeviceInfo = (info: Device) => {
   deviceInfo = info;
 };

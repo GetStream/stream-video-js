@@ -3,6 +3,7 @@ import {
   CallControlsButton,
   OwnCapability,
   useCall,
+  useCallSettings,
   useNoiseCancellation,
   useScreenshot,
   useTheme,
@@ -32,8 +33,16 @@ import Stats from '../../../assets/Stats';
 import ClosedCaptions from '../../../assets/ClosedCaptions';
 import Screenshot from '../../../assets/Screenshot';
 import Hearing from '../../../assets/Hearing';
+import MusicNote from '../../../assets/MusicNote';
+import Headphones from '../../../assets/Headphones';
 import { AudioOutput } from '../../../assets/AudioOutput';
 import { AudioRoutePickerDrawer } from './AudioRoutePickerDrawer';
+import { useAppI18n } from '../../../hooks/useAppI18n';
+import {
+  canSwitchHiFiDuringCall,
+  useHiFiAudioToggle,
+} from '../../../hooks/useHiFiAudioToggle';
+import { useStereoPlaybackToggle } from '../../../hooks/useStereoPlaybackToggle';
 
 /**
  * The props for the More Actions Button in the Call Controls.
@@ -75,6 +84,11 @@ export const MoreActionsButton = ({
   const [screenshotModalVisible, setScreenshotModalVisible] = useState(false);
   const [screenshotImage, setScreenshotImage] = useState<string | null>(null);
   const call = useCall();
+  const { t } = useAppI18n();
+  const settings = useCallSettings();
+  const canPublishAudio = useHasPermissions(OwnCapability.SEND_AUDIO);
+  const { hifiOn, toggle: toggleHiFiAudio } = useHiFiAudioToggle();
+  const { stereoOn, toggle: toggleStereoPlayback } = useStereoPlaybackToggle();
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCaptioningInProgress = useIsCallCaptioningInProgress();
   const canToggle = useHasPermissions(
@@ -219,12 +233,70 @@ export const MoreActionsButton = ({
             icon: (
               <IconWrapper>
                 <Hearing
-                  color={semantics.accentNeutral}
+                  color={
+                    isNoiseCancellationEnabled
+                      ? semantics.accentPrimary
+                      : semantics.accentNeutral
+                  }
                   size={components.iconSizeMd}
                 />
               </IconWrapper>
             ),
             onPress: toggleNoiseCancellation,
+          },
+        ]
+      : []),
+    ...(settings?.audio.hifi_audio_enabled &&
+    canPublishAudio &&
+    call &&
+    canSwitchHiFiDuringCall(call.cid)
+      ? [
+          {
+            id: 'hifi-audio',
+            // on = microphone sent as music (high quality, no voice filters)
+            label: hifiOn
+              ? t('meeting.disableHiFiAudio.label', 'Disable HiFi audio')
+              : t('meeting.enableHiFiAudio.label', 'Enable HiFi audio'),
+            icon: (
+              <IconWrapper>
+                <MusicNote
+                  color={
+                    hifiOn ? semantics.accentPrimary : semantics.accentNeutral
+                  }
+                  size={components.iconSizeMd}
+                />
+              </IconWrapper>
+            ),
+            // a press while a switch runs is ignored by the hook
+            onPress: toggleHiFiAudio,
+          },
+        ]
+      : []),
+    // Same limits as HiFi: Android only, and not when Telecom handles the call
+    ...(call && canSwitchHiFiDuringCall(call.cid)
+      ? [
+          {
+            id: 'stereo-playback',
+            label: stereoOn
+              ? t(
+                  'meeting.disableStereoPlayback.label',
+                  'Disable stereo playback',
+                )
+              : t(
+                  'meeting.enableStereoPlayback.label',
+                  'Enable stereo playback',
+                ),
+            icon: (
+              <IconWrapper>
+                <Headphones
+                  color={
+                    stereoOn ? semantics.accentPrimary : semantics.accentNeutral
+                  }
+                  size={components.iconSizeMd}
+                />
+              </IconWrapper>
+            ),
+            onPress: toggleStereoPlayback,
           },
         ]
       : []),

@@ -68,12 +68,16 @@ internal class AudioManagerUtil {
 
         /**
          * Switch the device endpoint type.
-         * @return true if the device endpoint type is successfully switched.
+         * @param audioMode the audio mode to set first, one of
+         * [AudioManager.MODE_IN_COMMUNICATION] (voice) or [AudioManager.MODE_NORMAL] (music mode).
+         * @return the selected endpoint, or null if the switch failed.
          */
         fun switchDeviceEndpointType(@EndpointType deviceType: Int,
                                      endpointMaps: EndpointMaps,
                                      audioManager: AudioManager,
-                                     bluetoothManager: BluetoothManager): AudioDeviceEndpoint? {
+                                     bluetoothManager: BluetoothManager,
+                                     audioMode: Int): AudioDeviceEndpoint? {
+            audioManager.mode = audioMode
             return if (Build.VERSION.SDK_INT >= 31) {
                 AudioManager31PlusImpl.switchDeviceEndpointType(deviceType, endpointMaps, audioManager, bluetoothManager)
             } else {
@@ -103,7 +107,6 @@ internal class AudioManagerUtil {
                                      endpointMaps: EndpointMaps,
                                      audioManager: AudioManager,
                                      bluetoothManager: BluetoothManager): AudioDeviceEndpoint? {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             when (deviceType) {
                 AudioDeviceEndpoint.TYPE_BLUETOOTH -> {
                     val didSwitch = bluetoothManager.startScoAudio()
@@ -161,7 +164,6 @@ internal class AudioManagerUtil {
                                      endpointMaps: EndpointMaps,
                                      audioManager: AudioManager,
                                      bluetoothManager: BluetoothManager): AudioDeviceEndpoint? {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             when (deviceType) {
                 AudioDeviceEndpoint.TYPE_BLUETOOTH -> {
                     audioManager.setSpeakerphoneOn(false)
