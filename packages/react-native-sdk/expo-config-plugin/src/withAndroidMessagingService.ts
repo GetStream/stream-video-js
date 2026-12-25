@@ -396,6 +396,7 @@ export {
   validateBaseClass,
   resolveBaseClass,
   isExpoNotificationsInstalled,
+  isPackageUsedByApp,
   getGeneratedServiceFqcn,
   addFirebaseMessagingDependency,
   resolveFirebaseBomVersion,

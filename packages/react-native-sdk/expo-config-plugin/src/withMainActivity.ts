@@ -5,6 +5,7 @@ import {
 } from '@expo/config-plugins/build/android/codeMod';
 import { type ConfigProps } from './common/types';
 import addNewLinesToMainActivity from './common/addNewLinesToMainActivity';
+import { isPackageUsedByApp } from './withAndroidMessagingService';
 
 const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
   configuration,
@@ -12,6 +13,15 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
 ) => {
   return withMainActivity(configuration, (config) => {
     const isMainActivityJava = config.modResults.language === 'java';
+    // callingx is an optional dependency. The code that ends the call when the user closes the
+    // PiP window imports callingx classes, so add it only when the app has callingx installed.
+    // Otherwise MainActivity.kt would not compile.
+    const useCallingx =
+      !isMainActivityJava &&
+      isPackageUsedByApp(
+        '@stream-io/react-native-callingx',
+        config.modRequest.projectRoot,
+      );
 
     config.modResults.contents = addImports(
       config.modResults.contents,
@@ -21,8 +31,8 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
         'android.content.res.Configuration',
         'androidx.lifecycle.Lifecycle',
         'com.oney.WebRTCModule.WebRTCModuleOptions',
-        // Kotlin MainActivity only: used to end the active call when the user closes the PiP window
-        ...(!isMainActivityJava
+        // Kotlin MainActivity with callingx installed: used to end the active call when the user closes the PiP window
+        ...(useCallingx
           ? [
               'android.content.Intent',
               'io.getstream.rn.callingx.CallingxModuleImpl',
@@ -35,6 +45,7 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
     config.modResults.contents = addOnPictureInPictureModeChanged(
       config.modResults.contents,
       isMainActivityJava,
+      useCallingx,
     );
     if (props?.androidPictureInPicture) {
       config.modResults.contents = addOnUserLeaveHint(
@@ -60,7 +71,11 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
   });
 };
 
-function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
+function addOnPictureInPictureModeChanged(
+  contents: string,
+  isJava: boolean,
+  useCallingx: boolean,
+) {
   if (
     !contents.includes(
       'StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)',
@@ -85,7 +100,12 @@ function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
       }`;
     } else {
       // Kotlin
-      const onClose = `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
+      // When the user closes the PiP window, end the active callingx call the same way the
+      // notification's hang-up button does: the SDK then leaves the call.
+      // We don't call finishAndRemoveTask() here, so the app stays in Recents. Without callingx,
+      // this is empty: closing the PiP window only closes the window, and the call keeps running.
+      const onClose = useCallingx
+        ? `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
             activeCall?.id?.let { callId ->
                 sendBroadcast(
                     Intent(CallingxModuleImpl.CALL_END_ACTION)
@@ -94,7 +114,8 @@ function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
                         .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
                         .putExtra(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE, "local")
                 )
-            }`;
+            }`
+        : '';
       statementToInsert = `         
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
