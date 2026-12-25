@@ -21,8 +21,8 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
         'android.content.res.Configuration',
         'androidx.lifecycle.Lifecycle',
         'com.oney.WebRTCModule.WebRTCModuleOptions',
-        // react-native-callingx is only guaranteed to be installed for ringing
-        ...(props?.ringing && !isMainActivityJava
+        // Kotlin MainActivity only: used to end the active call when the user closes the PiP window
+        ...(!isMainActivityJava
           ? [
               'android.content.Intent',
               'io.getstream.rn.callingx.CallingxModuleImpl',
@@ -35,7 +35,6 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
     config.modResults.contents = addOnPictureInPictureModeChanged(
       config.modResults.contents,
       isMainActivityJava,
-      !!props?.ringing,
     );
     if (props?.androidPictureInPicture) {
       config.modResults.contents = addOnUserLeaveHint(
@@ -61,11 +60,7 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
   });
 };
 
-function addOnPictureInPictureModeChanged(
-  contents: string,
-  isJava: boolean,
-  ringing: boolean,
-) {
+function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
   if (
     !contents.includes(
       'StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)',
@@ -90,17 +85,16 @@ function addOnPictureInPictureModeChanged(
       }`;
     } else {
       // Kotlin
-      const onClose = ringing
-        ? `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
+      const onClose = `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
             activeCall?.id?.let { callId ->
                 sendBroadcast(
                     Intent(CallingxModuleImpl.CALL_END_ACTION)
                         .setPackage(packageName)
                         .putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
                         .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
+                        .putExtra(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE, "local")
                 )
-            }`
-        : 'finishAndRemoveTask()';
+            }`;
       statementToInsert = `         
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
