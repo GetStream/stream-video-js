@@ -169,8 +169,9 @@ class MainActivity : ReactActivity() {
       expect(contents).not.toMatch(/io\.getstream\.rn\.callingx/);
       expect(contents).not.toMatch(/CallRepositoryFactory/);
       expect(contents).not.toMatch(/CallingxModuleImpl/);
-      expect(contents).toMatch(/finishAndRemoveTask\(\)/);
-      // the rest of the PiP handling is still added
+      // returns right after finishing, so the SDK is not told about the PiP change, as before
+      expect(contents).toMatch(/finishAndRemoveTask\(\)\s*\n\s*return\n/);
+      // the PiP change is still passed to the SDK in every other case
       expect(contents).toMatch(
         /StreamVideoReactNative\.onPictureInPictureModeChanged\(isInPictureInPictureMode, newConfig\)/,
       );

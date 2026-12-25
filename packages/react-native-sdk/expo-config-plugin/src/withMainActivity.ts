@@ -115,8 +115,10 @@ function addOnPictureInPictureModeChanged(
                 )
             }`
         : `// Without callingx, keep the old behaviour: finish the activity, which ends the call,
-            // and remove the app from Recents. We will remove this soon.
-            finishAndRemoveTask()`;
+            // and remove the app from Recents. As before, don't tell the SDK about the PiP change.
+            // We will remove this soon.
+            finishAndRemoveTask()
+            return`;
       statementToInsert = `         
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
