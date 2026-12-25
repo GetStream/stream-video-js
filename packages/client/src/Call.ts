@@ -1413,6 +1413,8 @@ export class Call {
       // called to avoid registering the test call in the CallKit/Telecom
       this.allowOwnTracksLoopback = allowOwnTracksLoopback;
 
+      let stateBeforeJoin = callingState;
+
       if (data?.ring) {
         this.ringingSubject.next(true);
       }
@@ -1469,6 +1471,8 @@ export class Call {
         const sfuJoinFailures = new Map<string, number>();
         const joinData: JoinCallData = data;
         maxJoinRetries = Math.max(maxJoinRetries, 1);
+        stateBeforeJoin = this.state.callingState;
+        this.state.setCallingState(CallingState.JOINING);
         await this.clientEventReporter.withJoinLifecycle(
           this.cid,
           { joinReason: 'first-attempt', joinSource },
@@ -1535,6 +1539,12 @@ export class Call {
         // Ends the failed ringing flow and releases what its setup installed.
         // Never rejects, so `error` is what the caller sees.
         await ringingLifecycle?.onJoinFailed(this);
+        if (
+          !supersededByLeave() &&
+          this.state.callingState === CallingState.JOINING
+        ) {
+          this.state.setCallingState(stateBeforeJoin);
+        }
         throw error;
       }
     },
