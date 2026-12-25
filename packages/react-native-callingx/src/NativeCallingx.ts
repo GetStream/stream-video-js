@@ -80,6 +80,7 @@ export interface Spec extends TurboModule {
       created_by_display_name?: string;
       call_display_name?: string;
       receiver_id?: string;
+      ring_id?: string;
       video?: string;
       version?: string;
       // `callBackRequested`
@@ -114,6 +115,7 @@ export interface Spec extends TurboModule {
         type: string;
         receiver_id: string;
         call_cid: string;
+        ring_id?: string;
         video: string;
       };
     };
@@ -155,6 +157,10 @@ export interface Spec extends TurboModule {
 
   isCallTracked(callId: string): boolean;
 
+  getRingId(callId: string): string;
+
+  clearRingId(callId: string, ringId: string): boolean;
+
   hasRegisteredCall(): boolean;
 
   endCallWithReason(callId: string, reason: number): boolean;
@@ -178,6 +184,7 @@ export interface Spec extends TurboModule {
   setVoipTokenRegistered(registered: boolean): boolean;
 
   stopService(): void;
+
   terminateClient(): Promise<void>;
 
   readonly onNewEvent: EventEmitter<{
@@ -199,6 +206,7 @@ export interface Spec extends TurboModule {
       created_by_display_name?: string;
       call_display_name?: string;
       receiver_id?: string;
+      ring_id?: string;
       video?: string;
       version?: string;
       // `callBackRequested`
@@ -233,6 +241,7 @@ export interface Spec extends TurboModule {
         type: string;
         receiver_id: string;
         call_cid: string;
+        ring_id?: string;
         video: string;
       };
     };

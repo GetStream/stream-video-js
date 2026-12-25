@@ -19,6 +19,12 @@ type InterruptionListener = (
 type StateListener = (state: AudioContextState) => void;
 
 /**
+ * The shortest time between two gesture resumes of an interrupted context.
+ * One tap fires several gesture events.
+ */
+const GESTURE_RESUME_INTERVAL_MS = 1000;
+
+/**
  * One {@link AudioContext} shared by the SDK's analysers, detectors, and the
  * silent audio element. A single context keeps a single state to follow
  * through autoplay unlocks and audio interruptions, instead of one per
@@ -36,6 +42,7 @@ export class SharedAudioContext {
   private stateListeners = new Set<StateListener>();
   private tracers = new Set<Tracer>();
   private stuckCheckTimer: ReturnType<typeof setInterval> | undefined;
+  private lastGestureResumeAt = 0;
   private stopWatchingVisibility: (() => void) | undefined;
   private stopWatchingGestures: (() => void) | undefined;
 
@@ -112,7 +119,27 @@ export class SharedAudioContext {
   };
 
   /**
-   * Invokes `listener` whenever the shared context changes state.
+   * Resumes a context that an audio interruption stopped after it had run.
+   * Call it from a user gesture: the user is back in the page, so the
+   * interruption is most likely over (see {@link watchGestures}). Any other
+   * context is left alone.
+   */
+  resumeInterrupted = () => {
+    const context = this.context;
+    if (!context || !this.wasRunning) return;
+    if (context.state !== 'interrupted' && context.state !== 'suspended') {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastGestureResumeAt < GESTURE_RESUME_INTERVAL_MS) return;
+    this.lastGestureResumeAt = now;
+    this.trace('audioContext.shared.resumeInterrupted', null);
+    this.resume(context);
+  };
+
+  /**
+   * Invokes `listener` whenever the shared context changes state, and with
+   * `closed` once the context is closed.
    *
    * @returns a function that stops listening.
    */
@@ -185,6 +212,7 @@ export class SharedAudioContext {
   private dispose = () => {
     if (this.stuckCheckTimer) clearInterval(this.stuckCheckTimer);
     this.stuckCheckTimer = undefined;
+    this.lastGestureResumeAt = 0;
     this.endRestart();
     this.stopWatchingVisibility?.();
     this.stopWatchingVisibility = undefined;
@@ -194,6 +222,7 @@ export class SharedAudioContext {
     this.interrupted = false;
     this.interruptionReported = false;
     if (!context) return;
+    this.stateListeners.forEach((listener) => listener('closed'));
     this.trace('audioContext.shared.close', null);
     if (context.state !== 'closed') context.close().catch(() => {});
   };
@@ -202,12 +231,26 @@ export class SharedAudioContext {
    * A suspended context resumes on the next user gesture: one created
    * outside a gesture (a meter in the lobby, a join without a tap) starts
    * suspended, and only a gesture lets it run.
+   *
+   * An interrupted context that was running resumes on a gesture too. On
+   * iOS, WebKit can miss the end of an interruption (Siri, a call) and keep
+   * the context interrupted after the system handed the audio session back;
+   * a resume activates the session again and ends it.
+   *
+   * It is left to a gesture, which means the user is back in the page,
+   * because WebKit lets a resume end the interruption without asking the
+   * system: while the interruption is still going on (Siri talking), the
+   * audio output then fails to start, and a later resume reports running
+   * with a frozen clock (see {@link watchClock}). A tap fires several
+   * gesture events, so it resumes once per {@link GESTURE_RESUME_INTERVAL_MS}.
    */
   private watchGestures = () => {
     if (this.stopWatchingGestures || typeof document === 'undefined') return;
     const onGesture = () => {
       const context = this.context;
-      if (context?.state === 'suspended') this.resume(context);
+      if (!context) return;
+      if (context.state === 'suspended') return this.resume(context);
+      if (context.state === 'interrupted') this.resumeInterrupted();
     };
     const controller = new AbortController();
     const options = { capture: true, passive: true, signal: controller.signal };
@@ -328,6 +371,7 @@ export class SharedAudioContext {
       if (state !== 'interrupted' && state !== 'suspended') return;
       if (!this.wasRunning) return;
       this.setInterrupted(true, state);
+      if (state === 'interrupted') this.watchGestures();
       if (state === 'suspended') this.resume(context);
     });
     if (typeof document !== 'undefined') {

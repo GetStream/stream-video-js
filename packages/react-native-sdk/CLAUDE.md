@@ -69,10 +69,12 @@ The client (`packages/client`) is platform-agnostic and can't `import` React Nat
 
 **Surface:**
 
-- `callingX` — `joinCall`, `endCall`, `registerOutgoingCall`. Bridge to the callingx package.
+- `callingX` — `joinCall`, `endCall`, `registerOutgoingCall`. Bridge to the callingx package. Also `getPushRingId` / `releasePushRingId`: the ring push's `ring_id`, stored natively by callingx when the push arrives (so it survives a killed-app JS boot) and read synchronously by `Call` in `accept`/`reject`/the join request for an incoming ringing call without its own ring id. Released (compare-and-remove) as soon as `Call` takes it, and by `Call.leave()` for the id the call has; `leave()` never reads the store, which may already hold a newer ring's id. Native writes the entry when the push arrives; only JS removes it, and the JS push handlers have no ring-id code. Both wrappers swallow native errors, since they run inside `accept`/`reject`/join and `leave()`'s teardown.
 - `callManager` — the **native-owning** call manager. `start`/`stop` drive the native `StreamInCallManager` module at join/leave (`start` carries the call-settings-derived `defaultDevice`, overridden by the stored config's `deviceEndpointType`; fire-and-forget, before the first publish); `setMutedRecordingPrepared` (iOS-only) toggles the ADM's muted-recording chain.
 - `permissions.check(permission)` — cross-platform runtime permission query for mic/camera.
+- `permissions.query(permission)` — real OS status (`granted|denied|prompt`; Android can't report `denied`). Diagnostics only: traces + `MediaDevicePermission` report; RN behavioral `BrowserPermission` state stays `granted`.
 - `nativeEvents.speechActivity.subscribe(cb)` — bridges the native speech-detector event to `MicrophoneManager`.
+- `nativeEvents.appForeground.subscribe(cb)` — AppState → `active`; `BrowserPermission` re-queries native permission on it.
 
 **The gotcha:** any join-time audio setup needs BOTH the public store (to record the config) and the internal manager (to trigger native). Getting this wrong shows up as "the config isn't being applied", usually because someone called `.start()` on only one of the two.
 

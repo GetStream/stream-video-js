@@ -90,6 +90,7 @@ const lead = (r: Row) =>
       `loss ${r.lossAudioPct}/${r.lossVideoPct}%`,
     r.videoFreezes >= Math.max(5, r.dur / 60) && `${r.videoFreezes} freezes`,
     (r.micSilent ?? 0) >= 30 && `mic silent ${r.micSilent}s`,
+    (r.micNoSamples ?? 0) >= 10 && `mic captured nothing ${r.micNoSamples}s`,
     r.ctxSuspends > 0 && `audioContext suspended x${r.ctxSuspends}`,
   ].filter((x): x is string => !!x);
 const score = (r: Row) =>
@@ -126,8 +127,10 @@ for (const r of mine) {
       `hidden ${sec(r.hidden)} | pcFailed ${r.pcFailed} | connecting max ${r.stuckConnecting}s | SFU errors ${r.sfuErrors}\n` +
       `   audio: rx ${r.rxAudio}s, not played ${r.audioNotPulled}s (+${r.audioNotPulledExcl}s excluded) | ` +
       `pauses ${r.audioPauses} (stuck ${r.pausesStuck}) | ctx suspended ${r.ctxSuspends} | ` +
-      `mic sending ${r.micSending}s, silent ${sec(r.micSilent)} | video freezes ${r.videoFreezes}`,
+      `mic sending ${r.micSending}s, silent ${sec(r.micSilent)}, no samples ${sec(r.micNoSamples)} | video freezes ${r.videoFreezes}`,
   );
+  for (const [from, to] of (r.micNoSamplesAt ?? []).slice(0, 5))
+    console.log(`   mic captured nothing ${t(from)}-${t(to)}`);
   for (const [from, to, track] of r.episodes.slice(0, 5))
     console.log(`   audio not played ${t(from)}-${t(to)} (track ${track})`);
   console.log(`   ${path.relative(base, r.file)}`);

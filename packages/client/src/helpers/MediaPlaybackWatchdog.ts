@@ -1,6 +1,7 @@
 import { videoLoggerSystem } from '../logger';
 import { Tracer } from '../stats';
 import { retryInterval, timeboxed } from '../coordinator/connection/utils';
+import { isWebKit } from './browsers';
 
 type MediaKind = 'audio' | 'video';
 
@@ -10,6 +11,13 @@ const MAX_RELOADS = 3;
 const RELOAD_BACKOFF_MS = 5000;
 /** A stall reported after this quiet period starts a new episode. */
 const RELOAD_EPISODE_GAP_MS = 30000;
+/**
+ * Wait after `canplay` before treating a still-paused audio element as
+ * stalled on startup (e.g. WebKit bug 328988 on Safari 27, where remote
+ * audio stays paused through `canplay` without firing `playing` or `pause`).
+ * Gives an in-flight initial `play()` time to start.
+ */
+const CANPLAY_PAUSED_DELAY_MS = 500;
 
 export type MediaPlaybackWatchdogOptions = {
   element: HTMLMediaElement;
@@ -47,6 +55,8 @@ export class MediaPlaybackWatchdog {
   private tracer: Tracer;
   private controller = new AbortController();
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  private canPlayTimer: ReturnType<typeof setTimeout> | undefined;
+  private verifyPlaybackAfterCanPlay = false;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private attempt = 0;
   private reloads = 0;
@@ -81,6 +91,11 @@ export class MediaPlaybackWatchdog {
     this.element.addEventListener('pause', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('suspend', this.onPauseOrSuspend, { signal });
     this.element.addEventListener('playing', this.onPlaying, { signal });
+    // Only WebKit needs this check. Elsewhere, a play() that is still pending
+    // (e.g., in a background tab) would be mistaken for an autoplay block.
+    if (this.kind === 'audio' && isWebKit()) {
+      this.element.addEventListener('canplay', this.onCanPlay, { signal });
+    }
   };
 
   /**
@@ -118,6 +133,7 @@ export class MediaPlaybackWatchdog {
     this.clearTimers();
     this.attempt = 0;
     this.stopped = false;
+    this.verifyPlaybackAfterCanPlay = false;
     this.detachedSource = srcObject;
     this.element.srcObject = null;
     return true;
@@ -257,13 +273,20 @@ export class MediaPlaybackWatchdog {
   private clearTimers = () => {
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.pendingTimer = undefined;
+    if (this.canPlayTimer) clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.settleTimer = undefined;
   };
 
   private onPlaying = () => {
+    // Safari can deliver a queued playing event after the element has paused.
+    if (this.element.paused) return;
+    this.verifyPlaybackAfterCanPlay = false;
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.pendingTimer = undefined;
+    if (this.canPlayTimer) clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     if (this.attempt === 0 || this.settleTimer) return;
     this.settleTimer ??= setTimeout(this.onSettled, 1000);
   };
@@ -358,6 +381,38 @@ export class MediaPlaybackWatchdog {
     return undefined;
   };
 
+  /**
+   * Detects remote audio that became playable (`canplay`) while remaining
+   * paused (WebKit bug 328988: Safari 27 leaves renderer-less `<audio>`
+   * elements paused even while capturing the microphone, firing `canplay`
+   * without `play`, `playing`, or `pause`). Waits briefly so an in-flight
+   * initial `play()` can finish, then tries `play()` and marks the element
+   * blocked if it still does not play, so the UI surfaces it and the next
+   * user gesture resumes it.
+   */
+  private onCanPlay = () => {
+    if (this.stopped || this.computeSkipReason()) return;
+    this.verifyPlaybackAfterCanPlay = true;
+    if (this.pendingTimer || this.canPlayTimer) return;
+    this.canPlayTimer = setTimeout(
+      this.onPausedAfterCanPlay,
+      CANPLAY_PAUSED_DELAY_MS,
+    );
+  };
+
+  private onPausedAfterCanPlay = async () => {
+    this.canPlayTimer = undefined;
+    if (this.disposed || this.stopped || this.pendingTimer) return;
+    if (this.computeSkipReason()) return;
+    this.tracer.trace('mediaPlayback.paused', {
+      ...this.traceInfo,
+      reason: 'canplay',
+    });
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = undefined;
+    await this.attemptPlay();
+  };
+
   private attemptPlay = async () => {
     this.pendingTimer = undefined;
     if (this.disposed) return;
@@ -368,6 +423,10 @@ export class MediaPlaybackWatchdog {
       });
       return;
     }
+    const verifyPlayback = this.verifyPlaybackAfterCanPlay;
+    this.verifyPlaybackAfterCanPlay = false;
+    clearTimeout(this.canPlayTimer);
+    this.canPlayTimer = undefined;
     this.attempt += 1;
     this.tracer.trace('mediaPlayback.recover.attempt', {
       ...this.traceInfo,
@@ -375,19 +434,21 @@ export class MediaPlaybackWatchdog {
     });
     try {
       await timeboxed([this.element.play()], 2000);
+      if (!verifyPlayback) return;
     } catch (err) {
       if (this.disposed) return;
       this.logger.warn(`Failed to recover ${this.kind} playback`, err);
-      if (
+      const policyBlocked =
         this.kind === 'audio' &&
-        (err as Error | undefined)?.name === 'NotAllowedError'
-      ) {
-        this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
-        this.onPlayBlocked();
+        (err as Error | undefined)?.name === 'NotAllowedError';
+      if (!policyBlocked && !verifyPlayback) {
+        this.scheduleRecovery();
         return;
       }
-      this.scheduleRecovery();
     }
+    if (verifyPlayback && this.computeSkipReason()) return;
+    this.tracer.trace('mediaPlayback.recover.blocked', this.traceInfo);
+    this.onPlayBlocked();
   };
 }
 

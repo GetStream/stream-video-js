@@ -1,6 +1,6 @@
 {
   "name": "@stream-io/video-react-native-dogfood",
-  "version": "6.1.1",
+  "version": "6.2.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
@@ -12,7 +12,8 @@
     "test-ci": "jest --ci --runInBand",
     "setup": "yarn && yarn build:react-native:deps && npx pod-install",
     "e2e:build": "detox build",
-    "e2e:test": "detox test"
+    "e2e:test": "detox test",
+    "e2e:test:push": "jest --config e2e/push/jest.config.js"
   },
   "codegenConfig": {
     "name": "FoldRegionSpec",
@@ -41,10 +42,10 @@
     "@react-navigation/native-stack": "^7.21.0",
     "@stream-io/noise-cancellation-react-native": "workspace:^",
     "@stream-io/react-native-callingx": "workspace:^",
-    "@stream-io/react-native-webrtc": "156.0.0",
+    "@stream-io/react-native-webrtc": "156.0.2",
     "@stream-io/video-filters-react-native": "workspace:^",
     "@stream-io/video-react-native-sdk": "workspace:^",
-    "axios": "^1.20.0",
+    "axios": "^1.21.0",
     "react": "19.3.0",
     "react-native": "0.88.0",
     "react-native-blob-util": "^0.25.1",

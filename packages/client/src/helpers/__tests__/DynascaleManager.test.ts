@@ -17,6 +17,7 @@ import {
   vi,
 } from 'vitest';
 import { DynascaleManager } from '../DynascaleManager';
+import { sharedAudioContext } from '../SharedAudioContext';
 import { Call } from '../../Call';
 import { StreamClient } from '../../coordinator/connection/client';
 import { ClientEventReporter } from '../../reporting';
@@ -32,7 +33,9 @@ vi.mock(import('../browsers'), async (importOriginal) => {
     ...module,
     isSafari: () => globalThis._isSafari ?? false,
     isIOS: () => globalThis._isIOS ?? false,
-    isWebKit: () => globalThis._isWebKit ?? false,
+    isWebKit: () =>
+      globalThis._isWebKit ??
+      Boolean(globalThis._isIOS || globalThis._isSafari),
   };
 });
 
@@ -808,6 +811,45 @@ describe('DynascaleManager', () => {
       });
     });
 
+    it('video: a WKWebView (WebKit without the Safari UA token) also forces play', () => {
+      // An iOS WKWebView's user agent has no "Safari" token, so isSafari()
+      // is false there, while isWebKit() is true.
+      globalThis._isSafari = false;
+      globalThis._isWebKit = true;
+      try {
+        vi.useFakeTimers();
+        const play = vi.spyOn(videoElement, 'play').mockResolvedValue();
+
+        // @ts-expect-error incomplete data
+        call.state.updateOrAddParticipant('session-id', {
+          userId: 'user-id',
+          sessionId: 'session-id',
+          publishedTracks: [],
+        });
+
+        const cleanup = dynascaleManager.bindVideoElement(
+          videoElement,
+          'session-id',
+          'videoTrack',
+        );
+
+        const mediaStream = new MediaStream();
+        call.state.updateParticipant('session-id', {
+          publishedTracks: [TrackType.VIDEO],
+          videoStream: mediaStream,
+        });
+
+        vi.runAllTimers();
+
+        expect(play).toHaveBeenCalledOnce();
+        expect(videoElement.srcObject).toBe(mediaStream);
+
+        cleanup?.();
+      } finally {
+        globalThis._isWebKit = undefined;
+      }
+    });
+
     it('video: releases the stream when the element is unbound', () => {
       vi.useFakeTimers();
 
@@ -1555,6 +1597,63 @@ describe('DynascaleManager', () => {
         });
       });
 
+      it('reports the interruption in the call state until it ends', async () => {
+        await withSharedContext(async (setContextState) => {
+          dynascaleManager.keepAudioPlaybackUnlocked();
+          expect(call.state.mediaInterrupted).toBe(false);
+
+          setContextState('interrupted');
+          expect(call.state.mediaInterrupted).toBe(true);
+
+          setContextState('running');
+          expect(call.state.mediaInterrupted).toBe(false);
+          dynascaleManager.releaseAudioPlaybackUnlock();
+        });
+      });
+
+      it('stops reporting the interruption once playback is released', async () => {
+        await withSharedContext(async (setContextState) => {
+          dynascaleManager.keepAudioPlaybackUnlocked();
+          setContextState('interrupted');
+          expect(call.state.mediaInterrupted).toBe(true);
+
+          dynascaleManager.releaseAudioPlaybackUnlock();
+          expect(call.state.mediaInterrupted).toBe(false);
+        });
+      });
+
+      it('reports a closed shared context to its state listeners', async () => {
+        await withSharedContext(async (setContextState) => {
+          const lease = sharedAudioContext.acquire()!;
+          const listener = vi.fn();
+          const unwatch = sharedAudioContext.watchState(listener);
+          setContextState('interrupted');
+          listener.mockClear();
+
+          lease.release();
+          expect(listener).toHaveBeenCalledWith('closed');
+          unwatch();
+        });
+      });
+
+      it('resumeAudio resumes an interrupted context once per tap', async () => {
+        await withSharedContext(async (setContextState, context) => {
+          dynascaleManager.keepAudioPlaybackUnlocked();
+          setContextState('interrupted');
+          context.resume.mockClear();
+
+          // the tap's gesture event resumes first, the click handler skips it
+          document.dispatchEvent(new Event('click'));
+          await call.resumeAudio();
+          expect(context.resume).toHaveBeenCalledTimes(1);
+
+          await vi.advanceTimersByTimeAsync(1000);
+          await call.resumeAudio();
+          expect(context.resume).toHaveBeenCalledTimes(2);
+          dynascaleManager.releaseAudioPlaybackUnlock();
+        });
+      });
+
       it('pauses every remote audio element before playing any of them', async () => {
         await withSharedContext(async (setContextState) => {
           const a = bindPlayingAudioElement('session-a');
@@ -2293,8 +2392,9 @@ describe('DynascaleManager', () => {
         setContextState('interrupted');
         expect(isBlocked()).toBe(false);
 
+        // a tap ends an interruption of a context that was running
         await call.resumeAudio();
-        expect(context.resume).not.toHaveBeenCalled();
+        expect(context.resume).toHaveBeenCalledTimes(1);
         cleanup?.();
       });
     });
@@ -2312,6 +2412,153 @@ describe('DynascaleManager', () => {
         expect(context.resume).not.toHaveBeenCalled();
         cleanup?.();
       });
+    });
+
+    it('resumes an interrupted context that was running on a user gesture', async () => {
+      await withContext('running', async (context, setContextState) => {
+        const { cleanup } = bindRemoteAudio();
+        context.resume.mockClear();
+        setContextState('interrupted');
+
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(context.resume).not.toHaveBeenCalled();
+
+        // a tap fires touchend and then click: one resume
+        document.dispatchEvent(new Event('touchend'));
+        document.dispatchEvent(new Event('click'));
+        expect(context.resume).toHaveBeenCalledTimes(1);
+
+        setContextState('running');
+        context.resume.mockClear();
+        document.dispatchEvent(new Event('click'));
+        expect(context.resume).not.toHaveBeenCalled();
+        cleanup?.();
+      });
+    });
+
+    it('does not resume an interrupted context that never ran on a user gesture', async () => {
+      await withContext('suspended', async (context, setContextState) => {
+        const { cleanup } = bindRemoteAudio();
+        setContextState('interrupted');
+        context.resume.mockClear();
+
+        document.dispatchEvent(new Event('click'));
+        expect(context.resume).not.toHaveBeenCalled();
+        cleanup?.();
+      });
+    });
+  });
+
+  describe('Safari 27 paused remote audio (WebKit bug 328988)', () => {
+    afterEach(() => {
+      dynascaleManager.releaseAudioPlaybackUnlock();
+      globalThis._isSafari = undefined;
+      globalThis._isIOS = undefined;
+      globalThis._isWebKit = undefined;
+      vi.useRealTimers();
+    });
+
+    const bindStuckAudioElement = (sessionId = 'session-id') => {
+      const audioElement = document.createElement('audio');
+      Object.defineProperties(audioElement, {
+        srcObject: { writable: true },
+        paused: { value: true, writable: true, configurable: true },
+        readyState: { value: 4, writable: true, configurable: true },
+        ended: { value: false, writable: true, configurable: true },
+      });
+      // Simulate Safari 27 leaving the element paused without rejecting with
+      // NotAllowedError (e.g. InvisibleAutoplay interruption).
+      const play = vi
+        .spyOn(audioElement, 'play')
+        .mockImplementation(() => new Promise(() => {}));
+
+      // @ts-expect-error incomplete data
+      call.state.updateOrAddParticipant(sessionId, {
+        userId: 'user-id',
+        sessionId,
+        publishedTracks: [TrackType.AUDIO],
+      });
+      const cleanup = call.bindAudioElement(
+        audioElement,
+        sessionId,
+        'audioTrack',
+      );
+      call.state.updateParticipant(sessionId, {
+        audioStream: new MediaStream(),
+      });
+      return { audioElement, play, cleanup };
+    };
+
+    it('detects remote audio stuck paused after canplay and resumes it on the next user gesture', async () => {
+      vi.useFakeTimers();
+      globalThis._isSafari = true;
+      dynascaleManager.keepAudioPlaybackUnlocked();
+
+      const { audioElement, play, cleanup } = bindStuckAudioElement();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+
+      // Safari 27 fires loadedmetadata and canplay while paused stays true,
+      // and never fires play, playing, or pause.
+      audioElement.dispatchEvent(new Event('loadedmetadata'));
+      audioElement.dispatchEvent(new Event('canplay'));
+
+      // After the grace delay, the watchdog attempts play(); when that still
+      // does not start playback, it marks the element blocked for the UI and
+      // gesture recovery.
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        true,
+      );
+      expect(
+        getCurrentValue(call.blockedAudioTracker.blockedSessionIds$),
+      ).toEqual(['session-id']);
+
+      // On the next user gesture, play() succeeds and clears the blocked state.
+      play.mockImplementation(async () => {
+        // @ts-expect-error simulate playback starting on gesture
+        audioElement.paused = false;
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+      document.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(audioElement.paused).toBe(false);
+      expect(getCurrentValue(call.blockedAudioTracker.autoplayBlocked$)).toBe(
+        false,
+      );
+      expect(
+        getCurrentValue(call.blockedAudioTracker.blockedSessionIds$),
+      ).toEqual([]);
+
+      cleanup?.();
+    });
+
+    it('watches gestures on non-Safari WebKit hosts (e.g. macOS WKWebView)', async () => {
+      vi.useFakeTimers();
+      globalThis._isWebKit = true;
+      dynascaleManager.keepAudioPlaybackUnlocked();
+
+      const { audioElement, play, cleanup } = bindStuckAudioElement();
+      await vi.advanceTimersByTimeAsync(0);
+      play.mockClear();
+      play.mockImplementation(async () => {
+        // @ts-expect-error simulate playback starting on gesture
+        audioElement.paused = false;
+        audioElement.dispatchEvent(new Event('playing'));
+      });
+
+      document.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(audioElement.paused).toBe(false);
+
+      cleanup?.();
     });
   });
 });

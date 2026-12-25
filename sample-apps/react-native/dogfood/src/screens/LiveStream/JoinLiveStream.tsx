@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -44,13 +45,15 @@ export const JoinLiveStream = ({
   const [callId, setCallId] = useState<string>(
     mode === 'host' ? randomId() : '',
   );
+  const [enableHlsPlayback, setEnableHlsPlayback] = useState(false);
+  const [transcodeMode, setTranscodeMode] = useState(false);
 
   const enterBackstageHandler = () => {
-    navigation.navigate('HostLiveStream', { callId });
+    navigation.navigate('HostLiveStream', { callId, transcodeMode });
   };
 
   const joinLiveStreamHandler = () => {
-    navigation.navigate('ViewerLiveStream', { callId });
+    navigation.navigate('ViewerLiveStream', { callId, enableHlsPlayback });
   };
 
   const openQRScanner = () => {
@@ -127,6 +130,41 @@ export const JoinLiveStream = ({
             )}
           </View>
         </View>
+        {isHost && (
+          <View style={styles.toggle}>
+            <View style={styles.toggleText}>
+              <Text style={styles.toggleLabel}>
+                {t('joinLivestream.transcode.label', 'Transcode mode')}
+              </Text>
+              <Text style={styles.toggleDescription}>
+                {t(
+                  'joinLivestream.transcode.description',
+                  'Publish one high-quality layer; the server builds the quality ladder. Applies only when the call type allows it',
+                )}
+              </Text>
+            </View>
+            <Switch value={transcodeMode} onValueChange={setTranscodeMode} />
+          </View>
+        )}
+        {!isHost && (
+          <View style={styles.toggle}>
+            <View style={styles.toggleText}>
+              <Text style={styles.toggleLabel}>
+                {t('joinLivestream.hls.label', 'Prefer HLS playback')}
+              </Text>
+              <Text style={styles.toggleDescription}>
+                {t(
+                  'joinLivestream.hls.description',
+                  'The server decides at join time, from the call type settings',
+                )}
+              </Text>
+            </View>
+            <Switch
+              value={enableHlsPlayback}
+              onValueChange={setEnableHlsPlayback}
+            />
+          </View>
+        )}
         <View style={styles.buttonContainer}>
           {isHost ? (
             <Button
@@ -215,6 +253,23 @@ const useStyles = () => {
         },
         buttonContainer: {
           marginTop: primitives.spacingMd,
+        },
+        toggle: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          marginTop: primitives.spacingMd,
+        },
+        toggleText: {
+          flex: 1,
+          marginRight: primitives.spacingMd,
+        },
+        toggleLabel: {
+          color: semantics.textPrimary,
+          fontSize: 16,
+        },
+        toggleDescription: {
+          color: semantics.textSecondary,
+          fontSize: 12,
         },
         noIdText: {
           color: semantics.textPrimary,

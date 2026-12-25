@@ -2,6 +2,7 @@ import { Call } from './Call';
 import { VideoApi } from './gen/coordinator/video/VideoApi';
 import { ApiClient } from './coordinator/connection/api-client';
 import { StreamClient } from './coordinator/connection/client';
+import { isFinalConnectionError } from './coordinator/connection/socket';
 import { CallingState, ClientState } from './store';
 import type {
   CallCreatedEvent,
@@ -205,6 +206,8 @@ export class StreamVideoClient {
               );
               // remove the instance from the state store
               await call.leave();
+              // leave() cleared the ring id: the reject must name this ring
+              call.setRingId((e as CallRingEvent).ring_id);
               // explicitly reject the call with busy reason as calling state was not ringing before and leave would not call it therefore
               await call.reject({ reason: 'busy' });
             } else {
@@ -232,6 +235,7 @@ export class StreamVideoClient {
           if (this.shouldRejectCall(call.cid)) {
             this.logger.info(`Rejecting call ${call.cid} because user is busy`);
             // call is not in the state store yet, so just reject api is enough
+            call.setRingId((e as CallRingEvent).ring_id);
             await call.reject({ reason: 'busy' });
           } else {
             await call.updateFromRingingEvent(e as CallRingEvent);
@@ -366,7 +370,10 @@ export class StreamVideoClient {
           } catch (err) {
             this.logger.warn(`Failed to connect a user (${attempt})`, err);
             errorQueue.push(err as Error);
-            if (attempt === maxConnectUserRetries - 1) {
+            if (
+              attempt === maxConnectUserRetries - 1 ||
+              isFinalConnectionError(err)
+            ) {
               reporter.closeCoordinatorWs();
               onConnectUserError?.(err as Error, errorQueue);
               throw err;

@@ -2,6 +2,13 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.0.0-beta.4](https://github.com/GetStream/stream-video-js/compare/@stream-io/noise-cancellation-react-native-1.0.0-beta.3...@stream-io/noise-cancellation-react-native-1.0.0-beta.4) (2026-12-07)
+
+### Features
+
+- **client:** apply staff-managed call settings for screen share, mic and noise cancellation ([#2589](https://github.com/GetStream/stream-video-js/issues/2589)) ([9f292db](https://github.com/GetStream/stream-video-js/commit/9f292db1060f3954259055f19622749674cd5643))
+- **react-native:** support @stream-io/react-native-webrtc 156 ([#2651](https://github.com/GetStream/stream-video-js/issues/2651)) ([5b61845](https://github.com/GetStream/stream-video-js/commit/5b61845955bc5b4a255eeb99294e451d9540274c))
+
 ## [1.0.0-beta.3](https://github.com/GetStream/stream-video-js/compare/@stream-io/noise-cancellation-react-native-1.0.0-beta.2...@stream-io/noise-cancellation-react-native-1.0.0-beta.3) (2026-11-05)
 
 ### Features

@@ -4,6 +4,7 @@ import {
   type UseInputMediaDeviceOptions,
   useMicrophoneState,
   useLocalParticipant,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
@@ -11,7 +12,6 @@ import { Badge } from '../Badge';
 import { CompositeButton, CompositeButtonProps } from '../Button';
 import { DeviceSelectorAudioInput } from '../DeviceSettings';
 import { PermissionNotification } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
@@ -80,6 +80,13 @@ export const ToggleAudioPreviewButton = (
       <CompositeButton
         active={optionsAwareIsMute}
         caption={caption}
+        aria-label={
+          caption ||
+          t(
+            'callControls.toggleAudioButton.muteMicrophone.ariaLabel',
+            'Mute microphone',
+          )
+        }
         className={clsx(
           !hasBrowserPermission && 'str-video__device-unavailable',
         )}
@@ -203,6 +210,13 @@ export const ToggleAudioPublishingButton = (
           <CompositeButton
             active={optionsAwareIsMute}
             caption={caption}
+            aria-label={
+              caption ||
+              t(
+                'callControls.toggleAudioButton.muteMicrophone.ariaLabel',
+                'Mute microphone',
+              )
+            }
             variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
             disabled={
               isBrowserPermissionBlocked ||

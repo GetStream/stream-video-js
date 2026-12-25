@@ -2,6 +2,25 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [2.0.0-beta.7](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-2.0.0-beta.6...@stream-io/video-react-native-sdk-2.0.0-beta.7) (2026-12-07)
+
+### Features
+
+- added telecom calls history option ([#2534](https://github.com/GetStream/stream-video-js/issues/2534)) ([1a0eed2](https://github.com/GetStream/stream-video-js/commit/1a0eed2bd357a0fc839f53c383e5cb1a7b7a4074))
+- **client:** apply staff-managed call settings for screen share, mic and noise cancellation ([#2589](https://github.com/GetStream/stream-video-js/issues/2589)) ([9f292db](https://github.com/GetStream/stream-video-js/commit/9f292db1060f3954259055f19622749674cd5643))
+- **client:** type filter_conditions query params and regenerate the coordinator client ([#2606](https://github.com/GetStream/stream-video-js/issues/2606)) ([e90d29d](https://github.com/GetStream/stream-video-js/commit/e90d29d70a79323ea22ca134ca23c4cfcfee8901))
+- **client:** typesafe custom data ([#2642](https://github.com/GetStream/stream-video-js/issues/2642)) ([861bc1a](https://github.com/GetStream/stream-video-js/commit/861bc1a7908488758da2e2a48820ebaaad0309f3)), closes [GetStream/chat#21582](https://github.com/GetStream/chat/issues/21582) [microsoft/TypeScript#46617](https://github.com/microsoft/TypeScript/issues/46617)
+- **react-native:** support @stream-io/react-native-webrtc 156 ([#2651](https://github.com/GetStream/stream-video-js/issues/2651)) ([5b61845](https://github.com/GetStream/stream-video-js/commit/5b61845955bc5b4a255eeb99294e451d9540274c))
+- **react-sdk:** export call state hooks directly for React Compiler compatibility ([#2640](https://github.com/GetStream/stream-video-js/issues/2640)) ([d6e266a](https://github.com/GetStream/stream-video-js/commit/d6e266a91d50938482e496d63ee77a1f0bbbca82))
+
+### Bug Fixes
+
+- adjusted js/telecom decline call sequence ([#2674](https://github.com/GetStream/stream-video-js/issues/2674)) ([a613ab0](https://github.com/GetStream/stream-video-js/commit/a613ab093d7bb9de7be7cc76241f3ba22e800176)), closes [#2652](https://github.com/GetStream/stream-video-js/issues/2652)
+- fixed avatar image sizing issue and avatar group badge bg color ([#2586](https://github.com/GetStream/stream-video-js/issues/2586)) ([65c7537](https://github.com/GetStream/stream-video-js/commit/65c7537a527e6b04bf70ed199e09b07384c99c3a))
+- floating view paddings ([#2603](https://github.com/GetStream/stream-video-js/issues/2603)) ([a3b74da](https://github.com/GetStream/stream-video-js/commit/a3b74da24ce792c82953dabca23ec4c315836fe5))
+- **react-native-callingx:** race causing incoming calls not ringing in callingx sometimes ([#2652](https://github.com/GetStream/stream-video-js/issues/2652)) ([8ab08e0](https://github.com/GetStream/stream-video-js/commit/8ab08e0b7876dc2a4eec782c9c1c8d4933146f5d))
+- **react-native:** re-activate a refused iOS audio session on route change ([#2595](https://github.com/GetStream/stream-video-js/issues/2595)) ([f54fb39](https://github.com/GetStream/stream-video-js/commit/f54fb39c3ae6c664a6ce64d542fdb6bb7cbad551)), closes [#2578](https://github.com/GetStream/stream-video-js/issues/2578) [#2578](https://github.com/GetStream/stream-video-js/issues/2578) [#2593](https://github.com/GetStream/stream-video-js/issues/2593)
+
 ## [2.0.0-beta.6](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-2.0.0-beta.5...@stream-io/video-react-native-sdk-2.0.0-beta.6) (2026-11-05)
 
 ### Bug Fixes

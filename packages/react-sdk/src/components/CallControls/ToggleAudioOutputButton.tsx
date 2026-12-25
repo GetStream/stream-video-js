@@ -21,19 +21,17 @@ export const ToggleAudioOutputButton = (
     onMenuToggle,
   } = props;
   const [tooltipDisabled, setTooltipDisabled] = useState(false);
+  const title =
+    caption ||
+    t('callControls.toggleAudioOutputButton.speakers.title', 'Speakers');
 
   return (
-    <WithTooltip
-      title={
-        caption ||
-        t('callControls.toggleAudioOutputButton.speakers.title', 'Speakers')
-      }
-      tooltipDisabled={tooltipDisabled}
-    >
+    <WithTooltip title={title} tooltipDisabled={tooltipDisabled}>
       <CompositeButton
         Menu={Menu}
         menuPlacement={menuPlacement}
         caption={caption}
+        aria-label={title}
         data-testid="audio-output-button"
         onMenuToggle={(shown) => {
           setTooltipDisabled(shown);

@@ -225,6 +225,83 @@ describe('TrackSubscriptionManager', () => {
     vi.useRealTimers();
   });
 
+  it('a slower apply() does not postpone a pending IMMEDIATE push', () => {
+    vi.useFakeTimers();
+    addParticipant('a', {
+      publishedTracks: [TrackType.VIDEO],
+      videoDimension: { width: 320, height: 240 },
+    });
+
+    // e.g. a tile binds (IMMEDIATE), then reports visible (MEDIUM)
+    manager.apply(DebounceType.IMMEDIATE);
+    vi.advanceTimersByTime(10);
+    state.updateParticipantTracks('videoTrack', {
+      a: { dimension: { width: 640, height: 360 } },
+    });
+    manager.apply(DebounceType.MEDIUM);
+
+    vi.advanceTimersByTime(DebounceType.IMMEDIATE - 10);
+    expect(updateSubscriptions).toHaveBeenCalledTimes(1);
+    // the IMMEDIATE push carries the latest state
+    expect(updateSubscriptions.mock.calls[0][0][0].dimension).toEqual({
+      width: 640,
+      height: 360,
+    });
+
+    vi.advanceTimersByTime(DebounceType.MEDIUM);
+    expect(updateSubscriptions).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('a slower apply() still postpones a pending FAST or MEDIUM push', () => {
+    vi.useFakeTimers();
+    addParticipant('a', {
+      publishedTracks: [TrackType.VIDEO],
+      videoDimension: { width: 320, height: 240 },
+    });
+
+    manager.apply(DebounceType.FAST);
+    manager.apply(DebounceType.MEDIUM);
+    vi.advanceTimersByTime(DebounceType.MEDIUM - 1);
+    expect(updateSubscriptions).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(updateSubscriptions).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('repeated apply() calls with the same debounce keep resetting the timer', () => {
+    vi.useFakeTimers();
+    addParticipant('a', {
+      publishedTracks: [TrackType.VIDEO],
+      videoDimension: { width: 320, height: 240 },
+    });
+
+    manager.apply(DebounceType.MEDIUM);
+    vi.advanceTimersByTime(400);
+    manager.apply(DebounceType.MEDIUM);
+    vi.advanceTimersByTime(DebounceType.MEDIUM - 1);
+    expect(updateSubscriptions).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(updateSubscriptions).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('a faster apply() brings a pending slower push forward', () => {
+    vi.useFakeTimers();
+    addParticipant('a', {
+      publishedTracks: [TrackType.VIDEO],
+      videoDimension: { width: 320, height: 240 },
+    });
+
+    manager.apply(DebounceType.MEDIUM);
+    manager.apply(DebounceType.IMMEDIATE);
+    vi.advanceTimersByTime(DebounceType.IMMEDIATE);
+    expect(updateSubscriptions).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(DebounceType.MEDIUM);
+    expect(updateSubscriptions).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   // ---------------------------------------------------------------------
   // dispose() cancels pending timeout
   // ---------------------------------------------------------------------

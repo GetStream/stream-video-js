@@ -55,6 +55,10 @@ const RecordEndConfirmation = (props: PropsWithErrorHandler) => {
       <div className="str-video__end-recording__actions">
         <Button
           variant="destructive"
+          aria-label={t(
+            'callControls.recordCallButton.endRecording.title',
+            'End recording',
+          )}
           onClick={isAwaitingResponse ? undefined : handleClick}
         >
           {isAwaitingResponse ? (
@@ -199,6 +203,7 @@ export const RecordCallButton = (props: RecordCallButtonProps) => {
             : 'recording-start-button'
         }
         title={title}
+        aria-label={title}
         onClick={isAwaitingResponse ? undefined : handleClick}
       >
         {isAwaitingResponse ? (

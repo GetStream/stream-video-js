@@ -161,6 +161,8 @@ export class BlockedAudioTracker {
                 await timeboxed([resume()], 2000);
               } else if (element.srcObject) {
                 await timeboxed([element.play()], 2000);
+                if (element.srcObject && element.paused && !element.ended)
+                  return;
               }
               next = next.filter((entry) => entry.element !== element);
             } catch (err) {
