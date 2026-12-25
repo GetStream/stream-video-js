@@ -163,13 +163,13 @@ class MainActivity : ReactActivity() {
       expect(contents).not.toMatch(/finishAndRemoveTask/);
     });
 
-    it('does not add callingx code to a Kotlin MainActivity when callingx is not installed', () => {
+    it('removes the app from Recents when the PiP window is closed and callingx is not installed', () => {
       const contents = runOnKotlinMainActivity({ 'package.json': '{}' });
 
       expect(contents).not.toMatch(/io\.getstream\.rn\.callingx/);
       expect(contents).not.toMatch(/CallRepositoryFactory/);
       expect(contents).not.toMatch(/CallingxModuleImpl/);
-      expect(contents).not.toMatch(/finishAndRemoveTask/);
+      expect(contents).toMatch(/finishAndRemoveTask\(\)/);
       // the rest of the PiP handling is still added
       expect(contents).toMatch(
         /StreamVideoReactNative\.onPictureInPictureModeChanged\(isInPictureInPictureMode, newConfig\)/,

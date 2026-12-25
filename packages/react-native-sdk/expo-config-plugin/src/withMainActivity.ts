@@ -102,8 +102,7 @@ function addOnPictureInPictureModeChanged(
       // Kotlin
       // When the user closes the PiP window, end the active callingx call the same way the
       // notification's hang-up button does: the SDK then leaves the call.
-      // We don't call finishAndRemoveTask() here, so the app stays in Recents. Without callingx,
-      // this is empty: closing the PiP window only closes the window, and the call keeps running.
+      // With callingx, we don't call finishAndRemoveTask(), so the app stays in Recents.
       const onClose = useCallingx
         ? `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
             activeCall?.id?.let { callId ->
@@ -115,7 +114,9 @@ function addOnPictureInPictureModeChanged(
                         .putExtra(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE, "local")
                 )
             }`
-        : '';
+        : `// Without callingx, keep the old behaviour: finish the activity, which ends the call,
+            // and remove the app from Recents. We will remove this soon.
+            finishAndRemoveTask()`;
       statementToInsert = `         
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
