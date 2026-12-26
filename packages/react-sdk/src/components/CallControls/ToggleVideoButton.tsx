@@ -1,23 +1,27 @@
+import type { UseInputMediaDeviceOptions } from '@stream-io/video-react-bindings';
 import {
   Restricted,
-  useCallStateHooks,
-  UseInputMediaDeviceOptions,
+  useCallSettings,
+  useCameraState,
+  useLocalParticipant,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
 import { OwnCapability, SfuModels } from '@stream-io/video-client';
 import { Badge } from '../Badge';
-import { CompositeButton, CompositeButtonProps } from '../Button/';
+import type { CompositeButtonProps } from '../Button/';
+import { CompositeButton } from '../Button/';
 import { DeviceSelectorVideo } from '../DeviceSettings';
-import { PermissionNotification } from '../Notification';
-import { useRequestPermission } from '../../hooks';
+import {
+  CameraUnavailableNotification,
+  PermissionNotification,
+} from '../Notification';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
-import {
-  createCallControlHandler,
-  PropsWithErrorHandler,
-} from '../../utilities/callControlHandler';
+import type { PropsWithErrorHandler } from '../../utilities/callControlHandler';
+import { createCallControlHandler } from '../../utilities/callControlHandler';
 
 export type ToggleVideoPreviewButtonProps = PropsWithErrorHandler<
   Pick<
@@ -39,10 +43,10 @@ export const ToggleVideoPreviewButton = (
     ...restCompositeButtonProps
   } = props;
   const { t } = useI18n();
-  const { useCameraState, useLocalParticipant } = useCallStateHooks();
   const {
     camera,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     isTogglePending,
     optionsAwareIsMute,
@@ -55,57 +59,67 @@ export const ToggleVideoPreviewButton = (
   const handleClick = createCallControlHandler(props, () => camera.toggle());
 
   return (
-    <WithTooltip
-      title={
-        isPromptingPermission
-          ? t('common.waitingForPermission.title', 'Waiting for permission')
-          : !hasBrowserPermission
-            ? t(
-                'callControls.toggleVideoButton.checkBrowserVideoPermissions.title',
-                'Check your browser video permissions',
-              )
-            : isSystemMuted
+    <CameraUnavailableNotification>
+      <WithTooltip
+        title={
+          isPromptingPermission
+            ? t('common.waitingForPermission.title', 'Waiting for permission')
+            : !hasBrowserPermission
               ? t(
-                  'callControls.toggleVideoButton.cameraPausedBySystem.title',
-                  'Camera is paused by your system',
+                  'callControls.toggleVideoButton.checkBrowserVideoPermissions.title',
+                  'Check your browser video permissions',
                 )
-              : (caption ??
-                t('callControls.toggleVideoButton.video.title', 'Video'))
-      }
-      tooltipDisabled={tooltipDisabled}
-    >
-      <CompositeButton
-        active={optionsAwareIsMute}
-        caption={caption}
-        className={clsx(
-          !hasBrowserPermission && 'str-video__device-unavailable',
-        )}
-        variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
-        data-testid={
-          optionsAwareIsMute
-            ? 'preview-video-unmute-button'
-            : 'preview-video-mute-button'
+              : isSystemMuted
+                ? t(
+                    'callControls.toggleVideoButton.cameraPausedBySystem.title',
+                    'Camera is paused by your system',
+                  )
+                : (caption ??
+                  t('callControls.toggleVideoButton.video.title', 'Video'))
         }
-        onClick={handleClick}
-        disabled={
-          !hasBrowserPermission || (!optimisticUpdates && isTogglePending)
-        }
-        Menu={Menu}
-        menuPlacement={menuPlacement}
-        {...restCompositeButtonProps}
-        onMenuToggle={(shown) => {
-          setTooltipDisabled(shown);
-          onMenuToggle?.(shown);
-        }}
+        tooltipDisabled={tooltipDisabled}
       >
-        <Icon icon={!optionsAwareIsMute ? 'camera' : 'camera-off'} />
-        {isPromptingPermission ? (
-          <Badge variant="error" icon="question-mark-fill" />
-        ) : !hasBrowserPermission || isSystemMuted ? (
-          <Badge variant="error" icon="exclamation-mark-fill" />
-        ) : null}
-      </CompositeButton>
-    </WithTooltip>
+        <CompositeButton
+          active={optionsAwareIsMute}
+          caption={caption}
+          aria-label={
+            caption ||
+            t(
+              'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+              'Turn off camera',
+            )
+          }
+          className={clsx(
+            !hasBrowserPermission && 'str-video__device-unavailable',
+          )}
+          variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
+          data-testid={
+            optionsAwareIsMute
+              ? 'preview-video-unmute-button'
+              : 'preview-video-mute-button'
+          }
+          onClick={handleClick}
+          disabled={
+            isBrowserPermissionBlocked ||
+            (!optimisticUpdates && isTogglePending)
+          }
+          Menu={Menu}
+          menuPlacement={menuPlacement}
+          {...restCompositeButtonProps}
+          onMenuToggle={(shown) => {
+            setTooltipDisabled(shown);
+            onMenuToggle?.(shown);
+          }}
+        >
+          <Icon icon={!optionsAwareIsMute ? 'camera' : 'camera-off'} />
+          {isPromptingPermission ? (
+            <Badge variant="error" icon="question-mark-fill" />
+          ) : !hasBrowserPermission || isSystemMuted ? (
+            <Badge variant="error" icon="exclamation-mark-fill" />
+          ) : null}
+        </CompositeButton>
+      </WithTooltip>
+    </CameraUnavailableNotification>
   );
 };
 
@@ -133,12 +147,11 @@ export const ToggleVideoPublishingButton = (
   const { hasPermission, requestPermission, isAwaitingPermission } =
     useRequestPermission('send-video');
 
-  const { useCameraState, useCallSettings, useLocalParticipant } =
-    useCallStateHooks();
   const {
     camera,
     optionsAwareIsMute,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     isTogglePending,
   } = useCameraState({ optimisticUpdates });
@@ -175,69 +188,84 @@ export const ToggleVideoPublishingButton = (
           'You can no longer share your video.',
         )}
       >
-        <WithTooltip
-          title={
-            isPromptingPermission
-              ? t('common.waitingForPermission.title', 'Waiting for permission')
-              : !hasPermission
+        <CameraUnavailableNotification>
+          <WithTooltip
+            title={
+              isPromptingPermission
                 ? t(
-                    'callControls.toggleVideoButton.noPermissionToShareVideo.title',
-                    'You have no permission to share your video',
+                    'common.waitingForPermission.title',
+                    'Waiting for permission',
                   )
-                : !hasBrowserPermission
+                : !hasPermission
                   ? t(
-                      'callControls.toggleVideoButton.checkBrowserVideoPermissions.title',
-                      'Check your browser video permissions',
+                      'callControls.toggleVideoButton.noPermissionToShareVideo.title',
+                      'You have no permission to share your video',
                     )
-                  : !isPublishingVideoAllowed
+                  : !hasBrowserPermission
                     ? t(
-                        'callControls.toggleVideoButton.videoPublishingDisabled.title',
-                        'Video publishing is disabled by the system',
+                        'callControls.toggleVideoButton.checkBrowserVideoPermissions.title',
+                        'Check your browser video permissions',
                       )
-                    : isSystemMuted
+                    : !isPublishingVideoAllowed
                       ? t(
-                          'callControls.toggleVideoButton.cameraPausedBySystem.title',
-                          'Camera is paused by your system',
+                          'callControls.toggleVideoButton.videoPublishingDisabled.title',
+                          'Video publishing is disabled by the system',
                         )
-                      : caption ||
-                        t('callControls.toggleVideoButton.video.title', 'Video')
-          }
-          tooltipDisabled={tooltipDisabled}
-        >
-          <CompositeButton
-            active={optionsAwareIsMute}
-            caption={caption}
-            variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
-            disabled={
-              !hasBrowserPermission ||
-              !hasPermission ||
-              !isPublishingVideoAllowed ||
-              (!optimisticUpdates && isTogglePending)
+                      : isSystemMuted
+                        ? t(
+                            'callControls.toggleVideoButton.cameraPausedBySystem.title',
+                            'Camera is paused by your system',
+                          )
+                        : caption ||
+                          t(
+                            'callControls.toggleVideoButton.video.title',
+                            'Video',
+                          )
             }
-            data-testid={
-              optionsAwareIsMute ? 'video-unmute-button' : 'video-mute-button'
-            }
-            onClick={handleClick}
-            Menu={Menu}
-            menuPlacement={menuPlacement}
-            menuOffset={16}
-            {...restCompositeButtonProps}
-            onMenuToggle={(shown) => {
-              setTooltipDisabled(shown);
-              onMenuToggle?.(shown);
-            }}
+            tooltipDisabled={tooltipDisabled}
           >
-            <Icon icon={optionsAwareIsMute ? 'camera-off' : 'camera'} />
-            {isPromptingPermission ? (
-              <Badge variant="error" icon="question-mark-fill" />
-            ) : !hasBrowserPermission ||
-              !hasPermission ||
-              !isPublishingVideoAllowed ||
-              isSystemMuted ? (
-              <Badge variant="error" icon="exclamation-mark-fill" />
-            ) : null}
-          </CompositeButton>
-        </WithTooltip>
+            <CompositeButton
+              active={optionsAwareIsMute}
+              caption={caption}
+              aria-label={
+                caption ||
+                t(
+                  'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+                  'Turn off camera',
+                )
+              }
+              variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
+              disabled={
+                isBrowserPermissionBlocked ||
+                !hasPermission ||
+                !isPublishingVideoAllowed ||
+                (!optimisticUpdates && isTogglePending)
+              }
+              data-testid={
+                optionsAwareIsMute ? 'video-unmute-button' : 'video-mute-button'
+              }
+              onClick={handleClick}
+              Menu={Menu}
+              menuPlacement={menuPlacement}
+              menuOffset={16}
+              {...restCompositeButtonProps}
+              onMenuToggle={(shown) => {
+                setTooltipDisabled(shown);
+                onMenuToggle?.(shown);
+              }}
+            >
+              <Icon icon={optionsAwareIsMute ? 'camera-off' : 'camera'} />
+              {isPromptingPermission ? (
+                <Badge variant="error" icon="question-mark-fill" />
+              ) : !hasBrowserPermission ||
+                !hasPermission ||
+                !isPublishingVideoAllowed ||
+                isSystemMuted ? (
+                <Badge variant="error" icon="exclamation-mark-fill" />
+              ) : null}
+            </CompositeButton>
+          </WithTooltip>
+        </CameraUnavailableNotification>
       </PermissionNotification>
     </Restricted>
   );

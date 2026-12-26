@@ -1,15 +1,10 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {
   useCall,
-  useCallStateHooks,
+  useCallCreatedBy,
+  useCallSettings,
   useConnectedUser,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
@@ -39,11 +34,12 @@ export const LobbyEncryption = () => {
   const e2ee = useLobbyE2EE();
   const call = useCall();
   const environment = useAppGlobalStoreValue((store) => store.appEnvironment);
-  const { useCallSettings, useCallCreatedBy } = useCallStateHooks();
   const settings = useCallSettings();
   const createdBy = useCallCreatedBy();
   const connectedUser = useConnectedUser();
-  const { theme } = useTheme();
+  const {
+    theme: { semantics },
+  } = useTheme();
   const styles = useStyles();
 
   const [copied, setCopied] = useState(false);
@@ -82,7 +78,7 @@ export const LobbyEncryption = () => {
     return (
       <View style={styles.container}>
         <View style={styles.switchRow}>
-          <LockIcon color={theme.colors.iconWarning} size={18} />
+          <LockIcon color={semantics.accentWarning} size={18} />
           <View style={styles.text}>
             <Text style={styles.title}>
               {t(
@@ -111,7 +107,7 @@ export const LobbyEncryption = () => {
   return (
     <View style={[styles.container, styles.containerOn]}>
       <View style={styles.switchRow}>
-        <LockIcon color={theme.colors.iconPrimary} size={18} />
+        <LockIcon color={semantics.accentPrimary} size={18} />
         <View style={styles.text}>
           <Text style={styles.title}>
             {t(
@@ -260,7 +256,7 @@ const useStyles = () => {
           paddingVertical: primitives.spacingSm,
         },
         copyButtonText: {
-          color: semantics.textPrimary,
+          color: semantics.textOnAccent,
           fontSize: 14,
           fontWeight: '600',
         },

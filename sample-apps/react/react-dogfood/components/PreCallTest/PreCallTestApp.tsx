@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  type Call,
   StreamCall,
   StreamTheme,
   StreamVideo,
-  type Call,
   type StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { useSettings } from '../../context/SettingsContext';

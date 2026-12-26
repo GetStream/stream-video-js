@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useCallStateHooks, useTheme } from '@stream-io/video-react-native-sdk';
+import { useE2eeEnabled, useTheme } from '@stream-io/video-react-native-sdk';
 import { LockIcon } from '../../LockIcon';
 
 /**
@@ -17,7 +17,6 @@ import { LockIcon } from '../../LockIcon';
  * case, so the label is always dropped here.
  */
 export const E2EEBadge = () => {
-  const { useE2eeEnabled } = useCallStateHooks();
   const e2eeEnabled = useE2eeEnabled();
   const { theme } = useTheme();
   const styles = useStyles();
@@ -30,7 +29,7 @@ export const E2EEBadge = () => {
       accessible
       accessibilityLabel="End-to-end encrypted"
     >
-      <LockIcon color={theme.colors.iconSuccess} size={16} />
+      <LockIcon color={theme.semantics.accentSuccess} size={16} />
     </View>
   );
 };
@@ -42,7 +41,7 @@ const useStyles = () => {
       StyleSheet.create({
         container: {
           alignItems: 'center',
-          backgroundColor: theme.colors.buttonSecondary,
+          backgroundColor: theme.semantics.buttonSecondaryBg,
           borderRadius: 8,
           height: 36,
           justifyContent: 'center',

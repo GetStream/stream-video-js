@@ -1,11 +1,12 @@
-import React from 'react';
+import type React from 'react';
+import type { ViewStyle } from 'react-native';
 import {
   type ColorValue,
   Pressable,
   type PressableProps,
   StyleSheet,
   View,
-  ViewStyle,
+  type ViewProps,
 } from 'react-native';
 import { useTheme } from '../../../../contexts/ThemeContext';
 import type { Theme } from '../../../../theme/theme';
@@ -41,11 +42,6 @@ interface CallControlsButtonProps {
    */
   style?: Partial<Theme['callControlsButton']>;
   /**
-   * Sets the height, width and border-radius (half the value) of the button.
-   * @deprecated Use the `style` prop instead.
-   */
-  size?: number;
-  /**
    * Accessibility label for the button.
    */
   testID?: string;
@@ -53,7 +49,7 @@ interface CallControlsButtonProps {
    * Invoked on mount and layout changes with
    * {nativeEvent: { layout: {x, y, width, height}}}.
    */
-  onLayout?: View['props']['onLayout'];
+  onLayout?: ViewProps['onLayout'];
 }
 
 export const CallControlsButton = (

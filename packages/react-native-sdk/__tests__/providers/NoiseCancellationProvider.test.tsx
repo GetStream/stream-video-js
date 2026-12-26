@@ -1,4 +1,3 @@
-import React from 'react';
 import { Pressable, Text } from 'react-native';
 import {
   fireEvent,
@@ -27,10 +26,8 @@ jest.mock('../../src/providers/NoiseCancellation/lib', () => ({
 
 jest.mock('@stream-io/video-react-bindings', () => ({
   useCall: () => undefined,
-  useCallStateHooks: () => ({
-    useCallSettings: () => undefined,
-    useHasPermissions: () => false,
-  }),
+  useCallSettings: () => undefined,
+  useHasPermissions: () => false,
 }));
 
 const Controls = () => {

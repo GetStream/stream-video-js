@@ -1,8 +1,8 @@
-import React, { useEffect, useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import JoinCallScreen from '../screens/Call/JoinCallScreen';
 
+import type { Call as StreamCallType } from '@stream-io/video-react-native-sdk';
 import {
-  Call as StreamCallType,
   CallingState,
   RingingCallContent,
   StreamCall,
@@ -10,7 +10,7 @@ import {
 } from '@stream-io/video-react-native-sdk';
 import { StyleSheet, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { CallStackParamList } from '../../types';
+import type { CallStackParamList } from '../../types';
 import { NavigationHeader } from '../components/NavigationHeader';
 import { useOrientation } from '../hooks/useOrientation';
 import { ActiveCall } from '../components/ActiveCall';
@@ -19,8 +19,6 @@ import { RingStateDebugPane } from '../components/Ringing/RingStateDebugPane';
 import { useAppGlobalStoreValue } from '../contexts/AppContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const ENABLE_RING_STATE_DEBUG = __DEV__;
-
 const CallStack = createNativeStackNavigator<CallStackParamList>();
 
 const Calls = () => {
@@ -28,6 +26,9 @@ const Calls = () => {
   const orientation = useOrientation();
   const insets = useSafeAreaInsets();
   const devMode = useAppGlobalStoreValue((store) => store.devMode);
+  const showRingStateDebugPane = useAppGlobalStoreValue(
+    (store) => store.showRingStateDebugPane,
+  );
 
   const firstCall = calls.at(-1);
 
@@ -55,7 +56,9 @@ const Calls = () => {
           CallContent={customCallContent}
           insets={insets}
         />
-        {(ENABLE_RING_STATE_DEBUG || devMode) && <RingStateDebugPane />}
+        {(__DEV__ || devMode) && showRingStateDebugPane && (
+          <RingStateDebugPane />
+        )}
       </View>
     </StreamCall>
   );

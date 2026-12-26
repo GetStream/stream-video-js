@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   Browsers,
   DeviceSelectorAudioInput,
@@ -8,9 +9,9 @@ import {
   MenuToggle,
   MenuVisualType,
   SfuModels,
-  ToggleMenuButtonProps,
-  useCallStateHooks,
   useI18n,
+  useLocalParticipant,
+  useMicrophoneState,
 } from '@stream-io/video-react-sdk';
 import { isMobile } from '../helpers/isMobile';
 import { useSettings } from '../context/SettingsContext';
@@ -18,7 +19,6 @@ import { useSettings } from '../context/SettingsContext';
 const ToggleMenuButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleMenuButtonRender(props, ref) {
     const { t } = useI18n();
-    const { useMicrophoneState, useLocalParticipant } = useCallStateHooks();
     const { selectedDevice: selectedMic, devices: microphones } =
       useMicrophoneState();
     const localParticipant = useLocalParticipant();

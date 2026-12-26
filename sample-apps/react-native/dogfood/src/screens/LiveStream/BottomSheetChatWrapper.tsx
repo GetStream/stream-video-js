@@ -3,7 +3,8 @@ import {
   LiveIndicator,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, {
+import type React from 'react';
+import {
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -36,7 +37,7 @@ import {
   MessageList,
   useChatContext,
 } from 'stream-chat-react-native';
-import { Channel as ChannelType } from 'stream-chat';
+import type { Channel as ChannelType } from 'stream-chat';
 import { Cross } from '../../assets/Cross';
 import { FlatList as GestureHandlerFlatlist } from 'react-native-gesture-handler';
 
@@ -70,6 +71,7 @@ type Props = React.PropsWithChildren<{
   onBottomSheetClose: () => void;
   onBottomSheetOpen: () => void;
   callId: string;
+  ref?: React.Ref<BottomSheetWrapperMethods>;
 }>;
 
 export type BottomSheetWrapperMethods = {
@@ -81,11 +83,9 @@ export type BottomSheetWrapperMethods = {
  * A common wrapper component that wraps the chat component in a bottom sheet.
  * This component is used in both the host and viewer live stream screens.
  */
-const BottomSheetChatWrapper = React.forwardRef<
-  BottomSheetWrapperMethods,
-  Props
->((props, ref) => {
-  const { onBottomSheetClose, onBottomSheetOpen, callId, children } = props;
+const BottomSheetChatWrapper = (props: Props) => {
+  const { onBottomSheetClose, onBottomSheetOpen, callId, children, ref } =
+    props;
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const safeAreaInsets = patchSafeAreaInsets(useSafeAreaInsets());
   const { client: chatClient } = useChatContext();
@@ -193,7 +193,7 @@ const BottomSheetChatWrapper = React.forwardRef<
       </BottomSheetModal>
     </BottomSheetModalProvider>
   );
-});
+};
 
 BottomSheetChatWrapper.displayName = 'BottomSheetChatWrapper';
 

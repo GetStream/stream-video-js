@@ -14,7 +14,7 @@ export default function Inspector(props: InspectorProps) {
   return (
     <div className="rd__inspector">
       <InspectorCall {...props}>
-        {(client, call) => (
+        {(_client, call) => (
           <div className="rd__inspector-dashes">
             <CapabilitiesDash />
             <DevicesDash />

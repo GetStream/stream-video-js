@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Gleap from 'gleap';
-import {
-  Call,
-  RxUtils,
-  StreamVideoClient,
-  User,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoClient, User } from '@stream-io/video-react-sdk';
+import { Call, RxUtils } from '@stream-io/video-react-sdk';
 import { getLayoutSettings } from './useLayoutSwitcher';
 
 type GleapReportPayload = {

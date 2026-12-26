@@ -1,10 +1,13 @@
-import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from 'react';
-import {
+import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type {
   AggregatedStatsReport,
   CallStatsReport,
+} from '@stream-io/video-react-sdk';
+import {
   Icon,
   SfuModels,
-  useCallStateHooks,
+  useCallStatsReport,
 } from '@stream-io/video-react-sdk';
 import { StatCard, StatCardGrid } from '../StatCard';
 import { useAppI18n } from '../../hooks/useAppI18n';
@@ -46,7 +49,6 @@ export const CallStats = (props: CallStatsProps) => {
   const [publishAudioBitrate, setPublishAudioBitrate] = useState('-');
   const [subscribeAudioBitrate, setSubscribeAudioBitrate] = useState('-');
   const previousStats = useRef<CallStatsReport>(undefined);
-  const { useCallStatsReport } = useCallStateHooks();
   const callStatsReport = useCallStatsReport();
 
   useEffect(() => {
@@ -125,7 +127,7 @@ export const CallStats = (props: CallStatsProps) => {
             </p>
           </div>
 
-          <div className="rd__call-stats__latency-chart">
+          <div>
             <Suspense fallback={LatencyChartSuspenseFallback}>
               <CallStatsLatencyChart values={latencyBuffer} />
             </Suspense>
@@ -173,6 +175,10 @@ export const CallStats = (props: CallStatsProps) => {
             <StatCard
               label={`${t('callStats.publishResolution.label', 'Publish resolution')}${showCodecInfo ? formatCodec(callStatsReport) : ''}`}
               value={toFrameSize(callStatsReport.publisherStats)}
+            />
+            <StatCard
+              label={t('callStats.cameraResolution.label', 'Camera resolution')}
+              value={toCameraFrameSize(callStatsReport.publisherStats)}
             />
             <StatCard
               label={t(
@@ -271,21 +277,24 @@ export const CallStats = (props: CallStatsProps) => {
   );
 };
 
-const toFrameSize = (stats: AggregatedStatsReport) => {
-  const {
-    highestFrameWidth: w,
-    highestFrameHeight: h,
-    highestFramesPerSecond: fps,
-  } = stats;
-  let size = `-`;
-  if (w && h) {
-    size = `${w}x${h}`;
-    if (fps) {
-      size += `@${fps}fps.`;
-    }
-  }
-  return size;
+const formatFrameSize = (w?: number, h?: number, fps?: number) => {
+  if (!w || !h) return '-';
+  return fps == null ? `${w}x${h}` : `${w}x${h}@${Math.round(fps)}fps.`;
 };
+
+const toFrameSize = (stats: AggregatedStatsReport) =>
+  formatFrameSize(
+    stats.highestFrameWidth,
+    stats.highestFrameHeight,
+    stats.highestFramesPerSecond || undefined,
+  );
+
+/**
+ * The resolution and frame rate the camera captures, before any video filters.
+ * A camera that is on but frozen reports 0 fps, which is worth showing.
+ */
+const toCameraFrameSize = ({ cameraCapture: c }: AggregatedStatsReport) =>
+  formatFrameSize(c?.frameWidth, c?.frameHeight, c?.frameRate);
 
 const formatCodec = (callStatsReport: CallStatsReport): string => {
   const { codecPerTrackType } = callStatsReport.publisherStats;

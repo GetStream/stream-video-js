@@ -1,22 +1,14 @@
-import {
-  Dispatch,
-  forwardRef,
-  SetStateAction,
-  useCallback,
-  useRef,
-  useState,
-} from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import { forwardRef, useCallback, useRef, useState } from 'react';
 import {
   Restricted,
   useCall,
-  useCallStateHooks,
+  useCallBlockedUserIds,
+  useParticipants,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
-import {
-  name,
-  OwnCapability,
-  StreamVideoParticipant,
-} from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
+import { name, OwnCapability } from '@stream-io/video-client';
 
 import { BlockedUserListing } from './BlockedUserListing';
 import { Button, IconButton } from '../Button';
@@ -25,13 +17,10 @@ import { CallParticipantListing } from './CallParticipantListing';
 import { EmptyParticipantSearchList } from './EmptyParticipantSearchList';
 import { LoadingIndicator } from '../LoadingIndicator';
 import { SearchInput, SearchResults } from '../Search';
-import { useSearch, UseSearchParams } from '../Search/hooks';
-import {
-  GenericMenu,
-  GenericMenuButtonItem,
-  MenuToggle,
-  ToggleMenuButtonProps,
-} from '../Menu';
+import type { UseSearchParams } from '../Search/hooks';
+import { useSearch } from '../Search/hooks';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { GenericMenu, GenericMenuButtonItem, MenuToggle } from '../Menu';
 import { normalizeString } from '../../utilities';
 
 type CallParticipantListProps = {
@@ -155,7 +144,6 @@ const ActiveUsersSearchResults = ({
   CallParticipantListProps,
   'activeUsersSearchFn' | 'debounceSearchInterval'
 > & { searchQuery: string }) => {
-  const { useParticipants } = useCallStateHooks();
   const participants = useParticipants({ sortBy: name });
 
   // cache: each distinct name is normalized once
@@ -202,7 +190,6 @@ const BlockedUsersSearchResults = ({
   CallParticipantListProps,
   'blockedUsersSearchFn' | 'debounceSearchInterval'
 > & { searchQuery: string }) => {
-  const { useCallBlockedUserIds } = useCallStateHooks();
   const blockedUsers = useCallBlockedUserIds();
 
   const blockedUsersSearchFn = useCallback(
@@ -234,6 +221,7 @@ const BlockedUsersSearchResults = ({
 
 const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleButtonRender(props, ref) {
+    const { t } = useI18n();
     return (
       <IconButton
         className="str-video__participant-list__filter-button"
@@ -242,6 +230,10 @@ const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
         variant="secondary"
         ref={ref}
         icon="filter"
+        aria-label={t(
+          'participantList.filter.ariaLabel',
+          'Filter participants',
+        )}
       />
     );
   },

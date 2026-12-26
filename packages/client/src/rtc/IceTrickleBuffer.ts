@@ -1,5 +1,5 @@
 import { Observable, Subject } from 'rxjs';
-import { ICETrickle } from '../gen/video/sfu/event/events';
+import type { ICETrickle } from '../gen/video/sfu/event/events';
 import { PeerType } from '../gen/video/sfu/models/models';
 import { videoLoggerSystem } from '../logger';
 import { getCandidateUfrag, parseIceUfrag } from './helpers/iceCandiates';

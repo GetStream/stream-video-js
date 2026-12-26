@@ -6,12 +6,12 @@ import type {
   TrackUnpublished,
 } from '../gen/video/sfu/event/events';
 import { type Participant, TrackType } from '../gen/video/sfu/models/models';
-import {
+import type {
   StreamVideoParticipant,
   StreamVideoParticipantPatch,
-  VisibilityState,
 } from '../types';
-import { CallState } from '../store';
+import { VisibilityState } from '../types';
+import type { CallState } from '../store';
 import { trackTypeToParticipantStreamKey } from '../rtc';
 import { pushToIfMissing } from '../helpers/array';
 import type { E2EEManager } from '../rtc/e2ee/E2EEManager';

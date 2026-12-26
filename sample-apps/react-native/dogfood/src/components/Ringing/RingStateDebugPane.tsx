@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -7,11 +7,14 @@ import {
   Text,
   View,
 } from 'react-native';
-import {
+import type {
   Call,
   GetCallRingStateResponse,
+} from '@stream-io/video-react-native-sdk';
+import {
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
+  useCallSession,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { Z_INDEX } from '../../constants';
@@ -47,7 +50,6 @@ export const RingStateDebugPane = () => {
 };
 
 const RingStateDebug = ({ call }: { call: Call }) => {
-  const { useCallCallingState, useCallSession } = useCallStateHooks();
   const callingState = useCallCallingState();
   const session = useCallSession();
   const styles = useStyles();
@@ -118,9 +120,13 @@ const formatMap = (map?: Record<string, number>) => {
 
 const useStyles = () => {
   const {
-    theme: { semantics, primitives },
+    theme: { semantics, primitives, callAppBar, callControlsButton },
   } = useTheme();
   const insets = useSafeAreaInsets();
+  const callAppBarHeight =
+    Number(callAppBar.container.padding) * 2 +
+    Number(callControlsButton.container.height) +
+    Number(callControlsButton.container.margin) * 2;
 
   return useMemo(() => {
     return StyleSheet.create({
@@ -128,7 +134,7 @@ const useStyles = () => {
         position: 'absolute',
         left: primitives.spacingMd,
         right: primitives.spacingMd,
-        top: insets.top + primitives.spacingMd,
+        top: insets.top + callAppBarHeight + primitives.spacingMd,
         zIndex: Z_INDEX.IN_FRONT,
         backgroundColor: semantics.backgroundCoreOverlayLight,
         borderRadius: 8,
@@ -139,7 +145,7 @@ const useStyles = () => {
         paddingHorizontal: primitives.spacingMd,
       },
       headerText: {
-        color: semantics.textOnAccent,
+        color: semantics.textPrimary,
         fontSize: 14,
         fontWeight: 'bold',
       },
@@ -159,7 +165,7 @@ const useStyles = () => {
         marginRight: primitives.spacingSm,
       },
       rowValue: {
-        color: semantics.textOnAccent,
+        color: semantics.textPrimary,
         fontSize: 12,
         flexShrink: 1,
       },
@@ -194,5 +200,5 @@ const useStyles = () => {
         fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
       },
     });
-  }, [semantics, primitives, insets]);
+  }, [semantics, primitives, insets, callAppBarHeight]);
 };

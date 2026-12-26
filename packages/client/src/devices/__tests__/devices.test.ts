@@ -11,6 +11,7 @@ vi.mock('../BrowserPermission', () => {
     prompt = vi.fn(async () => true);
     asObservable = vi.fn(() => of(true));
     asStateObservable = vi.fn(() => of('granted'));
+    asIsBlockedObservable = vi.fn(() => of(false));
     getIsPromptingObservable = vi.fn(() => of(false));
 
     constructor() {
@@ -23,6 +24,7 @@ vi.mock('../BrowserPermission', () => {
 vi.mock('../../helpers/browsers', () => ({
   isSafari: vi.fn(),
   isFirefox: vi.fn(),
+  isWebKit: vi.fn(),
 }));
 
 type MediaDevicesMock = MediaDevices &
@@ -66,11 +68,11 @@ describe('devices', () => {
     vi.resetModules();
   });
 
-  it('checkIfAudioOutputChangeSupported uses audio element when not Safari', async () => {
+  it('checkIfAudioOutputChangeSupported uses audio element when not WebKit', async () => {
     setupMediaDevices();
     const { checkIfAudioOutputChangeSupported } = await loadDevicesModule();
     const browsers = await import('../../helpers/browsers');
-    vi.mocked(browsers.isSafari).mockReturnValue(false);
+    vi.mocked(browsers.isWebKit).mockReturnValue(false);
     const createElementSpy = vi
       .spyOn(document, 'createElement')
       .mockReturnValue({ setSinkId: vi.fn() } as unknown as HTMLMediaElement);
@@ -79,21 +81,16 @@ describe('devices', () => {
     expect(createElementSpy).toHaveBeenCalledWith('audio');
   });
 
-  it('checkIfAudioOutputChangeSupported uses AudioContext in Safari', async () => {
+  it('checkIfAudioOutputChangeSupported is false on WebKit', async () => {
     setupMediaDevices();
-    class AudioContextStub {}
-    (
-      AudioContextStub.prototype as { setSinkId?: () => Promise<void> }
-    ).setSinkId = vi.fn();
-    Object.defineProperty(globalThis, 'AudioContext', {
-      configurable: true,
-      value: AudioContextStub as typeof AudioContext,
-    });
-
     const { checkIfAudioOutputChangeSupported } = await loadDevicesModule();
     const browsers = await import('../../helpers/browsers');
-    vi.mocked(browsers.isSafari).mockReturnValue(true);
-    expect(checkIfAudioOutputChangeSupported()).toBe(true);
+    vi.mocked(browsers.isWebKit).mockReturnValue(true);
+    vi.spyOn(document, 'createElement').mockReturnValue({
+      setSinkId: vi.fn(),
+    } as unknown as HTMLMediaElement);
+
+    expect(checkIfAudioOutputChangeSupported()).toBe(false);
   });
 
   it('getAudioDevices prompts and filters devices', async () => {
@@ -231,6 +228,44 @@ describe('devices', () => {
       },
     ]);
   });
+
+  it.each(['audio', 'video'] as const)(
+    'uses the given mediaDevices for %s permission probes, capture, and constraint retries',
+    async (kind) => {
+      const mediaDevices = setupMediaDevices();
+      const stream = {
+        getVideoTracks: () => [],
+        getAudioTracks: () => [],
+      } as unknown as MediaStream;
+      const getUserMedia = vi
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error('missing device'), {
+            name: 'OverconstrainedError',
+          }),
+        )
+        .mockResolvedValueOnce(stream);
+      const provider = { getUserMedia } as unknown as MediaDevices;
+      const { getAudioStream, getVideoStream } = await loadDevicesModule();
+      const getStream = kind === 'audio' ? getAudioStream : getVideoStream;
+
+      await expect(
+        getStream({ deviceId: { exact: 'device' } }, undefined, provider),
+      ).resolves.toBe(stream);
+
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(getUserMedia.mock.calls[0][0][kind].deviceId).toEqual({
+        exact: 'device',
+      });
+      expect(getUserMedia.mock.calls[1][0][kind].deviceId).toBeUndefined();
+      expect(mediaDevices.getUserMedia).not.toHaveBeenCalled();
+      expect(permissionInstances[0].prompt).toHaveBeenCalledWith({
+        forcePrompt: true,
+        throwOnNotAllowed: true,
+        mediaDevices: provider,
+      });
+    },
+  );
 
   it('getAudioStream retries with relaxed constraints when deviceId fails', async () => {
     const stream = {

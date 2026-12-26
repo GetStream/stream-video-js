@@ -1,8 +1,5 @@
-import {
-  nowNs,
-  OwnUserResponse,
-  StreamVideoClient,
-} from '@stream-io/video-client';
+import type { OwnUserResponse } from '@stream-io/video-client';
+import { nowNs, StreamVideoClient } from '@stream-io/video-client';
 
 const apiKey = 'API_KEY';
 const simulateUserConnection = (
@@ -23,7 +20,7 @@ export const mockClientWithUser = (
       {
         id: '123',
         created_at: nowNs(),
-        push_provider: '',
+        push_provider: 'firebase',
         user_id: '',
       },
     ],

@@ -1,4 +1,3 @@
-import React from 'react';
 import { ScreenShare } from '../../../icons';
 import {
   useIsAudioConnecting,
@@ -6,7 +5,7 @@ import {
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import { ComponentTestIds } from '../../../constants/TestIds';
-import { type ParticipantViewProps } from './ParticipantView';
+import type { ParticipantViewProps } from './ParticipantView';
 import { hasAudio, hasPausedTrack, hasVideo } from '@stream-io/video-client';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { StatusLabel } from '../../utility/StatusLabel';

@@ -1,4 +1,5 @@
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import type { Observable, Subject } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { withoutConcurrency } from '../helpers/concurrency';
 import { videoLoggerSystem } from '../logger';
 

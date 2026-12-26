@@ -1,6 +1,8 @@
-import { VideoTrackProcessorHooks } from './types';
-import { TrackGenerator, MediaStreamTrackGenerator } from './FallbackGenerator';
-import { MediaStreamTrackProcessor, TrackProcessor } from './FallbackProcessor';
+import type { VideoTrackProcessorHooks } from './types';
+import type { MediaStreamTrackGenerator } from './FallbackGenerator';
+import { TrackGenerator } from './FallbackGenerator';
+import type { MediaStreamTrackProcessor } from './FallbackProcessor';
+import { TrackProcessor } from './FallbackProcessor';
 
 /**
  * Base class for real-time video filters.
@@ -93,7 +95,22 @@ export abstract class BaseVideoProcessor {
     this.abortController.abort();
     this.generator.stop();
     this.onStop();
+    this.releaseContext();
   }
+
+  /**
+   * Releases the WebGL context of the canvas. The browser keeps it until the
+   * canvas is garbage collected otherwise, and drops its oldest contexts
+   * when too many are alive, such as the one the page renders with.
+   */
+  private releaseContext = (): void => {
+    // Unset when stopped before it started.
+    if (!this.canvas) return;
+    const gl = this.canvas.getContext('webgl2');
+    // loseContext() on an already lost context raises INVALID_OPERATION.
+    if (!gl || gl.isContextLost()) return;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  };
 
   protected updateStats(delay: number): void {
     this.frames++;

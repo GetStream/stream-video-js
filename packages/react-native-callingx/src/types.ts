@@ -40,7 +40,7 @@ export interface ICallingxModule {
 
   /**
    * Setup the module. This method must be called before any other method.
-   * For iOS, the module will setup CallKit parameters.
+   * For iOS, the module will setup CallKit / LiveCommunicationKit parameters.
    *    See: {@link InternalIOSOptions}
    * For Android, the module will create notification channels.
    *    See: {@link InternalAndroidOptions}
@@ -49,27 +49,15 @@ export interface ICallingxModule {
   setup(options: CallingExpOptions): void;
 
   /**
-   * Wire the audio engine subscription to the live call factory's ADM.
-   */
-  wireAudioEngineSubscription(): void;
-
-  /**
-   * Cancels the ADM engine-lifecycle subscription wired by
-   * {@link wireAudioEngineSubscription}. iOS only; no-op on Android.
-   * Call when the per-call media engine is disposed.
-   */
-  unwireAudioEngineSubscription(): void;
-
-  /**
    * Set whether to reject calls when the user is busy.
-   * The value is used in iOS native module to prevent calls registration in CallKit when the user is busy.
+   * The value is used in iOS native module to prevent calls registration in the system call UI when the user is busy.
    * @param shouldReject - Whether to reject calls when the user is busy.
    */
   setShouldRejectCallWhenBusy(shouldReject: boolean): void;
 
   /**
    * Set the default audio endpoint applied when the OS activates the call's audio session.
-   * - iOS: applied next time CallKit activates the session.
+   * - iOS: applied next time the system activates the session.
    * - Android (Telecom): applied once when the call becomes active and no wired/bluetooth
    *   device is connected.
    * Sticky preference.
@@ -85,15 +73,16 @@ export interface ICallingxModule {
   getRegisteredCallIds(): string[];
 
   /**
-   * Get the current Telecom audio endpoints for a call (Android). On iOS / unknown call,
-   * resolves an empty snapshot.
+   * Get the current Telecom audio endpoints for a call (Android).
+   * Returns an empty snapshot on iOS, for unknown calls, or on native errors.
    */
-  getAvailableAudioEndpoints(callId: string): Promise<AudioEndpointsSnapshot>;
+  getAvailableAudioEndpoints(callId: string): AudioEndpointsSnapshot;
 
   /**
    * Request a Telecom audio-endpoint change by endpoint id (Android). No-op on iOS.
+   * Runs synchronously; throws if the native call fails.
    */
-  requestAudioEndpointChange(callId: string, endpointId: string): Promise<void>;
+  requestAudioEndpointChange(callId: string, endpointId: string): void;
   /**
    * Get the initial events. This method is used to get the initial events from the app launch.
    * The events are queued and can be retrieved after the module is setup.
@@ -116,7 +105,10 @@ export interface ICallingxModule {
     callerName: string,
     hasVideo: boolean,
   ): Promise<void>;
-  answerIncomingCall(callId: string): Promise<void>;
+  /**
+   * Runs synchronously; throws if the native call fails.
+   */
+  answerIncomingCall(callId: string): void;
 
   startCall(
     callId: string,
@@ -128,17 +120,20 @@ export interface ICallingxModule {
   /**
    * Set the current call active. This method is used to set the current call active.
    * This method is used to activate the call that was registered with {@link startCall}.
+   * Runs synchronously; throws if the native call fails.
    * @param callId - The call id.
-   * @returns The promise.
    */
-  setCurrentCallActive(callId: string): Promise<void>;
+  setCurrentCallActive(callId: string): void;
 
+  /**
+   * Runs synchronously; throws if the native call fails.
+   */
   updateDisplay(
     callId: string,
     phoneNumber: string,
     callerName: string,
     incoming: boolean,
-  ): Promise<void>;
+  ): void;
 
   /**
    * Check if the call is tracked in the native calling module.
@@ -146,6 +141,22 @@ export interface ICallingxModule {
    * @returns The boolean value.
    */
   isCallTracked(callId: string): boolean;
+
+  /**
+   * The ring id (`ring_id`) of the latest ring push for the call. Stored natively as soon as the
+   * push arrives, so it is available however late JS starts. Kept until {@link clearRingId}.
+   * @param callId - The call id.
+   * @returns The ring id, or `undefined` when no ring push for the call carried one.
+   */
+  getRingId(callId: string): string | undefined;
+
+  /**
+   * Removes the call's ring id once a call has taken it. Does nothing if a newer ring push has
+   * replaced it in the meantime.
+   * @param callId - The call id.
+   * @param ringId - The ring id the call used.
+   */
+  clearRingId(callId: string, ringId: string): void;
 
   /**
    * Check if there is a registered call.
@@ -157,37 +168,39 @@ export interface ICallingxModule {
    * End the call with a reason. This method is used to end the call with a reason.
    * Note: In general invoking this method will trigger the call end event.
    * But, in case of iOS, when the call is ended with the reason 'local', the call end event will not be triggered.
+   * Runs synchronously; throws if the native call fails.
    * @param callId - The call id.
    * @param reason - The reason.
-   * @returns The promise.
    */
-  endCallWithReason(callId: string, reason: EndCallReason): Promise<void>;
-
-  setMutedCall(callId: string, isMuted: boolean): Promise<void>;
-
-  setOnHoldCall(callId: string, isOnHold: boolean): Promise<void>;
+  endCallWithReason(callId: string, reason: EndCallReason): void;
 
   /**
-   * Acquire a ref-counted background keep-alive task identified by [owner].
-   *
-   * The underlying HeadlessJS task — which keeps React Native's JS runtime and timers alive while
-   * the app is backgrounded — is started on the first acquire and stopped only once the last owner
-   * releases. Multiple independent owners (e.g. ringing-push handling and the keep-call-alive hook)
-   * can hold it simultaneously without tearing down each other's task. No-op on iOS.
-   * @param owner - A stable, unique key identifying the holder (e.g. `push:<cid>`, `keepalive:<cid>`).
+   * Runs synchronously; throws if the native call fails.
    */
-  acquireBackgroundTask(owner: string): Promise<void>;
+  setMutedCall(callId: string, isMuted: boolean): void;
 
   /**
-   * Release a keep-alive task previously acquired with [acquireBackgroundTask] for [owner].
-   * The native task is stopped only after all owners have released. No-op on iOS.
-   * @param owner - The same key passed to [acquireBackgroundTask].
+   * Runs synchronously; throws if the native call fails.
    */
-  releaseBackgroundTask(owner: string): Promise<void>;
+  setOnHoldCall(callId: string, isOnHold: boolean): void;
+
+  /**
+   * Start the keep-alive HeadlessJS task on the call service, starting the service if needed.
+   * Ignored while a task is already running. No-op on iOS.
+   * Runs synchronously; throws if the native call fails.
+   * @internal Used by the Video SDK's keep-alive, which registers the task and owns its lifetime.
+   */
+  startBackgroundTask(): void;
+
+  /**
+   * Returns the current FCM device token (Android). Resolves an empty string on iOS.
+   */
+  getFcmToken(): Promise<string>;
 
   /**
    * Fulfill or fail a pending CXAnswerCallAction on iOS.
    * Must be called after starting the JS-side joining process (e.g: without awaiting for call.join() to complete)
+   * On Android, a failed answer action ends the call in Telecom if it is still tracked.
    * @param callId - The call id.
    * @param didFail - If true, calls action.fail(); otherwise calls action.fulfill().
    */
@@ -196,6 +209,7 @@ export interface ICallingxModule {
   /**
    * Fulfill or fail a pending CXEndCallAction on iOS.
    * Must be called after completetion of the JS-side processing (e.g: after call.leave() is done).
+   * On Android, a failed end action ends the call in Telecom if it is still tracked.
    * @param callId - The call id.
    * @param didFail - If true, calls action.fail(); otherwise calls action.fulfill().
    */
@@ -204,14 +218,31 @@ export interface ICallingxModule {
   registerVoipToken(): void;
 
   /**
-   * Asks the Android call service to stop. Android-only; resolves as a no-op on iOS.
+   * Marks whether the VoIP token was registered with the backend for a logged-in user.
+   * iOS-only; no-op on Android.
+   *
+   * The native PushKit registration at app launch (`voipRegistration()` in the AppDelegate)
+   * only runs while this is `true`. Set it after the token was added for a user and clear it
+   * on logout, so a reinstall doesn't revive a token still bound to a previous user.
+   * @param registered - Whether the token is registered for a logged-in user.
+   */
+  setVoipTokenRegistered(registered: boolean): void;
+
+  /**
+   * Asks the Android call service to stop. Android-only; no-op on iOS.
+   * Runs synchronously; throws if the native call fails.
    *
    * This is a *request*, not a command: the service hosts every call, so it stays alive while any
    * call is registered or in the middle of being registered. Use {@link endCallWithReason} to tear
    * down an individual call — this method never ends calls, and never dismisses their
    * notifications.
    */
-  stopService(): Promise<void>;
+  stopService(): void;
+  /**
+   * @internal Used by the SDK during logout. Applications should call
+   * `StreamVideoClient.disconnectUser()` to log out.
+   */
+  terminateClient(): Promise<void>;
 
   /**
    * Single entry point for adding event listeners.
@@ -252,11 +283,14 @@ export type InternalIOSOptions = {
   imageName?: string;
   /**
    * Enable calls history. When enabled, the call will be added to the calls history.
+   * Call-back from Recents (`callBackRequested`) works with CallKit only, not with `useLiveCommunicationKit`.
    * @default false
    */
   callsHistory?: boolean;
   /**
-   * Timeout to display an incoming call. When the call is displayed for more than the timeout, the call will be rejected.
+   * iOS: time in ms after which an incoming call that is still unanswered is ended
+   * natively as unanswered (shown as a missed call), including calls reported from
+   * VoIP pushes. Set to 0 to disable.
    * @default 60000 (1 minute)
    */
   displayCallTimeout?: number;
@@ -267,7 +301,7 @@ export type InternalIOSOptions = {
   enableOngoingCalls?: boolean;
   /**
    * When true, ringing pushes that arrive while the app is in the foreground
-   * are not shown by CallKit. The push is still delivered to JS via
+   * are not shown by the system call UI. The push is still delivered to JS via
    * `voipNotificationReceived`, so the app must show its own ringing UI.
    * Background pushes are unaffected. Requires iOS 26.4+; no-op on older
    * versions.
@@ -275,10 +309,16 @@ export type InternalIOSOptions = {
    */
   skipIncomingPushInForeground?: boolean;
   /**
-   * Default audio endpoint when CallKit activates the session.
+   * Default audio endpoint when the system activates the session.
    * `'earpiece'` omits `.defaultToSpeaker` for voice-only call UX.
    */
   defaultDeviceEndpointType?: DefaultDeviceEndpointType;
+  /**
+   * @experimental Use Apple LiveCommunicationKit (iOS 17.4+) instead of CallKit for the system call UI.
+   * On iOS versions below 17.4 CallKit is used. Read once per app launch: a change takes effect on the next launch.
+   * @default false
+   */
+  useLiveCommunicationKit?: boolean;
 };
 type iOSOptions = Omit<
   InternalIOSOptions,
@@ -332,6 +372,13 @@ export type InternalAndroidOptions = {
    */
   skipIncomingPushInForeground?: boolean;
   /**
+   * Enable calls history. When enabled, the call will be added to the system call log.
+   * Requires Android 16 QPR2 (API 36.1) or newer and a dialer that shows VoIP calls;
+   * no-op on older versions. Tapping a call log entry opens the app.
+   * @default false
+   */
+  callsHistory?: boolean;
+  /**
    * Default audio endpoint for Telecom-managed calls on Android.
    * Applied at call registration as `CallAttributesCompat.preferredStartingCallEndpoint`
    * Note: Works only before the call is registered.
@@ -376,10 +423,13 @@ export type EventName =
   | 'didAudioInterruption'
   | 'didReceiveStartCallAction'
   | 'didPerformSetMutedCallAction'
+  | 'didPerformDTMFAction'
   | 'didActivateAudioSession'
   | 'didDeactivateAudioSession'
   | 'providerReset'
-  | 'ringCallPushReceived';
+  | 'ringCallPushReceived'
+  | 'callBackRequested'
+  | 'fcmTokenRefresh';
 
 export type RingCallPushPayload = {
   call_cid?: string;
@@ -389,6 +439,8 @@ export type RingCallPushPayload = {
   created_by_display_name?: string;
   call_display_name?: string;
   receiver_id?: string;
+  /** The id of this ring of the call, sent back when the call is accepted, declined or joined. */
+  ring_id?: string;
   video?: string;
   version?: string;
 };
@@ -421,6 +473,10 @@ export type EventParams = {
     callId: string;
     muted: boolean;
   };
+  didPerformDTMFAction: {
+    callId: string;
+    digits: string;
+  };
   didChangeAudioRoute: undefined;
   didAudioInterruption: IOSAudioInterruptionEvent;
   didReceiveStartCallAction: {
@@ -432,6 +488,21 @@ export type EventParams = {
     callCids: string[];
   };
   ringCallPushReceived: RingCallPushPayload;
+  callBackRequested: CallBackRequestedParams;
+  /** Fired on Android when Firebase rotates the device's FCM token. */
+  fcmTokenRefresh: {
+    token: string;
+  };
+};
+
+/**
+ * Sent when the user taps a call entry in the system call history (Android call log, iOS
+ * Recents) to call back. Requires `callsHistory`. The app decides how to call back.
+ */
+export type CallBackRequestedParams = {
+  callId: string; // cid of the call the history entry belongs to
+  displayName?: string;
+  isVideo: boolean;
 };
 
 export type VoipEventName =
@@ -462,6 +533,7 @@ export type VoipEventParams = {
       type: string;
       receiver_id: string;
       call_cid: string;
+      ring_id?: string;
       video: string;
     };
   };
@@ -470,10 +542,10 @@ export type VoipEventParams = {
 /**
  * The reason for ending a call. These values are mapped to platform-specific
  * constants on each platform:
- * - iOS: `CXCallEndedReason` (CallKit)
+ * - iOS: `CXCallEndedReason` (CallKit) / `Conversation.EndedReason` (LiveCommunicationKit)
  * - Android: `DisconnectCause` (Telecom)
  *
- * @see https://developer.apple.com/documentation/callkit/cxcallendedreason
+ * @see https://developer.apple.com/documentation/livecommunicationkit/conversation/endedreason
  * @see https://developer.android.com/reference/android/telecom/DisconnectCause
  */
 export type EndCallReason =

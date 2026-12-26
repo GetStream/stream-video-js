@@ -1,0 +1,278 @@
+.str-video__device-settings__button {
+  .str-video__icon--device-settings {
+    width: var(--str-video__icon-size-md);
+    height: var(--str-video__icon-size-md);
+  }
+}
+
+.str-video__device-settings {
+  z-index: 1;
+}
+
+.str-video__menu-container:has(.str-video__device-settings__device-kind) {
+  padding-block: var(--str-video__spacing-xxs);
+}
+
+.str-video__device-settings__device-kind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--str-video__spacing-xxxs);
+
+  .str-video__device-settings__device-selector-title {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    margin-inline: var(--str-video__spacing-xxs);
+    padding-inline: var(--str-video__spacing-xs);
+
+    color: var(--str-video__text-tertiary);
+    font-size: var(--str-video__typography-font-size-sm);
+    font-weight: var(--str-video__typography-font-weight-semi-bold);
+    line-height: var(--str-video__typography-line-height-normal);
+  }
+
+  .str-video__device-settings__option {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    border-radius: var(--str-video__radius-md);
+    margin-inline: var(--str-video__spacing-xxs);
+    padding-inline: var(--str-video__spacing-xs);
+
+    gap: var(--str-video__spacing-xs);
+
+    color: var(--str-video__text-primary);
+    font-weight: var(--str-video__typography-font-weight-semi-bold);
+    font-size: var(--str-video__typography-font-size-sm);
+    line-height: var(--str-video__typography-line-height-normal);
+
+    &__label {
+      flex: 1 0 0;
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &__icon {
+      &--selected {
+        background-color: var(--str-video__accent-primary);
+      }
+    }
+
+    &:hover {
+      background-color: var(--str-video__background-utility-hover);
+      cursor: pointer;
+    }
+
+    &--disabled {
+      color: var(--str-video__text-disabled);
+
+      &:hover {
+        background-color: transparent;
+        cursor: default;
+      }
+    }
+
+    input[type='radio'] {
+      appearance: none;
+      margin: 0;
+      inline-size: var(--str-video__icon-size-sm);
+      block-size: var(--str-video__icon-size-sm);
+      display: grid;
+      place-content: center;
+
+      background-color: var(--str-video__control-radio-button-bg);
+      border: var(--str-video__w100) solid
+        var(--str-video__border-core-on-elevation);
+      border-radius: var(--str-video__radius-max);
+
+      scroll-margin: var(--str-video__w200);
+
+      &::before {
+        content: '';
+        inline-size: var(--str-video__size-8);
+        block-size: var(--str-video__size-8);
+        border-radius: var(--str-video__radius-max);
+        background-color: var(--str-video__control-radio-button-indicator);
+        transform: scale(0);
+      }
+
+      &:checked {
+        background-color: var(--str-video__control-radio-button-bg-selected);
+        border-color: var(--str-video__control-radio-button-bg-selected);
+
+        &::before {
+          transform: scale(1);
+        }
+      }
+
+      &:focus-visible {
+        outline: var(--str-video__w200) solid
+          var(--str-video__border-utility-focused);
+        outline-offset: 0;
+      }
+
+      &:disabled {
+        border-color: var(--str-video__border-utility-disabled);
+        cursor: default;
+
+        &:checked {
+          background-color: var(--str-video__background-utility-disabled);
+          border-color: var(--str-video__background-utility-disabled);
+
+          &::before {
+            background-color: var(--str-video__text-disabled);
+          }
+        }
+      }
+    }
+  }
+}
+
+.str-video__device-settings__device-kind:has(
+  .str-video__device-settings__option
+) {
+  inline-size: 296px;
+}
+
+.str-video__device-settings__device-kind:has(.str-video__device-preview) {
+  padding: var(--str-video__spacing-md);
+  gap: var(--str-video__spacing-xs);
+
+  .str-video__device-settings__device-selector-title {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+
+.str-video__device-settings__separator {
+  margin: var(--str-video__spacing-xxs) 0 3px;
+  border: 0;
+  border-block-start: var(--str-video__w100) solid
+    var(--str-video__border-core-default);
+}
+
+.str-video__device-settings__device-kind:last-child
+  .str-video__device-settings__separator:last-child {
+  display: none;
+}
+
+.str-video__audio-volume-indicator {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  margin-inline: var(--str-video__spacing-xxs);
+  padding-inline: var(--str-video__spacing-xs);
+  gap: var(--str-video__spacing-xs);
+
+  .str-video__icon {
+    width: var(--str-video__icon-size-sm);
+    height: var(--str-video__icon-size-sm);
+    background-color: var(--str-video__text-secondary);
+  }
+
+  .str-video__audio-volume-indicator__bar {
+    flex: 1;
+    block-size: var(--str-video__size-8);
+    background-color: var(--str-video__control-progress-bar-track);
+    border-radius: var(--str-video__radius-max);
+  }
+
+  .str-video__audio-volume-indicator__bar-value {
+    width: 100%;
+    height: 100%;
+    background: var(--str-video__control-progress-bar-fill-audio);
+    border-radius: var(--str-video__radius-max);
+    transform-origin: left center;
+    // resting state; the live level is written inline by AudioVolumeIndicator
+    transform: scaleX(0);
+  }
+}
+
+.str-video__device-level-indicator {
+  display: flex;
+  align-items: center;
+  gap: var(--str-video__spacing-xxxs);
+  flex-shrink: 0;
+  margin-left: auto;
+
+  .str-video__device-level-indicator__bar {
+    width: 3px;
+    height: var(--str-video__size-12);
+    border-radius: var(--str-video__radius-max);
+    background-color: var(--str-video__indicator-microphone-level-bar-inactive);
+    transition: background-color 0.1s;
+
+    &--active {
+      background-color: var(--str-video__indicator-microphone-level-bar-active);
+    }
+  }
+}
+
+.str-video__device-preview {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 192px;
+  cursor: pointer;
+
+  .str-video__device-preview__label {
+    padding: var(--str-video__space-6) 0;
+    font-size: var(--str-video__typography-font-size-xs);
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .str-video__device-video-preview__video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: var(--str-video__radius-sm);
+    border: var(--str-video__w200) solid var(--str-video__border-core-default);
+    background-color: var(--str-video__background-core-elevation-1);
+    transform: scaleX(-1);
+  }
+
+  &--selected .str-video__device-video-preview__video {
+    border-color: var(--str-video__accent-primary);
+  }
+}
+
+.str-video__speaker-test {
+  // the button sits on an elevated menu surface: Figma binds
+  // border/core/on-elevation on it (Core / Web / Mic Selector Menu / Test
+  // Speaker, 28100:111176), not the plain secondary border. overrides the
+  // secondary token because .str-video__button--secondary re-declares
+  // --button-border on the button element itself
+  --str-video__button-secondary-border: var(
+    --str-video__border-core-on-elevation
+  );
+
+  padding: var(--str-video__spacing-xs) var(--str-video__spacing-sm);
+
+  .str-video__speaker-test__button-content {
+    display: flex;
+    align-items: center;
+    gap: var(--str-video__spacing-xs);
+    padding: 0 var(--str-video__spacing-xs);
+    font-size: var(--str-video__typography-font-size-sm);
+    font-weight: var(--str-video__typography-font-weight-semi-bold);
+  }
+
+  .str-video__composite-button,
+  .str-video__composite-button__group,
+  .str-video__composite-button__action {
+    inline-size: 100%;
+  }
+}

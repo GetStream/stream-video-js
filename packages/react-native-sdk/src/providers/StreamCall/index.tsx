@@ -1,18 +1,18 @@
-import { StreamCallProvider } from '@stream-io/video-react-bindings';
-import React, { type PropsWithChildren, useEffect } from 'react';
-import { Call } from '@stream-io/video-client';
+import {
+  StreamCallProvider,
+  usePlaybackType,
+} from '@stream-io/video-react-bindings';
+import { type PropsWithChildren, useEffect } from 'react';
+import type { Call } from '@stream-io/video-client';
 import { canAddPushWSSubscriptionsRef } from '../../utils/push/internal/utils';
 import { useAndroidKeepCallAliveEffect } from '../../hooks/useAndroidKeepCallAliveEffect';
 import { useScreenShareAudioMixing } from '../../hooks/useScreenShareAudioMixing';
 import { AppStateListener } from './AppStateListener';
 import { DeviceStats } from './DeviceStats';
 import { AudioInterruptionTracer } from './AudioInterruptionTracer';
+import { AudioSessionDiagnosticsTracer } from './AudioSessionDiagnosticsTracer';
 import { pushUnsubscriptionCallbacks } from '../../utils/push/internal/constants';
 import { useCallingExpWithCallingStateEffect } from '../../hooks/push/useCallingExpWithCallingStateEffect';
-
-// const PIP_CHANGE_EVENT = 'StreamVideoReactNative_PIP_CHANGE_EVENT';
-
-// const isAndroid8OrAbove = Platform.OS === 'android' && Platform.Version >= 26;
 
 export type StreamCallProps = {
   /**
@@ -35,14 +35,25 @@ export const StreamCall = ({
   return (
     <StreamCallProvider call={call}>
       <AppStateListener />
-      <AndroidKeepCallAlive />
       <CallingExpWithCallingState />
       <ClearPushWSSubscriptions />
+      <WebRTCPlaybackEffects />
+      {children}
+    </StreamCallProvider>
+  );
+};
+
+const WebRTCPlaybackEffects = () => {
+  const isHls = usePlaybackType().type === 'hls';
+  if (isHls) return null;
+  return (
+    <>
+      <AndroidKeepCallAlive />
       <ScreenShareAudioMixer />
       <DeviceStats />
       <AudioInterruptionTracer />
-      {children}
-    </StreamCallProvider>
+      <AudioSessionDiagnosticsTracer />
+    </>
   );
 };
 
@@ -56,7 +67,7 @@ const AndroidKeepCallAlive = () => {
 };
 
 /**
- * This is a renderless component to sync state between stream call and CallKit/Telecom.
+ * This is a renderless component to sync state between stream call and the system call UI (CallKit/LiveCommunicationKit/Telecom).
  * useCallingExpWithCallingStateEffect needs to called inside a child of StreamCallProvider.
  */
 const CallingExpWithCallingState = () => {

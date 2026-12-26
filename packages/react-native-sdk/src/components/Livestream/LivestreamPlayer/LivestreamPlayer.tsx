@@ -1,12 +1,15 @@
-import React, { PropsWithChildren, useEffect, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import {
   ViewerLivestream as DefaultViewerLivestream,
   type ViewerLivestreamProps,
 } from '../ViewerLivestream';
-import { Call, CallingState, videoLoggerSystem } from '@stream-io/video-client';
+import type { Call } from '@stream-io/video-client';
+import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import { StreamCall } from '../../../providers/StreamCall';
 import { useStreamVideoClient } from '@stream-io/video-react-bindings';
-import { Insets } from '../../../theme/types';
+import type { Insets } from '../../../theme/types';
 
 export type LivestreamPlayerProps = {
   /**
@@ -36,6 +39,12 @@ export type LivestreamPlayerProps = {
    */
   joinBehavior?: 'asap' | 'live';
   /**
+   * Allows the viewer to watch the livestream over HLS instead of WebRTC.
+   *
+   * @default false
+   */
+  enableHlsPlayback?: boolean;
+  /**
    * Safe-area insets, applied to the ViewerLivestream component.
    */
   insets?: Insets;
@@ -46,6 +55,7 @@ export const LivestreamPlayer = ({
   callId,
   ViewerLivestream = DefaultViewerLivestream,
   joinBehavior = 'asap',
+  enableHlsPlayback = false,
   children,
   insets,
 }: PropsWithChildren<LivestreamPlayerProps>) => {
@@ -88,7 +98,11 @@ export const LivestreamPlayer = ({
 
   return (
     <StreamCall call={call}>
-      <ViewerLivestream joinBehavior={joinBehavior} insets={insets} />
+      <ViewerLivestream
+        joinBehavior={joinBehavior}
+        enableHlsPlayback={enableHlsPlayback}
+        insets={insets}
+      />
       {children}
     </StreamCall>
   );

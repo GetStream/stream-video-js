@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import type { CallStatsReport } from '@stream-io/video-react-native-sdk';
 import {
-  CallStatsReport,
-  useCallStateHooks,
+  useCallStatsReport,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 
@@ -22,7 +22,6 @@ const StatChip = ({ label, value }: StatChipProps) => {
 
 export const InlineCallStats = () => {
   const styles = useStyles();
-  const { useCallStatsReport } = useCallStateHooks();
   const report = useCallStatsReport();
 
   const previousReport = useRef<CallStatsReport | undefined>(undefined);

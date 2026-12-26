@@ -16,8 +16,8 @@ const mockCallingxModule = {
   displayIncomingCall: jest.fn(async (cid: string) => {
     mockTracked.add(cid);
   }),
-  answerIncomingCall: jest.fn().mockResolvedValue(undefined),
-  endCallWithReason: jest.fn(async (cid: string) => {
+  answerIncomingCall: jest.fn(),
+  endCallWithReason: jest.fn((cid: string) => {
     mockTracked.delete(cid);
   }),
   startCall: jest.fn(async (cid: string) => {
@@ -62,7 +62,7 @@ describe('joinCallingxCall', () => {
 
     expect(mockCallingxModule.displayIncomingCall).toHaveBeenCalledWith(
       'default:target',
-      'caller',
+      'default:target',
       expect.anything(),
       false,
     );
@@ -166,7 +166,7 @@ describe('joinCallingxCall', () => {
         mockTracked.add(cid);
       },
     );
-    mockCallingxModule.answerIncomingCall.mockImplementationOnce(async () => {
+    mockCallingxModule.answerIncomingCall.mockImplementationOnce(() => {
       cancelled = true;
       throw new Error('answer failed');
     });
@@ -205,5 +205,23 @@ describe('joinCallingxCall', () => {
       'canceled',
     );
     expect(mockTracked.has('default:ongoing')).toBe(false);
+  });
+});
+
+describe('joinCallingxCall handle (iOS Recents call-back target)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTracked.clear();
+  });
+
+  it('reports an own outgoing call with its cid as the handle', async () => {
+    const {
+      joinCallingxCall,
+    } = require('../../src/utils/internal/callingx/callingx');
+    const call = makeCall({ isCreatedByMe: true, currentUserId: 'me' });
+    await joinCallingxCall(call, [], () => false);
+    // the mock is typed with the cid only; the handle is the second argument
+    const [, handle] = mockCallingxModule.startCall.mock.calls[0] as unknown[];
+    expect(handle).toBe('default:target');
   });
 });

@@ -1,7 +1,5 @@
-import {
-  type CallRecordingReadyEvent,
-  StreamClient,
-} from '@stream-io/node-sdk';
+import type { StreamClient } from '@stream-io/node-sdk';
+import type { CallRecordingReadyEvent } from '@stream-io/node-sdk';
 
 const basicAuth = `Basic ${btoa(
   `${process.env.GONG_ACCESS_KEY}:${process.env.GONG_SECRET}`,

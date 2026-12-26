@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import {
+import type {
   Call,
-  CallingState,
   StreamVideoClient,
 } from '@stream-io/video-react-native-sdk';
+import { CallingState } from '@stream-io/video-react-native-sdk';
 
 export const useSetCall = (
   callId: string,

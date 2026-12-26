@@ -1,8 +1,8 @@
 import React, { type ComponentType } from 'react';
 import { type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
-import {
-  type StreamVideoParticipant,
-  type VideoTrackType,
+import type {
+  StreamVideoParticipant,
+  VideoTrackType,
 } from '@stream-io/video-client';
 import {
   ParticipantNetworkQualityIndicator as DefaultParticipantNetworkQualityIndicator,
@@ -136,8 +136,8 @@ export const ParticipantView = React.memo(
         ]}
         testID={
           isSpeaking
-            ? `participant-${userId}-is-speaking`
-            : `participant-${userId}-is-not-speaking`
+            ? `stream-participant-${userId}-is-speaking`
+            : `stream-participant-${userId}-is-not-speaking`
         }
       >
         <View style={[styles.headerContainer, participantView.headerContainer]}>

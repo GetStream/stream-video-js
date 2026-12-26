@@ -3,8 +3,8 @@ import {
   boundarySeedZeros,
   getCodecProfile,
   isSupportedCodec,
-  rbspEscapeInto,
   rbspEscapedLength,
+  rbspEscapeInto,
   rbspUnescape,
 } from '../e2ee-worker/codec';
 

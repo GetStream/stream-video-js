@@ -1,10 +1,9 @@
-import React from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CallingState,
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
   useIsInPiPMode,
 } from '@stream-io/video-react-native-sdk';
 
@@ -16,7 +15,6 @@ import {
 export const CallId = () => {
   const call = useCall();
   const isInPiPMode = useIsInPiPMode();
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const { top } = useSafeAreaInsets();
 

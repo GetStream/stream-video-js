@@ -8,18 +8,12 @@ import {
 import { useI18n } from '../../i18n';
 import { Button, CompositeButton } from '../Button/';
 import { Icon } from '../Icon';
-import {
-  MenuToggle,
-  MenuVisualType,
-  ToggleMenuButtonProps,
-  useMenuContext,
-} from '../Menu';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle, MenuVisualType, useMenuContext } from '../Menu';
 import { LoadingIndicator } from '../LoadingIndicator';
 import { WithTooltip } from '../Tooltip';
-import {
-  createCallControlHandler,
-  PropsWithErrorHandler,
-} from '../../utilities/callControlHandler';
+import type { PropsWithErrorHandler } from '../../utilities/callControlHandler';
+import { createCallControlHandler } from '../../utilities/callControlHandler';
 
 export type RecordCallButtonProps = PropsWithErrorHandler<{
   caption?: string;
@@ -55,6 +49,10 @@ const RecordEndConfirmation = (props: PropsWithErrorHandler) => {
       <div className="str-video__end-recording__actions">
         <Button
           variant="destructive"
+          aria-label={t(
+            'callControls.recordCallButton.endRecording.title',
+            'End recording',
+          )}
           onClick={isAwaitingResponse ? undefined : handleClick}
         >
           {isAwaitingResponse ? (
@@ -77,13 +75,18 @@ const RecordEndConfirmation = (props: PropsWithErrorHandler) => {
 const ToggleEndRecordingMenuButton = forwardRef<
   HTMLDivElement,
   ToggleMenuButtonProps
->(function ToggleEndRecordingMenuButtonRender(props, ref) {
+>(function ToggleEndRecordingMenuButtonRender(_props, ref) {
+  const { t } = useI18n();
   return (
     <CompositeButton
       ref={ref}
       active={true}
       variant="destructive"
       data-testid="recording-stop-button"
+      aria-label={t(
+        'callControls.recordCallButton.endRecording.title',
+        'End recording',
+      )}
     >
       <Icon icon="recording-off" />
     </CompositeButton>
@@ -139,6 +142,7 @@ export const RecordCallConfirmationButton = (
           caption={caption}
           variant={isCallRecordingInProgress ? 'destructive' : 'secondary'}
           data-testid="recording-start-button"
+          aria-label={title}
           onClick={isAwaitingResponse ? undefined : handleClick}
         >
           {isAwaitingResponse ? (
@@ -193,6 +197,7 @@ export const RecordCallButton = (props: RecordCallButtonProps) => {
             : 'recording-start-button'
         }
         title={title}
+        aria-label={title}
         onClick={isAwaitingResponse ? undefined : handleClick}
       >
         {isAwaitingResponse ? (

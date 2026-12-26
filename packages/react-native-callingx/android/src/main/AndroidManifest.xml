@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-  xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
   <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -17,6 +16,23 @@
       android:taskAffinity=""
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+    <!-- Opts the app into the system call log. Disabled by default; toggled at runtime by the
+         `callsHistory` setup option (see CallBackActivity). -->
+    <activity
+      android:name="io.getstream.rn.callingx.CallBackActivity"
+      android:enabled="false"
+      android:excludeFromRecents="true"
+      android:exported="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.telecom.action.CALL_BACK" />
+        <!-- Required: Telecom resolves the callback as an implicit activity intent. -->
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+
     <service
       android:name="io.getstream.rn.callingx.notifications.NotificationReceiverService"
       android:exported="false" />
@@ -26,15 +42,31 @@
       android:enabled="true"
       android:exported="false"
       android:foregroundServiceType="phoneCall|microphone|camera"
-      android:stopWithTask="true" />
+      />
 
+    <!-- Token updates only. Priority -107 loses to any other FCM service (the app's own,
+         @react-native-firebase/messaging at 0, expo-notifications at -1) so we never take
+         their MESSAGING_EVENT slot, but still beats Firebase's built-in fallback (-500).
+         -107 is an uncommon value, picked so we don't tie with another SDK that uses -100;
+         when two services share a priority, which one wins is undefined. -->
     <service
       android:name="io.getstream.rn.callingx.StreamMessagingService"
       android:exported="false">
-      <intent-filter>
+      <intent-filter android:priority="-107">
         <action android:name="com.google.firebase.MESSAGING_EVENT" />
       </intent-filter>
     </service>
+
+    <!-- Messages. Every receiver gets the c2dm broadcast, so this works whichever FCM service
+         wins. Only Google Play services holds c2dm.permission.SEND. -->
+    <receiver
+      android:name="io.getstream.rn.callingx.StreamMessagingReceiver"
+      android:exported="true"
+      android:permission="com.google.android.c2dm.permission.SEND">
+      <intent-filter>
+        <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+      </intent-filter>
+    </receiver>
 
     <!-- Action values must match constants in CallingxModuleImpl.kt -->
     <receiver
@@ -53,9 +85,5 @@
       </intent-filter>
     </receiver>
 
-    <!-- Remove default FCM service so StreamMessagingService is the single handler -->
-    <service
-      android:name="io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService"
-      tools:node="remove" />
   </application>
 </manifest>

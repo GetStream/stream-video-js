@@ -1,21 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { TimestampNS } from '@stream-io/video-react-sdk';
 import {
-  convertTimestampToDate,
   CallingState,
   CancelCallConfirmButton,
+  convertTimestampToDate,
   humanize,
   Icon,
   Notification,
-  useCallStateHooks,
+  useCallCallingState,
+  useCallSession,
+  useCallStatsReport,
+  useE2eeEnabled,
+  useIsCallIndividualRecordingInProgress,
+  useIsCallRawRecordingInProgress,
+  useIsCallRecordingInProgress,
+  useParticipantCount,
+  useParticipants,
   WithTooltip,
-  TimestampNS,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
 
 import { CallHeaderTitle } from './CallHeaderTitle';
 import { ToggleSettingsTabModal } from './Settings/SettingsTabModal';
 import { ToggleDocumentationButton } from './ToggleDocumentationButton';
-import { LayoutSelectorProps } from './LayoutSelector';
+import type { LayoutSelectorProps } from './LayoutSelector';
 import { LockIcon } from './LockIcon';
 import {
   useIsDemoEnvironment,
@@ -24,7 +32,6 @@ import {
 import { useAppI18n } from '../hooks/useAppI18n';
 
 const LatencyIndicator = () => {
-  const { useCallStatsReport } = useCallStateHooks();
   const statsReport = useCallStatsReport();
   const latency = statsReport?.publisherStats?.averageRoundTripTimeInMs ?? 0;
 
@@ -72,7 +79,7 @@ const Elapsed = ({ startedAt }: { startedAt: TimestampNS | undefined }) => {
   return (
     <div className="rd__header__elapsed">
       <Icon className="rd__header__elapsed-icon" icon="verified" />
-      <div className="rd__header__elapsed-time">
+      <div>
         <span className="rd__header__elapsed-time__lead">
           {elapsed?.slice(0, elapsed.lastIndexOf(':') + 1)}
         </span>
@@ -94,7 +101,6 @@ const RecordingIndicator = () => {
 const E2EEBadge = () => {
   const { t } = useAppI18n();
   const isPronto = useIsProntoEnvironment();
-  const { useE2eeEnabled } = useCallStateHooks();
   const e2eeEnabled = useE2eeEnabled();
   // Compact, always-visible lock chip (the sibling latency/participant-count
   // indicators are hidden below the `sm` breakpoint, so a labelled badge would
@@ -124,7 +130,6 @@ const E2EEBadge = () => {
 };
 
 const ParticipantCountIndicator = () => {
-  const { useParticipants, useParticipantCount } = useCallStateHooks();
   const participants = useParticipants();
   const participantCount = useParticipantCount();
   const count = Math.max(participantCount, participants.length);
@@ -141,13 +146,6 @@ export const ActiveCallHeader = ({
   selectedLayout,
   onMenuItemClick,
 }: { onLeave: () => void } & LayoutSelectorProps) => {
-  const {
-    useCallCallingState,
-    useCallSession,
-    useIsCallRecordingInProgress,
-    useIsCallRawRecordingInProgress,
-    useIsCallIndividualRecordingInProgress,
-  } = useCallStateHooks();
   const isRecordingInProgress = useIsCallRecordingInProgress();
   const isRawRecordingInProgress = useIsCallRawRecordingInProgress();
   const isIndividualRecordingInProgress =
@@ -185,8 +183,8 @@ export const ActiveCallHeader = ({
         <div className="rd__call-header__settings">
           <ToggleSettingsTabModal
             layoutProps={{
-              selectedLayout: selectedLayout,
-              onMenuItemClick: onMenuItemClick,
+              selectedLayout,
+              onMenuItemClick,
             }}
             tabModalProps={{ inMeeting: true }}
           />

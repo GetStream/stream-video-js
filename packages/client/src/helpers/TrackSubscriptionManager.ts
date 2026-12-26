@@ -1,12 +1,13 @@
 import { BehaviorSubject, map, shareReplay } from 'rxjs';
 import { DebounceType } from '../types';
 import type { TrackSubscriptionDetails } from '../gen/video/sfu/signal_rpc/signal';
-import { TrackType, VideoDimension } from '../gen/video/sfu/models/models';
-import { CallState } from '../store';
+import type { VideoDimension } from '../gen/video/sfu/models/models';
+import { TrackType } from '../gen/video/sfu/models/models';
+import type { CallState } from '../store';
 import { getCurrentValue, setCurrentValue } from '../store/rxUtils';
 import type { StreamSfuClient } from '../StreamSfuClient';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import {
   hasScreenShare,
   hasScreenShareAudio,
@@ -64,6 +65,7 @@ export class TrackSubscriptionManager {
 
   private sfuClient: StreamSfuClient | undefined;
   private pendingUpdate: NodeJS.Timeout | null = null;
+  private pendingDebounceType: DebounceType | undefined;
 
   private overridesSubject =
     new BehaviorSubject<VideoTrackSubscriptionOverrides>({});
@@ -221,9 +223,21 @@ export class TrackSubscriptionManager {
    * Passing `0` fires synchronously.
    */
   apply = (debounceType: DebounceType = DebounceType.SLOW) => {
+    if (
+      this.pendingUpdate &&
+      this.pendingDebounceType === DebounceType.IMMEDIATE &&
+      debounceType > DebounceType.IMMEDIATE
+    ) {
+      // A pending IMMEDIATE push reads `this.subscriptions` when it fires,
+      // so it already carries this change. Don't postpone it: e.g. a tile's
+      // first visibility report (MEDIUM) right after its bind (IMMEDIATE)
+      // would otherwise delay the first video by ~600 ms.
+      return;
+    }
     if (this.pendingUpdate) {
       clearTimeout(this.pendingUpdate);
     }
+    this.pendingDebounceType = debounceType;
 
     const updateSubscriptions = () => {
       this.pendingUpdate = null;

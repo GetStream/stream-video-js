@@ -1,12 +1,14 @@
-import { createContext, PropsWithChildren, useContext, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { StreamTheme } from '@stream-io/video-react-sdk';
 import { useLanguage } from '../hooks/useLanguage';
-import {
-  DeviceSelectionPreference,
-  useDeviceSelectionPreference,
-} from '../hooks/useDeviceSelectionPreference';
-import { ThemeMode, useThemeMode } from '../hooks/useThemeMode';
-import { usePersistedToggle } from '../hooks/usePersistedToggle';
+import type { DeviceSelectionPreference } from '../hooks/useDeviceSelectionPreference';
+import { useDeviceSelectionPreference } from '../hooks/useDeviceSelectionPreference';
+import type { ThemeMode } from '../hooks/useThemeMode';
+import { useThemeMode } from '../hooks/useThemeMode';
+import { usePersistedChoice } from '../hooks/usePersistedChoice';
+import type { NoiseCancellationModel } from '../helpers/noiseCancellation';
+import { NOISE_CANCELLATION_MODELS } from '../helpers/noiseCancellation';
 
 export type SegmentationModel =
   | 'selfie_segmenter_landscape'
@@ -26,6 +28,9 @@ const defaultState: Settings = {
   setSpeakingDetectionEnabled: () => {},
   segmentationModel: 'selfie_segmenter_landscape',
   setSegmentationModel: () => {},
+  // our own denoiser; Krisp stays selectable in the settings
+  noiseCancellationModel: 'fastenhancer-small',
+  setNoiseCancellationModel: () => {},
   themeMode: 'dark',
   setThemeMode: () => {},
 };
@@ -39,6 +44,8 @@ export type Settings = {
   setSpeakingDetectionEnabled: (value: boolean) => void;
   segmentationModel: SegmentationModel;
   setSegmentationModel: (value: SegmentationModel) => void;
+  noiseCancellationModel: NoiseCancellationModel;
+  setNoiseCancellationModel: (value: NoiseCancellationModel) => void;
   themeMode: ThemeMode;
   setThemeMode: (value: ThemeMode) => void;
 };
@@ -55,8 +62,15 @@ export const SettingsProvider = ({ children }: PropsWithChildren) => {
   const { language, setLanguage } = useLanguage();
   const { deviceSelectionPreference, setDeviceSelectionPreference } =
     useDeviceSelectionPreference();
-  const [speakingDetectionEnabled, setSpeakingDetectionEnabled] =
-    usePersistedToggle('@pronto/speaking-detection-enabled', true);
+  const [speakingDetectionEnabled, setSpeakingDetectionEnabled] = useState(
+    defaultState.speakingDetectionEnabled,
+  );
+  const [noiseCancellationModel, setNoiseCancellationModel] =
+    usePersistedChoice(
+      '@pronto/noise-cancellation-model',
+      NOISE_CANCELLATION_MODELS,
+      defaultState.noiseCancellationModel,
+    );
   const { themeMode, setThemeMode } = useThemeMode();
 
   const [segmentationModel, setSegmentationModel] = useState<SegmentationModel>(
@@ -82,6 +96,8 @@ export const SettingsProvider = ({ children }: PropsWithChildren) => {
     setSpeakingDetectionEnabled,
     segmentationModel,
     setSegmentationModel,
+    noiseCancellationModel,
+    setNoiseCancellationModel,
     themeMode,
     setThemeMode,
   };

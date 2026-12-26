@@ -1,18 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useDominantSpeaker,
+  useLocalParticipant,
+} from '@stream-io/video-react-bindings';
 import { debounceTime } from 'rxjs';
 import {
-  CallParticipantsList as DefaultCallParticipantsList,
   type CallParticipantsListComponentProps,
   type CallParticipantsListProps,
+  CallParticipantsList as DefaultCallParticipantsList,
 } from '../CallParticipantsList/CallParticipantsList';
 import { ComponentTestIds } from '../../../constants/TestIds';
 import { useTheme } from '../../../contexts/ThemeContext';
 import type { CallContentProps } from '../CallContent';
 import type { ParticipantViewComponentProps } from '../../Participant';
 import { useIsInPiPMode } from '../../../hooks/useIsInPiPMode';
-import { StreamVideoParticipant } from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 
 /**
  * Props for the CallParticipantsGrid component.
@@ -53,7 +57,6 @@ export const CallParticipantsGrid = ({
     theme: { callParticipantsGrid },
   } = useTheme();
   const call = useCall();
-  const { useLocalParticipant, useDominantSpeaker } = useCallStateHooks();
   const localParticipant = useLocalParticipant();
   const dominantSpeaker = useDominantSpeaker();
   const [remoteParticipants, setRemoteParticipants] = useState<

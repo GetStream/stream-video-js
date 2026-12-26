@@ -1,6 +1,6 @@
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { Platform } from 'react-native';
-import { StreamVideoConfig } from '../../StreamVideoRN/types';
+import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { getCallingxLib } from '../libs/callingx';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { canListenToWS, shouldCallBeClosed } from './utils';
@@ -74,7 +74,11 @@ export const onVoipNotificationReceived = async (
       logger.debug(
         `callingx.endCallWithReason for call_cid: ${call_cid} endCallReason: ${endCallReason}`,
       );
-      callingx.endCallWithReason(call_cid, endCallReason);
+      try {
+        callingx.endCallWithReason(call_cid, endCallReason);
+      } catch (error) {
+        logger.error(`Failed to end call ${call_cid}: ${error}`);
+      }
       callFromPush.leave({ reject: false }).catch((error) => {
         logger.error(
           `Failed to leave already-ended ringing call ${call_cid}: ${error}`,

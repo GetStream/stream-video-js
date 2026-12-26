@@ -1,17 +1,17 @@
-import {
-  ComponentProps,
-  forwardRef,
-  Fragment,
-  useEffect,
-  useState,
-} from 'react';
-import {
-  OwnCapability,
+import type { ComponentProps } from 'react';
+import { forwardRef, Fragment, useEffect, useState } from 'react';
+import type {
   PermissionRequestEvent,
   UserResponse,
 } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
-import { StreamTFunction, useI18n } from '../../i18n';
+import { OwnCapability } from '@stream-io/video-client';
+import {
+  useCall,
+  useHasPermissions,
+  useLocalParticipant,
+} from '@stream-io/video-react-bindings';
+import type { StreamTFunction } from '../../i18n';
+import { useI18n } from '../../i18n';
 
 import { Button } from '../Button';
 import { useFloatingUIPreset } from '../../hooks';
@@ -31,7 +31,6 @@ type HandleUpdatePermission = (
 
 export const PermissionRequests = () => {
   const call = useCall();
-  const { useLocalParticipant, useHasPermissions } = useCallStateHooks();
   const localParticipant = useLocalParticipant();
   const [expanded, setExpanded] = useState(false);
   const [permissionRequests, setPermissionRequests] = useState<

@@ -1,0 +1,11 @@
+{
+  "extends": "@stream-io/js-config/tsconfig/base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "noEmit": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["./*.mts"]
+}

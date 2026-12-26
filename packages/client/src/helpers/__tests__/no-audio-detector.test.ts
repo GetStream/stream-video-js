@@ -1,16 +1,17 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoAudioDetector } from '../no-audio-detector';
 import type { NoAudioDetectorOptions } from '../no-audio-detector';
 import { mockAudioStream } from '../../devices/__tests__/mocks';
+import type { createMockAnalyserNode } from '../../devices/__tests__/web-audio.mocks';
 import {
-  setupAudioContextMock,
   cleanupAudioContextMock,
-  createMockAnalyserNode,
+  setupAudioContextMock,
 } from '../../devices/__tests__/web-audio.mocks';
 
 describe('no-audio-detector (browser)', () => {
   let mockAudioContext: ReturnType<typeof setupAudioContextMock>;
   let audioStream: MediaStream;
+  let stopDetectors: Array<() => Promise<void>> = [];
   type MockAnalyserNode = ReturnType<typeof createMockAnalyserNode> & {
     getByteTimeDomainData: ReturnType<typeof vi.fn>;
   };
@@ -25,13 +26,14 @@ describe('no-audio-detector (browser)', () => {
 
   const createDetector = (overrides?: Partial<NoAudioDetectorOptions>) => {
     const onCaptureStatusChange = vi.fn();
-    createNoAudioDetector(audioStream, {
+    const stop = createNoAudioDetector(audioStream, {
       onCaptureStatusChange,
       noAudioThresholdMs: 5000,
       emitIntervalMs: 5000,
       detectionFrequencyInMs: 500,
       ...overrides,
     });
+    stopDetectors.push(stop);
 
     return { onCaptureStatusChange, analyserNode: getAnalyserNode() };
   };
@@ -58,13 +60,28 @@ describe('no-audio-detector (browser)', () => {
     audioStream = mockAudioStream();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await Promise.all(stopDetectors.map((stop) => stop()));
+    stopDetectors = [];
     vi.restoreAllMocks();
     vi.useRealTimers();
     cleanupAudioContextMock();
   });
 
   describe('detector lifecycle', () => {
+    it('releases the shared audio context when the setup throws', () => {
+      vi.mocked(mockAudioContext.createMediaStreamSource!).mockImplementation(
+        () => {
+          throw new DOMException('', 'InvalidStateError');
+        },
+      );
+
+      expect(() =>
+        createNoAudioDetector(audioStream, { onCaptureStatusChange: vi.fn() }),
+      ).toThrow();
+      expect(mockAudioContext.close).toHaveBeenCalledTimes(1);
+    });
+
     it('should clean up AudioContext and clear interval on stop', async () => {
       const onCaptureStatusChange = vi.fn();
 

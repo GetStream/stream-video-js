@@ -1,4 +1,6 @@
 .rd__tour {
+  --rd__tour-border-color: rgba(0, 0, 0, 0.05);
+
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -21,6 +23,10 @@
 
   &.rd__tour--first-step {
     transition-duration: 0s;
+  }
+
+  .str-video__theme-dark & {
+    --rd__tour-border-color: rgba(255, 255, 255, 0.15);
   }
 }
 
@@ -64,11 +70,6 @@
   color: var(--str-video__text-secondary);
 }
 
-.rd__tour__link {
-  font-size: var(--str-video__typography-font-size-sm);
-  color: var(--str-video__text-primary);
-}
-
 .rd__tour__footer {
   display: flex;
   justify-content: space-between;
@@ -90,56 +91,53 @@
 }
 
 .rd__tour__indicator {
-  width: 0;
-  height: 0;
-  border-style: solid;
-  transform: rotate(0deg);
   position: absolute;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background-color: var(--str-video__background-core-surface-subtle);
+  background-clip: padding-box;
+  border: 0 solid var(--rd__tour-border-color);
 
   &--bottom-start,
   &--bottom-end,
   &--bottom {
-    top: 0;
-    margin-top: -9px;
-    border-width: 0 7px 10px 7px;
-    border-color: transparent transparent
-      var(--str-video__background-core-surface-subtle) transparent;
+    top: -6px;
+    border-width: 1px 0 0 1px;
+    border-top-left-radius: 2px;
   }
 
-  &--left-start {
-    right: 0;
-    top: 25px;
-    margin-right: -10px;
-    border-width: 7px 0 7px 10px;
-    border-color: transparent transparent transparent
-      var(--str-video__background-core-surface-subtle);
+  &--bottom-start {
+    left: 31px;
+  }
+
+  &--left-start,
+  &--left-end {
+    right: -6px;
+    border-width: 1px 1px 0 0;
+    border-top-right-radius: 2px;
+  }
+
+  &--left-start,
+  &--right-start {
+    top: 26px;
   }
 
   &--left-end {
-    right: 0;
-    bottom: 35px;
-    margin-right: -10px;
-    border-width: 7px 0 7px 10px;
-    border-color: transparent transparent transparent
-      var(--str-video__background-core-surface-subtle);
+    bottom: 37px;
   }
 
   &--right-start {
-    left: 0;
-    top: 25px;
-    margin-left: -10px;
-    border-width: 7px 10px 7px 0;
-    border-color: transparent var(--str-video__background-core-surface-subtle)
-      transparent transparent;
+    left: -6px;
+    border-width: 0 0 1px 1px;
+    border-bottom-left-radius: 2px;
   }
 
   &--top {
-    margin-bottom: -9px;
-    bottom: 0;
-    border-width: 10px 7px 0 7px;
-
-    border-color: var(--str-video__background-core-surface-subtle) transparent
-      transparent transparent;
+    bottom: -6px;
+    border-width: 0 1px 1px 0;
+    border-bottom-right-radius: 2px;
   }
 }
 

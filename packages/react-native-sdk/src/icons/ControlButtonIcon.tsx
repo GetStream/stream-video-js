@@ -1,5 +1,5 @@
-import React from 'react';
-import { type ColorValue } from 'react-native';
+import type React from 'react';
+import type { ColorValue } from 'react-native';
 import { useTheme } from '../contexts';
 import { IconWrapper } from './IconWrapper';
 

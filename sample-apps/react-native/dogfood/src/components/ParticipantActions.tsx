@@ -1,11 +1,11 @@
+import type { StreamVideoParticipant } from '@stream-io/video-react-native-sdk';
 import {
   Avatar,
   hasAudio,
   hasVideo,
   OwnCapability,
-  StreamVideoParticipant,
   useCall,
-  useCallStateHooks,
+  useHasPermissions,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { Cross } from '../assets/Cross';
@@ -17,7 +17,8 @@ import { Video } from '../assets/Video';
 import { VideoDisabled } from '../assets/VideoDisabled';
 import { VideoSlash } from '../assets/VideoSlash';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import React, { useCallback, useMemo } from 'react';
+import type React from 'react';
+import { useCallback, useMemo } from 'react';
 import { generateParticipantTitle } from '../utils';
 import { useAppI18n } from '../hooks/useAppI18n';
 
@@ -42,7 +43,6 @@ export const ParticipantActions = (props: ParticipantActionsType) => {
   } = useTheme();
   const styles = useStyles();
   const { t } = useAppI18n();
-  const { useHasPermissions } = useCallStateHooks();
   const userHasMuteUsersCapability = useHasPermissions(
     OwnCapability.MUTE_USERS,
   );

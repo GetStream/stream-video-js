@@ -3,8 +3,14 @@ import {
   OwnCapability,
   videoLoggerSystem,
 } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
-import React, { useEffect, useRef } from 'react';
+import {
+  useCall,
+  useCallSettings,
+  useLocalParticipant,
+  useOwnCapabilities,
+} from '@stream-io/video-react-bindings';
+import type React from 'react';
+import { useEffect, useRef } from 'react';
 import { findNodeHandle, NativeModules, Platform } from 'react-native';
 import { usePrevious } from '../utils/hooks';
 import { useIsIosScreenshareBroadcastStarted } from './useIsIosScreenshareBroadcastStarted';
@@ -46,11 +52,7 @@ export type ScreenShareOptions = {
   includeAudio?: boolean;
 };
 
-// ios >= 14.0 or android - platform restrictions
-const CanDeviceScreenShare =
-  (Platform.OS === 'ios' &&
-    Number.parseInt(Platform.Version?.split('.')[0] ?? '0', 10) >= 14) ||
-  Platform.OS === 'android';
+const CanDeviceScreenShare = Platform.OS === 'ios' || Platform.OS === 'android';
 
 export const useScreenShareButton = (
   /**
@@ -79,8 +81,6 @@ export const useScreenShareButton = (
   screenShareOptions?: ScreenShareOptions,
 ) => {
   const call = useCall();
-  const { useLocalParticipant, useCallSettings, useOwnCapabilities } =
-    useCallStateHooks();
   const callSettings = useCallSettings();
   const ownCapabilities = useOwnCapabilities();
   const hasScreenSharingPermissions = ownCapabilities?.includes(

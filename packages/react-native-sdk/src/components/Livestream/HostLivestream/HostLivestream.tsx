@@ -1,6 +1,5 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { getRNInCallManagerLibNoThrow } from '../../../modules/call-manager/PrevLibDetection';
 
 import { useTheme } from '../../../contexts';
 import {
@@ -20,7 +19,10 @@ import {
   FloatingParticipantView as DefaultFloatingParticipantView,
   type FloatingParticipantViewProps,
 } from '../../Participant/FloatingParticipantView';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useHasOngoingScreenShare,
+  useParticipants,
+} from '@stream-io/video-react-bindings';
 import { hasVideo } from '@stream-io/video-client';
 import {
   ScreenShareOverlay as DefaultScreenShaerOverlay,
@@ -64,8 +66,6 @@ export const HostLivestream = ({
   LivestreamLayout = DefaultLivestreamLayout,
   FloatingParticipantView = DefaultFloatingParticipantView,
   ScreenShareOverlay = DefaultScreenShaerOverlay,
-  LiveIndicator,
-  FollowerCount,
   DurationBadge,
   HostStartStreamButton,
   LivestreamMediaControls,
@@ -79,7 +79,6 @@ export const HostLivestream = ({
     theme: { hostLivestream },
   } = useTheme();
 
-  const { useParticipants, useHasOngoingScreenShare } = useCallStateHooks();
   const [currentSpeaker] = useParticipants();
   const hasOngoingScreenShare = useHasOngoingScreenShare();
   const floatingParticipant =
@@ -88,22 +87,10 @@ export const HostLivestream = ({
     hasVideo(currentSpeaker) &&
     currentSpeaker;
 
-  // Automatically route audio to speaker devices as relevant for watching videos.
-  useEffect(() => {
-    const prevInCallManager = getRNInCallManagerLibNoThrow();
-    if (!prevInCallManager) return;
-    prevInCallManager.start({ media: 'video' });
-    return () => {
-      prevInCallManager.stop();
-    };
-  }, []);
-
   const [topViewHeight, setTopViewHeight] = React.useState<number>();
   const [controlsHeight, setControlsHeight] = React.useState<number>();
 
   const topViewProps: HostLivestreamTopViewProps = {
-    LiveIndicator,
-    FollowerCount,
     DurationBadge,
     onLayout: (event) => {
       setTopViewHeight(event.nativeEvent.layout.height);
@@ -150,16 +137,20 @@ export const HostLivestream = ({
         <HostStatusPanel style={styles.hostStatusPanel} />
       </View>
       {HostLivestreamControls && (
-        <HostLivestreamControls
-          onMorePress={onMorePress}
-          onStartStreamHandler={onStartStreamHandler}
-          HostStartStreamButton={HostStartStreamButton}
-          LivestreamMediaControls={LivestreamMediaControls}
-          hls={hls}
+        <View
+          style={styles.controlsContainer}
           onLayout={(event) => {
             setControlsHeight(event.nativeEvent.layout.height);
           }}
-        />
+        >
+          <HostLivestreamControls
+            onMorePress={onMorePress}
+            onStartStreamHandler={onStartStreamHandler}
+            HostStartStreamButton={HostStartStreamButton}
+            LivestreamMediaControls={LivestreamMediaControls}
+            hls={hls}
+          />
+        </View>
       )}
     </View>
   );
@@ -172,11 +163,7 @@ const styles = StyleSheet.create({
   topViewContainer: {
     zIndex: Z_INDEX.IN_FRONT,
   },
-  controlsViewContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+  controlsContainer: {
     zIndex: Z_INDEX.IN_FRONT,
   },
   livestreamLayout: {

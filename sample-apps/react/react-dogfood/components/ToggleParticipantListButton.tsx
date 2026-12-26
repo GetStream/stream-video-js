@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
+import type {
+  CompositeButtonProps,
+  UserResponse,
+} from '@stream-io/video-react-sdk';
 import {
   Avatar,
   CompositeButton,
-  CompositeButtonProps,
   Icon,
   useCall,
-  useCallStateHooks,
-  UserResponse,
+  useParticipants,
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useFloatingUIPreset } from '../hooks/useFloatingUIPreset';
@@ -21,7 +23,6 @@ export const ToggleParticipantListButton = (
   props: ToggleParticipantListButtonProps,
 ) => {
   const call = useCall();
-  const { useParticipants } = useCallStateHooks();
   const participantCount = useParticipants().length;
 
   const { refs, x, y } = useFloatingUIPreset({
@@ -89,7 +90,7 @@ export const ToggleParticipantListButton = (
           </ul>
           <div className="rd__waiting-room-list__footer">
             <button
-              className="rd__button rd__waiting-room-list__dismiss"
+              className="rd__button"
               type="button"
               onClick={() => setIsDismissed(true)}
             >

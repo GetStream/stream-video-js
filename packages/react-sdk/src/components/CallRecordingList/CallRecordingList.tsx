@@ -1,19 +1,13 @@
-import { ComponentType } from 'react';
-import { CallRecording } from '@stream-io/video-client';
+import type { ComponentType } from 'react';
+import type { CallRecording } from '@stream-io/video-client';
 
-import {
-  CallRecordingListHeader as DefaultCallRecordingListHeader,
-  CallRecordingListHeaderProps,
-} from './CallRecordingListHeader';
-import {
-  CallRecordingListItem as DefaultCallRecordingListItem,
-  CallRecordingListItemProps,
-} from './CallRecordingListItem';
+import type { CallRecordingListHeaderProps } from './CallRecordingListHeader';
+import { CallRecordingListHeader as DefaultCallRecordingListHeader } from './CallRecordingListHeader';
+import type { CallRecordingListItemProps } from './CallRecordingListItem';
+import { CallRecordingListItem as DefaultCallRecordingListItem } from './CallRecordingListItem';
 import { EmptyCallRecordingListing as DefaultEmptyCallRecordingList } from './EmptyCallRecordingListing';
-import {
-  LoadingCallRecordingListing as DefaultLoadingCallRecordingList,
-  LoadingCallRecordingListProps,
-} from './LoadingCallRecordingListing';
+import type { LoadingCallRecordingListProps } from './LoadingCallRecordingListing';
+import { LoadingCallRecordingListing as DefaultLoadingCallRecordingList } from './LoadingCallRecordingListing';
 
 export type CallRecordingListProps = {
   /** Array of CallRecording objects to be displayed */

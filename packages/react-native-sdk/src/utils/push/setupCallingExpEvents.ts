@@ -1,7 +1,7 @@
 import {
   CallingState,
-  videoLoggerSystem,
   type StreamVideoClient,
+  videoLoggerSystem,
 } from '@stream-io/video-client';
 import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import {
@@ -9,9 +9,9 @@ import {
   processCallFromPushInBackground,
 } from './internal/utils';
 import {
-  getCallingxLib,
   type EventData,
   type EventParams,
+  getCallingxLib,
 } from './libs/callingx';
 import { Platform } from 'react-native';
 import { onRingNotificationReceived } from './internal/android';
@@ -75,7 +75,7 @@ export function setupCallingExpEvents(pushConfig: NonNullable<PushConfig>) {
     } else if (eventName === 'providerReset') {
       onProviderReset(pushConfig)(params as EventParams['providerReset']);
     } else if (eventName === 'ringCallPushReceived') {
-      onRingNotificationReceived(params, pushConfig).catch((error) => {
+      onRingNotificationReceived(params).catch((error) => {
         logger.error(`Error in onRingNotificationReceived: ${error}`);
       });
     }

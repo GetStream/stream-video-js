@@ -3,52 +3,49 @@ package io.getstream.rn.callingx
 import android.content.Context
 import android.os.Bundle
 import com.google.firebase.messaging.RemoteMessage
+import io.getstream.rn.callingx.notifications.NotificationsConfig
 import io.getstream.rn.callingx.utils.LifecycleListener
+import io.getstream.rn.callingx.utils.RingIdStore
 import io.getstream.rn.callingx.utils.SettingsStore
-import io.invertase.firebase.common.ReactNativeFirebaseEventEmitter
-import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingSerializer
 
 
 /**
- * Public entry point for consumer apps that host their own [com.google.firebase.messaging.FirebaseMessagingService].
+ * Public entry point for Stream Video FCM handling.
  *
- * To opt out of the default [StreamMessagingService] registration, add to the app manifest:
- * ```
- * <service
- *     android:name="io.getstream.rn.callingx.StreamMessagingService"
- *     tools:node="remove" />
- * ```
- * then invoke [handleMessage] from the app's own messaging service:
- * ```
- * class AppMessagingService : ReactNativeFirebaseMessagingService() {
- *   override fun onMessageReceived(remoteMessage: RemoteMessage) {
- *     // pass remote message to React Native Firebase JS background handler
- *     super.onMessageReceived(remoteMessage)
+ * Messages arrive through [StreamMessagingReceiver], which gets every push no matter which
+ * [com.google.firebase.messaging.FirebaseMessagingService] the app resolves, so apps that host
+ * their own service don't need to forward messages to [handleMessage]. Forwarding stays safe:
+ * [handleMessage] skips a message it has already handled, so a push that arrives through both the
+ * receiver and the app's own service rings once.
  *
- *     // Optional gate — provided for finer control over the forwarding flow.
- *     // `handleMessage` is also safe to call unconditionally; it no-ops for
- *     // payloads that aren't a Stream `call.ring`.
- *     if (StreamMessagingHelper.isStreamCallRing(remoteMessage)) {
- *       StreamMessagingHelper.handleMessage(applicationContext, remoteMessage)
- *     } else {
- *       // forward to other push SDKs
- *     }
+ * Token updates only reach the winning service. [StreamMessagingService] is declared at priority
+ * `-107`, so when your app has its own service, forward the token from it for immediate updates
+ * (the SDK also registers the current token when the user connects and whenever the app returns to
+ * the foreground):
+ * ```
+ * class AppMessagingService : FirebaseMessagingService() {
+ *   override fun onNewToken(token: String) {
+ *     // Notify Stream of the new token so the SDK's token rotation flow still fires.
+ *     StreamMessagingHelper.forwardNewToken(token)
+ *     // ... plus consumer's own SDKs
  *   }
  * }
  * ```
  *
- * If your service does NOT extend [ReactNativeFirebaseMessagingService] (e.g. it extends
- * another SDK's service), also forward token refreshes so Stream can re-register the device:
+ * To take over message handling completely, remove our receiver in the app manifest and call
+ * [handleMessage] from your own service:
  * ```
- *   override fun onNewToken(token: String) {
- *     super.onNewToken(token)
- *     StreamMessagingHelper.forwardNewToken(token)
- *   }
+ * <receiver
+ *     android:name="io.getstream.rn.callingx.StreamMessagingReceiver"
+ *     tools:node="remove" />
  * ```
  */
 object StreamMessagingHelper {
 
   private const val TAG = "[Callingx] StreamMessagingHelper"
+
+  /** FCM message ids [handleMessage] has acted on, so a forwarded copy of a push is skipped. */
+  private val handledMessageIds = HandledMessageIds()
 
   /**
    * Returns `true` if [remoteMessage] is a Stream Video incoming `call.ring` push.
@@ -62,8 +59,9 @@ object StreamMessagingHelper {
 
   /**
    * Handles a Stream Video `call.ring` payload by starting the incoming call flow.
-   * No-op for any other payload, so it is safe to call unconditionally from a host
-   * messaging service.
+   * No-op for any other payload, for a message it has already handled, or until the app has
+   * called `StreamVideoRN.setPushConfig` at least once, so it is safe to call unconditionally
+   * from a host messaging service.
    */
   @JvmStatic
   fun handleMessage(context: Context, remoteMessage: RemoteMessage) {
@@ -74,11 +72,26 @@ object StreamMessagingHelper {
       return
     }
 
+    if (!NotificationsConfig.isSaved(context)) {
+      debugLog(
+        TAG,
+        "callingx setup() was never called (StreamVideoRN.setPushConfig), skipping CallService start",
+      )
+      return
+    }
+
     val callCid = data["call_cid"]
     if (callCid.isNullOrEmpty()) {
       debugLog(TAG, "missing call_cid for call.ring, skipping CallService start")
       return
     }
+
+    if (!handledMessageIds.markHandled(remoteMessage.messageId)) {
+      debugLog(TAG, "message ${remoteMessage.messageId} already handled, skipping")
+      return
+    }
+
+    RingIdStore.put(callCid, data[RingIdStore.KEY_RING_ID])
 
     val extras = Bundle().apply { data.forEach { (key, value) -> putString(key, value) } }
     CallEventBus.publish(CallEvent(CallingxModuleImpl.CALL_RING_PUSH_ACTION, extras))
@@ -94,22 +107,28 @@ object StreamMessagingHelper {
         return
     }
 
-    CallService.startIncomingCallFromPush(context.applicationContext, data)
+    // The id was reserved above, before starting, so a duplicate that arrives while startup is in
+    // progress is rejected. If the foreground-service start throws, release it so a later copy of
+    // the same push can retry — the call never showed, so that copy is the first real ring, not a
+    // duplicate. A deliberate skip (notifications off, already busy) keeps the id, so a duplicate of
+    // it stays skipped.
+    if (CallService.startIncomingCallFromPush(context.applicationContext, data) == PushStartResult.FAILED) {
+      handledMessageIds.remove(remoteMessage.messageId)
+    }
   }
 
   /**
-   * Re-emits React Native Firebase's `onTokenRefresh` JS event so Stream can re-register the
-   * rotated device token. Call from your service's `onNewToken` when the base class is NOT
-   * `ReactNativeFirebaseMessagingService` (otherwise the base already emits it). No-op if React
-   * Native Firebase is unavailable.
+   * Forwards a rotated FCM device token to the Stream SDK so the `fcmTokenRefresh` JS event
+   * fires and `client.addDevice` is re-invoked with the new token. Call from your service's
+   * `onNewToken` when your app hosts its own [com.google.firebase.messaging.FirebaseMessagingService].
    */
   @JvmStatic
   fun forwardNewToken(token: String) {
-    try {
-      ReactNativeFirebaseEventEmitter.getSharedInstance()
-        .sendEvent(ReactNativeFirebaseMessagingSerializer.newTokenToTokenEvent(token))
-    } catch (t: Throwable) {
-      debugLog(TAG, "failed to forward new FCM token to JS: ${t.message}")
+    val extras = Bundle().apply {
+      putString(StreamMessagingService.EXTRA_TOKEN, token)
     }
+    CallEventBus.publish(
+      CallEvent(CallingxModuleImpl.CALL_FCM_TOKEN_REFRESH_ACTION, extras),
+    )
   }
 }

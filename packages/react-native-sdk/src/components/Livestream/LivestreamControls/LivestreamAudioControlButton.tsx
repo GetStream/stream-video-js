@@ -1,13 +1,11 @@
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
-import React from 'react';
-import { Mic, MicOff, ControlButtonIcon } from '../../../icons';
+import { useMicrophoneState } from '@stream-io/video-react-bindings';
+import { ControlButtonIcon, Mic, MicOff } from '../../../icons';
 import { CallControlsButton } from '../../Call/CallControls/Buttons/CallControlsButton';
 
 /**
  * The LivestreamAudioControlButton controls the audio stream publish/unpublish while in the livestream for the host.
  */
 export const LivestreamAudioControlButton = () => {
-  const { useMicrophoneState } = useCallStateHooks();
   const { optimisticIsMute, microphone } = useMicrophoneState();
 
   const onPress = async () => {

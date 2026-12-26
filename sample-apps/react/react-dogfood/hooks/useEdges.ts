@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStreamVideoClient } from '@stream-io/video-react-sdk';
-import { FeatureCollection } from 'geojson';
+import type { FeatureCollection } from 'geojson';
 import { createGeoJsonFeatures } from './useCreateGeoJsonFeatures';
 
 const EDGES_KEY = '@pronto/edges';

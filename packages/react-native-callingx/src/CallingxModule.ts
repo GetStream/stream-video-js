@@ -1,25 +1,21 @@
 import { Platform } from 'react-native';
-import NativeCallingModule from './spec/NativeCallingx';
-import {
-  HEADLESS_TASK_NAME,
-  registerHeadlessTask,
-  setHeadlessTask,
-} from './utils/headlessTask';
+import NativeCallingModule from './NativeCallingx';
 import { EventManager } from './EventManager';
 import type { EventListener } from './EventManager';
-import {
-  type ICallingxModule,
-  type InfoDisplayOptions,
-  type EndCallReason,
-  type EventData,
-  type EventName,
-  type EventParams,
-  type CallingExpOptions,
-  type DefaultDeviceEndpointType,
-  type AudioEndpointsSnapshot,
-  type VoipEventName,
-  type VoipEventParams,
-  type VoipEventData,
+import type {
+  AudioEndpointsSnapshot,
+  CallBackRequestedParams,
+  CallingExpOptions,
+  DefaultDeviceEndpointType,
+  EndCallReason,
+  EventData,
+  EventName,
+  EventParams,
+  ICallingxModule,
+  InfoDisplayOptions,
+  VoipEventData,
+  VoipEventName,
+  VoipEventParams,
 } from './types';
 import {
   androidEndCallReasonMap,
@@ -30,23 +26,12 @@ import {
 import { isVoipEvent } from './utils/utils';
 
 class CallingxModule implements ICallingxModule {
-  // Grace period for the debounced keep-alive stop: a re-acquire within this window (e.g. the
-  // ringing-push -> keep-alive hand-off) cancels the stop and reuses the running task.
-  private static readonly KEEP_ALIVE_STOP_DEBOUNCE_MS = 2000;
-
   private _isSetup = false;
   private _isOngoingCallsEnabled = {
     android: false,
     ios: false,
   };
-  // Ref-counted keep-alive ownership over the single native background-task slot.
-  // This prevents one caller from tearing down the task another still needs.
-  private _keepAliveOwners = new Set<string>();
-  private _keepAliveResolve: (() => void) | undefined;
-  // Pending debounced stop. When the last owner releases we defer the actual stop briefly; a
-  // re-acquire within the window cancels it and reuses the running task. This keeps the task
-  // continuous across the ringing-push -> keep-alive hand-off.
-  private _keepAliveStopTimer: ReturnType<typeof setTimeout> | undefined;
+  private isTerminating = false;
 
   private titleTransformer: (memberName: string, incoming: boolean) => string =
     (memberName: string) => memberName;
@@ -55,6 +40,11 @@ class CallingxModule implements ICallingxModule {
     new EventManager();
   private voipEventManager: EventManager<VoipEventName, VoipEventParams> =
     new EventManager();
+
+  // `callBackRequested` is held until the first listener subscribes, moved to pending from getInitialEvents.
+  private callBackListeners = new Set<EventListener<CallBackRequestedParams>>();
+  private pendingCallBack: CallBackRequestedParams | undefined;
+  private isCallBackSubscribed = false;
 
   get canPostNotifications(): boolean {
     if (Platform.OS !== 'android') {
@@ -108,6 +98,7 @@ class CallingxModule implements ICallingxModule {
         ongoingChannel,
         notificationTexts,
         skipIncomingPushInForeground = false,
+        callsHistory = defaultAndroidOptions.callsHistory,
         defaultDeviceEndpointType,
       } = options.android ?? {};
 
@@ -125,6 +116,7 @@ class CallingxModule implements ICallingxModule {
         },
         notificationTexts,
         skipIncomingPushInForeground,
+        callsHistory,
       };
 
       if (
@@ -141,25 +133,27 @@ class CallingxModule implements ICallingxModule {
           defaultDeviceEndpointType,
         );
       }
-
-      registerHeadlessTask();
-      setHeadlessTask(this.keepAliveHoldTask);
     }
 
+    this.subscribeCallBack();
     this._isSetup = true;
   };
 
-  wireAudioEngineSubscription(): void {
-    if (Platform.OS !== 'ios') return;
+  private subscribeCallBack = (): void => {
+    if (this.isCallBackSubscribed) return;
+    this.isCallBackSubscribed = true;
+    this.eventManager.addListener('callBackRequested', (params) =>
+      this.dispatchCallBack(params as unknown as CallBackRequestedParams),
+    );
+  };
 
-    NativeCallingModule.wireAudioEngineSubscription();
-  }
-
-  unwireAudioEngineSubscription(): void {
-    if (Platform.OS !== 'ios') return;
-
-    NativeCallingModule.unwireAudioEngineSubscription();
-  }
+  private dispatchCallBack = (params: CallBackRequestedParams): void => {
+    if (this.callBackListeners.size === 0) {
+      this.pendingCallBack = params;
+      return;
+    }
+    this.callBackListeners.forEach((listener) => listener(params));
+  };
 
   setShouldRejectCallWhenBusy = (shouldReject: boolean): void => {
     NativeCallingModule.setShouldRejectCallWhenBusy(shouldReject);
@@ -178,9 +172,7 @@ class CallingxModule implements ICallingxModule {
     return NativeCallingModule.getRegisteredCallIds();
   };
 
-  getAvailableAudioEndpoints = async (
-    callId: string,
-  ): Promise<AudioEndpointsSnapshot> => {
+  getAvailableAudioEndpoints = (callId: string): AudioEndpointsSnapshot => {
     const empty: AudioEndpointsSnapshot = {
       endpoints: [],
       currentEndpoint: null,
@@ -189,25 +181,29 @@ class CallingxModule implements ICallingxModule {
       return empty;
     }
     try {
-      const json = await NativeCallingModule.getAvailableAudioEndpoints(callId);
-      return JSON.parse(json) as AudioEndpointsSnapshot;
+      return JSON.parse(
+        NativeCallingModule.getAvailableAudioEndpoints(callId),
+      ) as AudioEndpointsSnapshot;
     } catch {
       return empty;
     }
   };
 
-  requestAudioEndpointChange = (
-    callId: string,
-    endpointId: string,
-  ): Promise<void> => {
+  requestAudioEndpointChange = (callId: string, endpointId: string): void => {
     if (Platform.OS !== 'android') {
-      return Promise.resolve();
+      return;
     }
-    return NativeCallingModule.requestAudioEndpointChange(callId, endpointId);
+    NativeCallingModule.requestAudioEndpointChange(callId, endpointId);
   };
 
   getInitialEvents = (): EventData[] => {
-    return NativeCallingModule.getInitialEvents() as EventData[];
+    this.subscribeCallBack();
+    const events = NativeCallingModule.getInitialEvents() as EventData[];
+    return events.filter((event) => {
+      if (event.eventName !== 'callBackRequested') return true;
+      this.dispatchCallBack(event.params);
+      return false;
+    });
   };
 
   getInitialVoipEvents = (): VoipEventData[] => {
@@ -215,8 +211,8 @@ class CallingxModule implements ICallingxModule {
   };
 
   //activates call that was registered with the telecom stack
-  setCurrentCallActive = (callId: string): Promise<void> => {
-    return NativeCallingModule.setCurrentCallActive(callId);
+  setCurrentCallActive = (callId: string): void => {
+    NativeCallingModule.setCurrentCallActive(callId);
   };
 
   displayIncomingCall = (
@@ -225,6 +221,9 @@ class CallingxModule implements ICallingxModule {
     callerName: string,
     hasVideo: boolean,
   ): Promise<void> => {
+    if (this.isTerminating) {
+      return Promise.reject(new Error('Callingx client is terminating'));
+    }
     const displayOptions: InfoDisplayOptions = {
       displayTitle: this.titleTransformer(callerName, true),
     };
@@ -237,8 +236,8 @@ class CallingxModule implements ICallingxModule {
     );
   };
 
-  answerIncomingCall = (callId: string): Promise<void> => {
-    return NativeCallingModule.answerIncomingCall(callId);
+  answerIncomingCall = (callId: string): void => {
+    NativeCallingModule.answerIncomingCall(callId);
   };
 
   //registers call with the telecom stack
@@ -248,6 +247,9 @@ class CallingxModule implements ICallingxModule {
     callerName: string,
     hasVideo: boolean,
   ): Promise<void> => {
+    if (this.isTerminating) {
+      return Promise.reject(new Error('Callingx client is terminating'));
+    }
     const displayOptions: InfoDisplayOptions = {
       displayTitle: this.titleTransformer(callerName, false),
     };
@@ -265,11 +267,11 @@ class CallingxModule implements ICallingxModule {
     phoneNumber: string,
     callerName: string,
     incoming: boolean,
-  ): Promise<void> => {
+  ): void => {
     const displayOptions: InfoDisplayOptions = {
       displayTitle: this.titleTransformer(callerName, incoming),
     };
-    return NativeCallingModule.updateDisplay(
+    NativeCallingModule.updateDisplay(
       callId,
       phoneNumber,
       callerName,
@@ -277,100 +279,54 @@ class CallingxModule implements ICallingxModule {
     );
   };
 
-  endCallWithReason = (
-    callId: string,
-    reason: EndCallReason,
-  ): Promise<void> => {
+  endCallWithReason = (callId: string, reason: EndCallReason): void => {
     const reasons =
       Platform.OS === 'ios' ? iosEndCallReasonMap : androidEndCallReasonMap;
 
     if (Platform.OS === 'ios' && reason === 'local') {
-      return NativeCallingModule.endCall(callId);
+      NativeCallingModule.endCall(callId);
+      return;
     }
 
-    return NativeCallingModule.endCallWithReason(callId, reasons[reason]);
+    NativeCallingModule.endCallWithReason(callId, reasons[reason]);
   };
 
   isCallTracked = (callId: string): boolean => {
     return NativeCallingModule.isCallTracked(callId);
   };
 
+  getRingId = (callId: string): string | undefined => {
+    return NativeCallingModule.getRingId(callId) || undefined;
+  };
+
+  clearRingId = (callId: string, ringId: string): void => {
+    NativeCallingModule.clearRingId(callId, ringId);
+  };
+
   hasRegisteredCall = (): boolean => {
     return NativeCallingModule.hasRegisteredCall();
   };
 
-  setMutedCall = (callId: string, isMuted: boolean): Promise<void> => {
-    return NativeCallingModule.setMutedCall(callId, isMuted);
+  setMutedCall = (callId: string, isMuted: boolean): void => {
+    NativeCallingModule.setMutedCall(callId, isMuted);
   };
 
-  setOnHoldCall = (callId: string, isOnHold: boolean): Promise<void> => {
-    return NativeCallingModule.setOnHoldCall(callId, isOnHold);
+  setOnHoldCall = (callId: string, isOnHold: boolean): void => {
+    NativeCallingModule.setOnHoldCall(callId, isOnHold);
   };
 
-  private keepAliveHoldTask = (): Promise<void> =>
-    new Promise<void>((resolve) => {
-      if (this._keepAliveOwners.size === 0 && !this._keepAliveStopTimer) {
-        resolve();
-        return;
-      }
-      this._keepAliveResolve = () => {
-        this.log(
-          '[headless] Releasing callingx keep-alive background task',
-          'info',
-        );
-        resolve();
-      };
-    });
-
-  acquireBackgroundTask = async (owner: string): Promise<void> => {
+  startBackgroundTask = (): void => {
     if (Platform.OS !== 'android') {
       return;
     }
-
-    // A new owner means we keep the task alive — cancel any pending debounced stop.
-    if (this._keepAliveStopTimer) {
-      clearTimeout(this._keepAliveStopTimer);
-      this._keepAliveStopTimer = undefined;
-    }
-
-    this._keepAliveOwners.add(owner);
-
-    try {
-      // Native start is idempotent for running tasks, so we call in unconditionally, avoiding
-      // potential stale owner leaks.
-      await NativeCallingModule.startBackgroundTask(HEADLESS_TASK_NAME, 0);
-    } catch (e) {
-      this._keepAliveOwners.delete(owner);
-      if (this._keepAliveOwners.size === 0) {
-        this._keepAliveResolve?.();
-        this._keepAliveResolve = undefined;
-      }
-      // Re-throw so the caller can log/handle and retry.
-      throw e;
-    }
+    NativeCallingModule.startBackgroundTask();
   };
 
-  releaseBackgroundTask = async (owner: string): Promise<void> => {
+  getFcmToken = async (): Promise<string> => {
     if (Platform.OS !== 'android') {
-      return;
+      return '';
     }
-    if (!this._keepAliveOwners.delete(owner)) {
-      return;
-    }
-    if (this._keepAliveOwners.size > 0 || this._keepAliveStopTimer) {
-      return;
-    }
-    // Last owner released — defer the actual stop. A re-acquire within the window (e.g. the
-    // ringing-push -> keep-alive hand-off) cancels this and reuses the still-running task, avoiding
-    // a stop/restart race on the single native task slot.
-    this._keepAliveStopTimer = setTimeout(() => {
-      this._keepAliveStopTimer = undefined;
-      if (this._keepAliveOwners.size > 0) {
-        return;
-      }
-      this._keepAliveResolve?.();
-      this._keepAliveResolve = undefined;
-    }, CallingxModule.KEEP_ALIVE_STOP_DEBOUNCE_MS);
+    return NativeCallingModule.getFcmToken();
   };
 
   fulfillAnswerCallAction = (callId: string, didFail: boolean): void => {
@@ -385,8 +341,26 @@ class CallingxModule implements ICallingxModule {
     NativeCallingModule.registerVoipToken();
   };
 
-  stopService = (): Promise<void> => {
-    return NativeCallingModule.stopService();
+  setVoipTokenRegistered = (registered: boolean): void => {
+    NativeCallingModule.setVoipTokenRegistered(registered);
+  };
+
+  stopService = (): void => {
+    NativeCallingModule.stopService();
+  };
+
+  /**
+   * @internal Invoked by the SDK during logout to request native client cleanup.
+   */
+  terminateClient = async (): Promise<void> => {
+    if (Platform.OS !== 'android') return;
+
+    this.isTerminating = true;
+    try {
+      await NativeCallingModule.terminateClient();
+    } finally {
+      this.isTerminating = false;
+    }
   };
 
   addEventListener = <T extends EventName | VoipEventName>(
@@ -399,6 +373,22 @@ class CallingxModule implements ICallingxModule {
           : never
     >,
   ): { remove: () => void } => {
+    if (eventName === 'callBackRequested') {
+      const listener = callback as EventListener<CallBackRequestedParams>;
+      this.subscribeCallBack();
+      this.callBackListeners.add(listener);
+      const pending = this.pendingCallBack;
+      if (pending) {
+        this.pendingCallBack = undefined;
+        listener(pending);
+      }
+      return {
+        remove: () => {
+          this.callBackListeners.delete(listener);
+        },
+      };
+    }
+
     type ManagerType = EventManager<EventName | VoipEventName, any>;
 
     const manager: ManagerType = (

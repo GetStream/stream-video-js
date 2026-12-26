@@ -1,4 +1,4 @@
-import {
+import type {
   CallSessionParticipantJoinedEvent,
   StreamClient,
 } from '@stream-io/node-sdk';

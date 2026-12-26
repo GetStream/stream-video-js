@@ -1,10 +1,11 @@
 import { CallingState } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
-import React, { useRef } from 'react';
+import { useCall, useCallCallingState } from '@stream-io/video-react-bindings';
+import type React from 'react';
+import { useRef } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import {
-  CallContent as DefaultCallContent,
   type CallContentProps,
+  CallContent as DefaultCallContent,
 } from '../CallContent';
 import {
   IncomingCall as DefaultIncomingCall,
@@ -15,12 +16,12 @@ import {
   type OutgoingCallProps,
 } from './OutgoingCall';
 import {
-  CallLeftIndicator as DefaultCallLeftIndicator,
   type CallLeftIndicatorProps,
+  CallLeftIndicator as DefaultCallLeftIndicator,
 } from './CallLeftIndicator';
 import {
-  CallPreparingIndicator as DefaultCallPreparingIndicator,
   type CallPreparingIndicatorProps,
+  CallPreparingIndicator as DefaultCallPreparingIndicator,
 } from './CallPreparingIndicator';
 import { useTheme } from '../../../contexts';
 import type { Insets } from '../../../theme/types';
@@ -106,9 +107,7 @@ const RingingCallPanel = ({
 
   if (isPreJoin) {
     return isCallCreatedByMe
-      ? OutgoingCall && (
-          <OutgoingCall landscape={landscape} style={insetStyle} />
-        )
+      ? OutgoingCall && <OutgoingCall style={insetStyle} />
       : IncomingCall && (
           <IncomingCall
             landscape={landscape}
@@ -118,7 +117,7 @@ const RingingCallPanel = ({
         );
   }
 
-  if (callingState == CallingState.LEFT) {
+  if (callingState === CallingState.LEFT) {
     return (
       CallLeftIndicator && (
         <CallLeftIndicator onBackPress={onBackPress} style={insetStyle} />
@@ -136,7 +135,6 @@ export const RingingCallContent = (props: RingingCallContentProps) => {
   const {
     theme: { ringingCallContent },
   } = useTheme();
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
 
   return (

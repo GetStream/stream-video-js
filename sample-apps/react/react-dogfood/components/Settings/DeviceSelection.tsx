@@ -2,7 +2,7 @@ import {
   DropDownSelect,
   DropDownSelectOption,
 } from '@stream-io/video-react-sdk';
-import { DeviceSelectionPreference } from '../../hooks/useDeviceSelectionPreference';
+import type { DeviceSelectionPreference } from '../../hooks/useDeviceSelectionPreference';
 import { useSettings } from '../../context/SettingsContext';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import type { LooseTranslateFunction } from '@stream-io/video-react-sdk';
@@ -53,8 +53,8 @@ export const DeviceSelectionSettingsDropdown = ({
         {title}
       </div>
       <DropDownSelect
-        defaultSelectedIndex={currentIndex}
-        defaultSelectedLabel={deviceSelectionLabel(t, currentSetting)}
+        selectedIndex={currentIndex}
+        selectedLabel={deviceSelectionLabel(t, currentSetting)}
         handleSelect={handleChange}
       >
         {deviceSelectionOptions.map((value) => {

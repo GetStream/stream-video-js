@@ -1,13 +1,12 @@
-import {
-  Call,
-  CallingState,
-  StreamVideoClient,
-  videoLoggerSystem,
-} from '@stream-io/video-client';
+import type { Call, StreamVideoClient } from '@stream-io/video-client';
+import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import type { StreamVideoConfig } from '../../StreamVideoRN/types';
 import { pushUnsubscriptionCallbacks } from './constants';
-import { AppState } from 'react-native';
-import type { EndCallReason } from '@stream-io/react-native-callingx';
+import { AppState, Platform } from 'react-native';
+import type {
+  EndCallReason,
+  RingCallPushPayload,
+} from '@stream-io/react-native-callingx';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
@@ -16,7 +15,7 @@ type CanAddPushWSSubscriptionsRef = { current: boolean };
 
 /**
  * This function is used to check if the call should be ended based on the push notification
- * Useful for callkeep management to end the call if necessary (with reportEndCallWithUUID)
+ * Used to end the system (CallKit/LiveCommunicationKit/Telecom) call (through callingx) if necessary.
  */
 export const shouldCallBeEnded = (
   callFromPush: Call,
@@ -59,7 +58,7 @@ export const shouldCallBeEnded = (
   return { mustEndCall, endCallReason };
 };
 
-/* An action for the notification or callkeep and app does not have JS context setup yet, so we need to do two steps:
+/* An action from the incoming-call UI arrived before the app has its JS context set up, so we need to do two steps:
   1. we need to create a new client and connect the user to decline the call
   2. this is because the app is in background state and we don't have a client to get the call and do an action
 */
@@ -68,8 +67,8 @@ export const processCallFromPushInBackground = async (
   call_cid: string,
   action: 'accept' | 'decline' | 'pressed' | 'backgroundDelivered',
   /**
-   * Callback to inform iOS CallKit that the action can be fulfilled
-   * Needed for iOS CallKit fullfillment of action
+   * Callback to inform iOS that the action can be fulfilled
+   * Needed for iOS system fulfillment of action
    * as per ios docs "Instead, wait until you establish a connection and then fulfill the object."
    * This means we wait until call.get() is done and call.join() or call.leave() is invoked (not completed) to fulfill the action
    */
@@ -117,9 +116,15 @@ export const processCallFromPushInBackground = async (
       logger.debug(
         `skipping join call as it is not in ringing or idle state from push notification. callCid: ${callFromPush.cid}`,
       );
+      // Android: a call that isn't LEFT is still owned by JS (joining, joined or reconnecting),
+      // so don't report a failure that would end it in Telecom.
+      if (Platform.OS === 'android' && callingState !== CallingState.LEFT) {
+        return;
+      }
       onIOSActionCanBeFulfilled(true);
       return;
     }
+    // Don't await anything before join(): the state could change and the failure path would end a live call.
     try {
       onIOSActionCanBeFulfilled(false);
       await callFromPush.join();
@@ -205,15 +210,12 @@ export const canListenToWS = () =>
 
 export const shouldCallBeClosed = (
   call: Call,
-  pushData: { [key: string]: string | object },
+  pushData: RingCallPushPayload | undefined,
 ) => {
-  const created_by_id = pushData?.created_by_id as string;
-  const receiver_id = pushData?.receiver_id as string;
-
   const { mustEndCall, endCallReason } = shouldCallBeEnded(
     call,
-    created_by_id,
-    receiver_id,
+    pushData?.created_by_id,
+    pushData?.receiver_id,
   );
   return { mustEndCall, endCallReason };
 };

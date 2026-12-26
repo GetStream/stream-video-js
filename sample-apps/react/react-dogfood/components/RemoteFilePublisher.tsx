@@ -1,11 +1,11 @@
 import { createContext, useContext } from 'react';
 import clsx from 'clsx';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   hasAudio,
   hasVideo,
   SfuModels,
-  useCallStateHooks,
+  useLocalParticipant,
 } from '@stream-io/video-react-sdk';
 
 export type RemoteFilePublisher = {
@@ -78,7 +78,6 @@ export const publishRemoteFile = async (
 
 export const RemoteVideoControls = (props: { api: RemoteFilePublisher }) => {
   const { api } = props;
-  const { useLocalParticipant } = useCallStateHooks();
   const localParticipant = useLocalParticipant();
   const isPublishingVideo = localParticipant && hasVideo(localParticipant);
   const isPublishingAudio = localParticipant && hasAudio(localParticipant);

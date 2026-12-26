@@ -1,18 +1,16 @@
-import {
+import type {
   AllCallEvents,
   AllClientEventTypes,
-  CallingState,
   StreamVideoClient,
 } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
+import type { RingCallPushPayload } from '@stream-io/react-native-callingx';
 import { AppState, Platform } from 'react-native';
-import {
-  type FirebaseRemoteMessage,
-  getCallingxLib,
-  getCallingxLibIfAvailable,
-} from '../libs';
-import type { StreamVideoConfig } from '../../StreamVideoRN/types';
+import { getCallingxLib, getCallingxLibIfAvailable } from '../libs';
+import { StreamVideoRN } from '../../StreamVideoRN';
 import { pushUnsubscriptionCallbacks } from './constants';
 import { canListenToWS, shouldCallBeClosed } from './utils';
+import { keepAliveController } from '../../keepCallAliveController';
 
 /**
  * Handles a Stream Video `call.ring` push payload: connects the WS to watch the ringing call
@@ -20,8 +18,7 @@ import { canListenToWS, shouldCallBeClosed } from './utils';
  * ignored (their display is app responsibility). Android-only; a no-op on other platforms.
  */
 export const onRingNotificationReceived = async (
-  data: FirebaseRemoteMessage['data'],
-  pushConfig: NonNullable<StreamVideoConfig['push']>,
+  data: RingCallPushPayload | undefined,
 ) => {
   /* Example data from firebase
     "message": {
@@ -49,11 +46,18 @@ export const onRingNotificationReceived = async (
       level,
     );
 
-  if (!data || data.sender !== 'stream.video' || data.type !== 'call.ring') {
+  const pushConfig = StreamVideoRN.getConfig().push;
+  if (
+    !pushConfig ||
+    !data ||
+    data.sender !== 'stream.video' ||
+    data.type !== 'call.ring' ||
+    !data.call_cid
+  ) {
     return;
   }
 
-  const call_cid = data.call_cid as string;
+  const call_cid = data.call_cid;
   const callingx = getCallingxLib();
 
   if (pushUnsubscriptionCallbacks.has(call_cid)) {
@@ -71,7 +75,7 @@ export const onRingNotificationReceived = async (
 
   const finishBackgroundTask = () => {
     nativeLog(`Finishing background task for callCid: ${call_cid}`);
-    callingx.releaseBackgroundTask(backgroundTaskOwner);
+    keepAliveController.release(backgroundTaskOwner, 'callingx');
   };
 
   /**
@@ -88,12 +92,12 @@ export const onRingNotificationReceived = async (
     // request, and neither may skip the unsubscription cleanup — a stale entry makes every later
     // push for this cid look like a duplicate and get discarded.
     try {
-      await callingx.endCallWithReason(call_cid, 'error');
+      callingx.endCallWithReason(call_cid, 'error');
     } catch (error) {
       nativeLog(`Failed to end call ${call_cid}: ${error}`, 'error');
     }
     try {
-      await callingx.stopService();
+      callingx.stopService();
     } catch (error) {
       nativeLog(
         `Failed to stop the call service for ${call_cid}: ${error}`,
@@ -106,14 +110,14 @@ export const onRingNotificationReceived = async (
   if (asForegroundService) {
     // initialize the callback array immediately to avoid race condition
     pushUnsubscriptionCallbacks.set(call_cid, []);
-    // The owner is added synchronously inside acquireBackgroundTask (before its own await), so it
-    // is registered immediately even though we don't await the returned promise here.
     nativeLog(`acquiring background task for callCid: ${call_cid}`);
-    callingx.acquireBackgroundTask(backgroundTaskOwner).catch((e) => {
-      nativeLog(
-        `Failed to acquire background task for callCid: ${call_cid} error: ${e}`,
-        'error',
-      );
+    keepAliveController.acquire(backgroundTaskOwner, 'callingx').then((ok) => {
+      if (!ok) {
+        nativeLog(
+          `Failed to acquire background task for callCid: ${call_cid}`,
+          'error',
+        );
+      }
     });
   }
 
@@ -146,7 +150,11 @@ export const onRingNotificationReceived = async (
           nativeLog(
             `Closing fg service callCid: ${call_cid} endCallReason: ${endCallReason}`,
           );
-          callingx.endCallWithReason(call_cid, endCallReason);
+          try {
+            callingx.endCallWithReason(call_cid, endCallReason);
+          } catch (error) {
+            nativeLog(`Failed to end call ${call_cid}: ${error}`, 'error');
+          }
           callFromPush.leave({ reject: false }).catch((error) => {
             nativeLog(
               `Failed to leave already-ended ringing call ${call_cid}: ${error}`,
@@ -189,7 +197,11 @@ export const onRingNotificationReceived = async (
               nativeLog(
                 `Closing fg service from event ${event.type} callCid: ${call_cid} shouldCallBeClosed`,
               );
-              callingx.endCallWithReason(call_cid, endCallReasonFromEvent);
+              try {
+                callingx.endCallWithReason(call_cid, endCallReasonFromEvent);
+              } catch (error) {
+                nativeLog(`Failed to end call ${call_cid}: ${error}`, 'error');
+              }
               unsubscribeFunctions.forEach((fn) => fn());
             }
           },
@@ -238,8 +250,7 @@ export const onRingNotificationReceived = async (
           `Failed to start background task with callCid: ${call_cid} error: ${error}`,
           'error',
         );
-        pushUnsubscriptionCallbacks.delete(call_cid);
-        finishBackgroundTask();
+        await abandonPush();
       }
     })();
   }
@@ -257,7 +268,11 @@ export const onRingNotificationReceived = async (
     nativeLog(
       `Removing incoming call notification immediately with callCid: ${call_cid} as it should be closed`,
     );
-    callingx.endCallWithReason(call_cid, endCallReason);
+    try {
+      callingx.endCallWithReason(call_cid, endCallReason);
+    } catch (error) {
+      nativeLog(`Failed to end call ${call_cid}: ${error}`, 'error');
+    }
     callFromPush.leave({ reject: false }).catch((error) => {
       nativeLog(
         `Failed to leave already-ended ringing call ${call_cid}: ${error}`,

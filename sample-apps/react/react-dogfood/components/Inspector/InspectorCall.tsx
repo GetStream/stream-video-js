@@ -1,12 +1,12 @@
 import {
+  type Call,
   StreamCall,
   StreamVideo,
   StreamVideoClient,
   WithTooltip,
-  type Call,
 } from '@stream-io/video-react-sdk';
-import clsx from 'clsx';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAppEnvironment } from '../../context/AppEnvironmentContext';
 import { inspectorUserId, meetingId } from '../../lib/idGenerators';
 import type {
@@ -16,7 +16,7 @@ import type {
 import { CallingState } from './CallingState';
 import { copyReport } from './copyReport';
 import { CredentialsForm, parseConnectionString } from './CredentialsForm';
-import { Credentials } from './types';
+import type { Credentials } from './types';
 import { getConnectionString } from '../../lib/connectionString';
 
 export function InspectorCall(props: {
@@ -109,7 +109,7 @@ export function InspectorCall(props: {
                 />
               </div>
               <div className="rd__join-call-form-or">or</div>
-              <div className="rd__join-call-form-demo-call">
+              <div>
                 <button
                   className="rd__join-call-form-join"
                   type="button"
@@ -152,14 +152,7 @@ function CallJoinLog(props: { log: { message: string; error: boolean }[] }) {
     >
       <summary>{props.log.at(-1)?.message}</summary>
       {props.log.map((record, index) => (
-        <div
-          key={index}
-          className={clsx({
-            'rd__log-record': true,
-            'rd__log-record_error': record.error,
-          })}
-          data-copyable
-        >
+        <div key={index} data-copyable>
           {record.message}
         </div>
       ))}

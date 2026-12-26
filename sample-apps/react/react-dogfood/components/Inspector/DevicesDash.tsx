@@ -1,17 +1,18 @@
+import type { Call, CameraManager } from '@stream-io/video-react-sdk';
 import {
-  Call,
-  CameraManager,
   getAudioBrowserPermission,
   getAudioDevices,
   getVideoBrowserPermission,
   getVideoDevices,
   MicrophoneManager,
   useCall,
-  useCallStateHooks,
+  useCameraState,
+  useMicrophoneState,
   useObservableValue,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
-import { ReactNode, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 
 type TestResult = {
   capturesAudio: boolean;
@@ -132,7 +133,6 @@ function WithCameraState(props: {
     isEnabled: boolean;
   }) => ReactNode;
 }) {
-  const { useCameraState } = useCallStateHooks();
   const { camera, selectedDevice, optimisticIsMute } = useCameraState();
   return props.children({
     manager: camera,
@@ -149,7 +149,6 @@ function WithMicrophoneState(props: {
     isEnabled: boolean;
   }) => ReactNode;
 }) {
-  const { useMicrophoneState } = useCallStateHooks();
   const { microphone, selectedDevice, optimisticIsMute } = useMicrophoneState();
   return props.children({
     manager: microphone,

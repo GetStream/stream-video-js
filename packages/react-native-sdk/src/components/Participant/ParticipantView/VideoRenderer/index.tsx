@@ -1,17 +1,28 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
+import {
+  Platform,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import type { MediaStream } from '@stream-io/react-native-webrtc';
 import { RTCView } from '@stream-io/react-native-webrtc';
 import type { ParticipantViewProps } from '../ParticipantView';
+import type { SfuModels } from '@stream-io/video-client';
 import {
   hasPausedTrack,
   hasScreenShare,
   hasVideo,
-  SfuModels,
   type VideoTrackType,
   VisibilityState,
 } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useCameraState,
+  useIncomingVideoSettings,
+} from '@stream-io/video-react-bindings';
 import { BehaviorSubject } from 'rxjs';
 import { ParticipantVideoFallback as DefaultParticipantVideoFallback } from '../ParticipantVideoFallback';
 import { useTheme } from '../../../../contexts/ThemeContext';
@@ -39,7 +50,9 @@ export type VideoRendererProps = Pick<
   | 'objectFit'
   | 'videoZOrder'
   | 'mirror'
->;
+> & {
+  style?: StyleProp<ViewStyle>;
+};
 
 /**
  * This component is used to display the video of the participant and fallback when the video is muted.
@@ -55,12 +68,12 @@ export const VideoRenderer = React.memo(
     objectFit,
     videoZOrder = 0,
     mirror: mirrorOverride,
+    style,
   }: VideoRendererProps) => {
     const {
       theme: { videoRenderer },
     } = useTheme();
     const call = useCall();
-    const { useCameraState, useIncomingVideoSettings } = useCallStateHooks();
     // a sticky note of the dimensions of the RTCView from onLayout
     // to reuse for a new participant even if dimensions dont change
     const dimensions$ = useMemo(
@@ -218,7 +231,7 @@ export const VideoRenderer = React.memo(
     return (
       <View
         onLayout={onLayout}
-        style={[StyleSheet.absoluteFill, videoRenderer.container]}
+        style={[StyleSheet.absoluteFill, videoRenderer.container, style]}
       >
         {call && !isLocalParticipant && (
           <TrackSubscriber

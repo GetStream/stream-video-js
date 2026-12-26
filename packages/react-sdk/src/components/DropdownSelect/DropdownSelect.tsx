@@ -1,7 +1,6 @@
+import type { ReactElement, ReactNode } from 'react';
 import {
   createContext,
-  ReactElement,
-  ReactNode,
   useCallback,
   useContext,
   useMemo,
@@ -40,25 +39,19 @@ const SelectContext = createContext<SelectContextValue>(
 const Select = (props: {
   children: ReactNode;
   icon?: string;
-  defaultSelectedLabel: string;
-  defaultSelectedIndex: number;
+  selectedLabel: string;
+  selectedIndex: number;
   handleSelect: (index: number) => void;
 }) => {
   const {
     children,
     icon,
-    defaultSelectedLabel,
-    defaultSelectedIndex,
+    selectedLabel,
+    selectedIndex,
     handleSelect: handleSelectProp,
   } = props;
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(
-    defaultSelectedIndex,
-  );
-  const [selectedLabel, setSelectedLabel] = useState<string | null>(
-    defaultSelectedLabel,
-  );
 
   const { refs, context } = useFloating({
     placement: 'bottom-start',
@@ -73,12 +66,8 @@ const Select = (props: {
 
   const handleSelect = useCallback(
     (index: number | null) => {
-      setSelectedIndex(index);
       handleSelectProp(index || 0);
       setIsOpen(false);
-      if (index !== null) {
-        setSelectedLabel(labelsRef.current[index]);
-      }
     },
     [handleSelectProp],
   );
@@ -139,7 +128,7 @@ const Select = (props: {
         </label>
         <Icon
           className="str-video__dropdown-selected__chevron"
-          icon={isOpen ? 'chevron-up' : 'chevron-down'}
+          icon={isOpen ? 'caret-up' : 'caret-down'}
         />
       </div>
       <SelectContext.Provider value={selectContext}>
@@ -189,26 +178,20 @@ export const DropDownSelectOption = (props: DropDownSelectOptionProps) => {
 
 export const DropDownSelect = (props: {
   icon?: string;
-  defaultSelectedLabel: string;
-  defaultSelectedIndex: number;
+  selectedLabel: string;
+  selectedIndex: number;
   handleSelect: (index: number) => void;
   children:
     | ReactElement<DropDownSelectOptionProps>
     | ReactElement<DropDownSelectOptionProps>[];
 }) => {
-  const {
-    children,
-    icon,
-    handleSelect,
-    defaultSelectedLabel,
-    defaultSelectedIndex,
-  } = props;
+  const { children, icon, handleSelect, selectedLabel, selectedIndex } = props;
   return (
     <Select
       icon={icon}
       handleSelect={handleSelect}
-      defaultSelectedIndex={defaultSelectedIndex}
-      defaultSelectedLabel={defaultSelectedLabel}
+      selectedIndex={selectedIndex}
+      selectedLabel={selectedLabel}
     >
       {children}
     </Select>

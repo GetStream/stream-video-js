@@ -1,11 +1,6 @@
-#import <React/RCTEventEmitter.h>
-#import <React/RCTBridge.h>
+#import <Foundation/Foundation.h>
 
-@interface StreamVideoReactNative : RCTEventEmitter <RCTBridgeModule>
-
-- (void)screenShareEventReceived:(NSString *)event;
-
-+ (void)setup DEPRECATED_MSG_ATTRIBUTE("No need to use setup() anymore");
+@interface StreamVideoReactNative : NSObject
 
 + (BOOL)hasAnyActiveCall;
 
@@ -16,5 +11,15 @@
  * once from `application:didFinishLaunchingWithOptions:`.
  */
 + (void)voipRegistration;
+
+/**
+ * Handles a call back from a CallKit Recents entry: emits the callingx `callBackRequested`
+ * event. Requires `push.ios.callsHistory`. Call it with every user activity the app receives:
+ * `application:continueUserActivity:restorationHandler:`, and with the UIScene lifecycle also
+ * `scene:willConnectToSession:options:` (cold start) and `scene:continueUserActivity:`.
+ *
+ * @return YES if the activity was a call back and was handled, NO otherwise.
+ */
++ (BOOL)handleUserActivity:(NSUserActivity *)userActivity;
 
 @end

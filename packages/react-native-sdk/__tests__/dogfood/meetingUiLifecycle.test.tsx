@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { act, cleanup, render } from '@testing-library/react-native';
 
 /**
@@ -34,10 +34,8 @@ jest.mock('@stream-io/video-react-native-sdk', () => {
     CallingState: { LEFT: 'left', JOINED: 'joined', IDLE: 'idle' },
     useCall: () => mockCall,
     useI18n: () => ({ t: (key: string) => key }),
-    useCallStateHooks: () => ({
-      useRemoteParticipants: () => [],
-      useCallCallingState: () => mockCall?.state?.callingState,
-    }),
+    useRemoteParticipants: () => [],
+    useCallCallingState: () => mockCall?.state?.callingState,
   };
 });
 

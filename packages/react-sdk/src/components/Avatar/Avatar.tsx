@@ -1,4 +1,5 @@
-import { ComponentProps, CSSProperties, useState } from 'react';
+import type { ComponentProps, CSSProperties } from 'react';
+import { useState } from 'react';
 import clsx from 'clsx';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';

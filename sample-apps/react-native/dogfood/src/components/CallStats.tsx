@@ -1,14 +1,18 @@
 import {
-  AggregatedStatsReport,
-  CallStatsReport,
   useCall,
-  useCallStateHooks,
+  useCallStatsReport,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
-import type { LooseTranslateFunction } from '@stream-io/video-react-native-sdk';
+import type {
+  AggregatedStatsReport,
+  CallStatsReport,
+  LooseTranslateFunction,
+} from '@stream-io/video-react-native-sdk';
 
-import React, { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useAppGlobalStoreValue } from '../contexts/AppContext';
 
@@ -48,7 +52,6 @@ export const CallStats = (props: CallStatsProps) => {
   const [subscribeAudioBitrate, setSubscribeAudioBitrate] = useState('-');
   const previousStats = useRef<CallStatsReport | undefined>(undefined);
 
-  const { useCallStatsReport } = useCallStateHooks();
   const userImageUrl = useAppGlobalStoreValue((store) => store.userImageUrl);
   const callStatsReport = useCallStatsReport();
 

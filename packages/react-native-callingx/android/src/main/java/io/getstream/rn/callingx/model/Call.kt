@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.telecom.DisconnectCause
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallEndpointCompat
+import io.getstream.rn.callingx.debugLog
 import kotlinx.coroutines.channels.Channel
 
 /**
@@ -17,8 +18,7 @@ sealed class Call {
     object None : Call()
 
     /**
-     * Represents a registered call with the telecom stack with the values provided by the
-     * Telecom SDK
+     * A pending or registered Telecom call and its current state.
      */
     data class Registered(
         val id: String,
@@ -40,11 +40,20 @@ sealed class Call {
         fun isIncoming() = callAttributes.direction == CallAttributesCompat.DIRECTION_INCOMING
 
         /**
-             * Sends an action to the call session. It will be processed if it's still registered.
+         * Attempts to queue an action for the call session.
          *
-         * @return true if the action was sent, false otherwise
+         * @return true if the channel accepted the action; this does not confirm processing.
          */
-        fun processAction(action: CallAction) = actionSource.trySend(action).isSuccess
+        fun processAction(action: CallAction): Boolean {
+            val delivered = actionSource.trySend(action).isSuccess
+            if (action is CallAction.Disconnect) {
+                debugLog(
+                    "[Callingx] Call",
+                    "[repository] processAction[$id]: Disconnect queued=$delivered, pending=$isPending, cause=${action.cause.code}",
+                )
+            }
+            return delivered
+        }
     }
 
     /**

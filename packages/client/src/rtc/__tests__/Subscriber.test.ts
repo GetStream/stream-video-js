@@ -1,12 +1,13 @@
 import './mocks/webrtc.mocks';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DispatchableMessage, Dispatcher } from '../Dispatcher';
+import type { DispatchableMessage } from '../Dispatcher';
+import { Dispatcher } from '../Dispatcher';
 import { StreamSfuClient } from '../../StreamSfuClient';
 import { Subscriber } from '../Subscriber';
 import { CallState } from '../../store';
 import { SfuEvent, SubscriberOffer } from '../../gen/video/sfu/event/events';
-import { ICERestartResponse } from '../../gen/video/sfu/signal_rpc/signal';
+import type { ICERestartResponse } from '../../gen/video/sfu/signal_rpc/signal';
 import {
   ErrorCode,
   PeerType,
@@ -945,6 +946,54 @@ describe('Subscriber', () => {
       expect(subscriber.negotiate).toHaveBeenCalledTimes(1);
       // @ts-expect-error - private method
       expect(subscriber.negotiate).toHaveBeenCalledWith(subscriberOffer);
+    });
+  });
+
+  describe('waitForOffer', () => {
+    const dispatchOffer = () =>
+      dispatcher.dispatch(
+        SfuEvent.create({
+          eventPayload: {
+            oneofKind: 'subscriberOffer',
+            subscriberOffer: SubscriberOffer.create({ sdp: 'offer-sdp' }),
+          },
+        }) as DispatchableMessage<'subscriberOffer'>,
+        'test',
+      );
+    const markNegotiated = () => {
+      // @ts-expect-error - overriding readonly remoteDescription on the mock
+      subscriber['pc'].remoteDescription = { type: 'offer', sdp: 'v=0' };
+      // @ts-expect-error - private method
+      subscriber.negotiate = vi.fn().mockResolvedValue(undefined);
+    };
+
+    it('resolves true right away when the subscriber was never negotiated', async () => {
+      await expect(subscriber.waitForOffer()).resolves.toBe(true);
+    });
+
+    it('resolves true when an offer arrives', async () => {
+      markNegotiated();
+      const wait = subscriber.waitForOffer();
+      dispatchOffer();
+      await expect(wait).resolves.toBe(true);
+    });
+
+    it('resolves false and traces it when no offer arrives in time', async () => {
+      vi.useFakeTimers();
+      markNegotiated();
+      const trace = vi.spyOn(subscriber.tracer!, 'trace');
+      const wait = subscriber.waitForOffer();
+      // no offer is dispatched: the SFU stays silent
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(wait).resolves.toBe(false);
+      expect(trace).toHaveBeenCalledWith('subscriber.offerTimeout', 5000);
+    });
+
+    it('releases a pending wait when the handlers are detached', async () => {
+      markNegotiated();
+      const wait = subscriber.waitForOffer();
+      subscriber.detachEventHandlers();
+      await expect(wait).resolves.toBe(true);
     });
   });
 });

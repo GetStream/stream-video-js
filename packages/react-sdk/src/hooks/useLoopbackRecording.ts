@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CallingState,
-  DEFAULT_LOOPBACK_RECORDING_DURATION_MS,
-  LOOPBACK_STREAMS_WAIT_TIMEOUT_MS,
-  MediaStreamRecorder,
   clampLoopbackRecordingDuration,
+  DEFAULT_LOOPBACK_RECORDING_DURATION_MS,
+  enableLoopbackAudio,
   getLoopbackStreams,
+  LOOPBACK_STREAMS_WAIT_TIMEOUT_MS,
+  type LoopbackStreams,
   type MediaRecordingResult,
+  MediaStreamRecorder,
   videoLoggerSystem,
   waitForLoopbackStreams,
-  enableLoopbackAudio,
-  type LoopbackStreams,
 } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useCallCallingState,
+  useLocalParticipant,
+  useParticipantCount,
+} from '@stream-io/video-react-bindings';
 
 /** Lifecycle phase of a loopback recording. */
 export type LoopbackRecordingState = 'idle' | 'awaiting-streams' | 'recording';
@@ -60,8 +65,6 @@ export type UseLoopbackRecordingResult = {
 /** Records SFU loopback streams for pre-call testing. */
 export const useLoopbackRecording = (): UseLoopbackRecordingResult => {
   const call = useCall();
-  const { useCallCallingState, useParticipantCount, useLocalParticipant } =
-    useCallStateHooks();
   const callingState = useCallCallingState();
   const participantCount = useParticipantCount();
   const localParticipant = useLocalParticipant();

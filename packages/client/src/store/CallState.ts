@@ -14,6 +14,10 @@ import {
 } from './rxUtils';
 import { duc, shared, subject } from './subjects';
 import { CallingState } from './CallingState';
+import { isHttpsUrl } from '../coordinator/connection/utils';
+import type { HlsPlaybackState } from '../hls/types';
+import type { HlsPlaybackError } from '../hls/HLSPlayer';
+import type { VideoTrackType } from '../types';
 import {
   type CallRecordingType,
   type ClosedCaptionsSettings,
@@ -21,13 +25,29 @@ import {
   type StreamVideoParticipantPatch,
   type StreamVideoParticipantPatches,
   type SubscriptionChanges,
-  VideoTrackType,
   VisibilityState,
 } from '../types';
-import { CallStatsReport } from '../stats';
-import {
+import type { CallStatsReport } from '../stats';
+import { OwnCapability } from '../gen/coordinator';
+import { Timestamp } from '../gen/google/protobuf/timestamp';
+import type { ReconnectDetails } from '../gen/video/sfu/event/events';
+import type {
+  CallGrants,
+  Pin,
+  CallState as SfuCallState,
+  TrackType,
+} from '../gen/video/sfu/models/models';
+import type { Comparator } from '../sorting';
+import { defaultSortPreset } from '../sorting';
+import { ensureExhausted } from '../helpers/ensureExhausted';
+import { hasScreenShare } from '../helpers/participantUtils';
+import { convertTimestampToDate, nsToDate } from '../helpers/time';
+import { videoLoggerSystem } from '../logger';
+import type { AllEventHandlers, CallStateEventHandlers } from './types';
+import type {
   BlockedUserEvent,
   CallClosedCaption,
+  CallHLSBroadcastingStartedEvent,
   CallIngressResponse,
   CallMemberAddedEvent,
   CallMemberRemovedEvent,
@@ -40,31 +60,18 @@ import {
   CallSessionParticipantLeftEvent,
   CallSessionResponse,
   CallSettingsResponse,
-  GetCallRingStateResponse,
   ClosedCaptionEvent,
+  CustomCallData,
+  EgressHLSResponse,
   EgressResponse,
+  GetCallRingStateResponse,
   MemberResponse,
-  OwnCapability,
   ThumbnailResponse,
   UnblockedUserEvent,
   UpdatedCallPermissionsEvent,
   UserResponse,
   VideoEvent,
 } from '../gen/coordinator';
-import { Timestamp } from '../gen/google/protobuf/timestamp';
-import { ReconnectDetails } from '../gen/video/sfu/event/events';
-import {
-  CallGrants,
-  CallState as SfuCallState,
-  Pin,
-  TrackType,
-} from '../gen/video/sfu/models/models';
-import { Comparator, defaultSortPreset } from '../sorting';
-import { ensureExhausted } from '../helpers/ensureExhausted';
-import { hasScreenShare } from '../helpers/participantUtils';
-import { convertTimestampToDate, nsToDate } from '../helpers/time';
-import { videoLoggerSystem } from '../logger';
-import type { AllEventHandlers, CallStateEventHandlers } from './types';
 
 /** Returns the default egress object - when no egress data is available. */
 const defaultEgress: EgressResponse = {
@@ -72,6 +79,26 @@ const defaultEgress: EgressResponse = {
   hls: { playlist_url: '', status: '' },
   rtmps: [],
 };
+
+/**
+ * How the current viewer receives the call's media.
+ *
+ * - `webrtc`: the default. The call is connected to an SFU, and participants
+ *   and their tracks are available as usual.
+ * - `hls`: the server granted HLS playback at join time. The call is not
+ *   connected to an SFU, so there are no participants or tracks. Play
+ *   `playlistUrl` in an HLS player instead.
+ *
+ * The server decides the type when the call is joined; it doesn't switch
+ * between HLS and WebRTC during the call. On HLS, `playlistUrl` changes when
+ * the broadcast restarts.
+ */
+export type PlaybackType =
+  | { type: 'webrtc'; playlistUrl?: undefined }
+  | { type: 'hls'; playlistUrl: string };
+
+/** The default playback type: the viewer is connected over WebRTC. */
+const WEBRTC_PLAYBACK: PlaybackType = Object.freeze({ type: 'webrtc' });
 
 type OrphanedTrack = {
   id: string;
@@ -97,7 +124,7 @@ export class CallState {
   private startsAtSubject = subject<Date>();
   private updatedAtSubject = subject(new Date());
   private createdBySubject = subject<UserResponse>();
-  private customSubject = subject<Record<string, any>>({});
+  private customSubject = subject<CustomCallData>({});
   private egressSubject = subject<EgressResponse>();
   private ingressSubject = subject<CallIngressResponse>();
   private recordingSubject = subject(false);
@@ -113,6 +140,13 @@ export class CallState {
   private membersSubject = subject<MemberResponse[]>([]);
   private ownCapabilitiesSubject = subject<OwnCapability[]>([]);
   private callingStateSubject = subject<CallingState>(CallingState.UNKNOWN);
+  private playbackTypeSubject = subject<PlaybackType>(WEBRTC_PLAYBACK);
+  private hlsPlaybackStateSubject = subject<HlsPlaybackState | undefined>(
+    undefined,
+  );
+  private hlsPlaybackErrorSubject = subject<HlsPlaybackError | undefined>(
+    undefined,
+  );
   private startedAtSubject = subject<Date>();
   private participantCountSubject = subject(0);
   private anonymousParticipantCountSubject = subject(0);
@@ -120,6 +154,7 @@ export class CallState {
   private callStatsReportSubject = subject<CallStatsReport>();
   private closedCaptionsSubject = subject<CallClosedCaption[]>([]);
   private callGrantsSubject = new ReplaySubject<CallGrants>(1);
+  private mediaInterruptedSubject = subject(false);
 
   /** The backstage state. */
   backstage$ = duc(this.backstageSubject);
@@ -189,6 +224,37 @@ export class CallState {
 
   /** The calling state. */
   callingState$ = duc(this.callingStateSubject);
+
+  /**
+   * Whether the system has interrupted the call's media: a phone call, Siri,
+   * an alarm, or another app taking the audio session. While it lasts, remote
+   * audio and video are paused and the local tracks may be muted. Everything
+   * comes back once the system ends the interruption; when it doesn't, a tap
+   * on the page or a call to {@link Call.resumeAudio} from a click handler
+   * ends it. Show the user a prompt to tap while it is `true`.
+   *
+   * Only reported on iOS, while the call holds the SDK's shared audio context.
+   */
+  mediaInterrupted$ = duc(this.mediaInterruptedSubject);
+
+  /**
+   * How this viewer receives the call's media: over WebRTC (the default), or
+   * through an HLS playlist that the server granted when the call was joined.
+   */
+  playbackType$ = duc(this.playbackTypeSubject);
+
+  /**
+   * What the HLS player is doing, while the call is on HLS playback and a
+   * player plays it; undefined otherwise. When playback fails, it keeps its
+   * last value: check `hlsPlaybackError$` first.
+   */
+  hlsPlaybackState$ = duc(this.hlsPlaybackStateSubject);
+
+  /**
+   * The error that stopped HLS playback, with its `code`. Cleared when
+   * playback resumes, and undefined while no HLS player plays the call.
+   */
+  hlsPlaybackError$ = duc(this.hlsPlaybackErrorSubject);
 
   /**
    * The time the call session actually started.
@@ -346,9 +412,7 @@ export class CallState {
         this.updateFromCallResponse(e.call);
       },
       'call.hls_broadcasting_failed': this.updateFromHLSBroadcastingFailed,
-      'call.hls_broadcasting_started': (e) => {
-        this.updateFromCallResponse(e.call);
-      },
+      'call.hls_broadcasting_started': this.updateFromHLSBroadcastStarted,
       'call.hls_broadcasting_stopped': this.updateFromHLSBroadcastStopped,
       'call.live_started': (e) => this.updateFromCallResponse(e.call),
       'call.member_added': this.updateFromMemberAdded,
@@ -562,6 +626,24 @@ export class CallState {
     return setCurrentValue(this.callingStateSubject, state);
   };
 
+  /**
+   * Whether the system has interrupted the call's media. See
+   * {@link mediaInterrupted$}.
+   */
+  get mediaInterrupted() {
+    return getCurrentValue(this.mediaInterruptedSubject);
+  }
+
+  /**
+   * Sets whether the system has interrupted the call's media.
+   *
+   * @internal
+   * @param interrupted whether the audio is interrupted.
+   */
+  setMediaInterrupted = (interrupted: Patch<boolean>) => {
+    return setCurrentValue(this.mediaInterruptedSubject, interrupted);
+  };
+
   /** The call stats report. */
   get callStatsReport() {
     return getCurrentValue(this.callStatsReportSubject);
@@ -727,6 +809,57 @@ export class CallState {
   get e2eeEnabled() {
     return getCurrentValue(this.e2eeEnabledSubject);
   }
+
+  /**
+   * How this viewer receives the call's media.
+   */
+  get playbackType(): PlaybackType {
+    return getCurrentValue(this.playbackTypeSubject);
+  }
+
+  /**
+   * Sets how this viewer receives the call's media.
+   *
+   * @internal
+   * @param playbackType the playback type.
+   */
+  setPlaybackType = (playbackType: PlaybackType) => {
+    return setCurrentValue(this.playbackTypeSubject, playbackType);
+  };
+
+  /**
+   * What the HLS player is doing.
+   */
+  get hlsPlaybackState(): HlsPlaybackState | undefined {
+    return getCurrentValue(this.hlsPlaybackStateSubject);
+  }
+
+  /**
+   * Sets what the HLS player is doing.
+   *
+   * @internal
+   * @param state the player's state, or undefined when no player plays.
+   */
+  setHlsPlaybackState = (state: HlsPlaybackState | undefined) => {
+    return setCurrentValue(this.hlsPlaybackStateSubject, state);
+  };
+
+  /**
+   * The error that stopped HLS playback.
+   */
+  get hlsPlaybackError(): HlsPlaybackError | undefined {
+    return getCurrentValue(this.hlsPlaybackErrorSubject);
+  }
+
+  /**
+   * Sets the error that stopped HLS playback.
+   *
+   * @internal
+   * @param error the error, or undefined to clear it.
+   */
+  setHlsPlaybackError = (error: HlsPlaybackError | undefined) => {
+    return setCurrentValue(this.hlsPlaybackErrorSubject, error);
+  };
 
   /** Will provide the user who ended this call. */
   get endedBy() {
@@ -1061,6 +1194,8 @@ export class CallState {
     setCurrentValue(this.customSubject, call.custom);
     setCurrentValue(this.egressSubject, call.egress);
     setCurrentValue(this.ingressSubject, call.ingress);
+    // also catches a restart whose event was missed while the WS was down
+    this.updateHlsPlaylistUrl(call.egress.hls);
     const { individual_recording, composite_recording, raw_recording } =
       call.egress;
     setCurrentValue(
@@ -1170,6 +1305,28 @@ export class CallState {
     ]);
   };
 
+  private updateFromHLSBroadcastStarted = (
+    event: CallHLSBroadcastingStartedEvent,
+  ) => {
+    this.updateFromCallResponse(event.call);
+  };
+
+  /**
+   * Moves an HLS viewer to a restarted broadcast's playlist, once it runs:
+   * a starting broadcast's playlists are empty until its first segment.
+   */
+  private updateHlsPlaylistUrl = (hls: EgressHLSResponse | undefined) => {
+    const { playbackType } = this;
+    if (
+      playbackType.type === 'hls' &&
+      hls?.status === 'running' &&
+      hls.playlist_url !== playbackType.playlistUrl &&
+      isHttpsUrl(hls.playlist_url)
+    ) {
+      this.setPlaybackType({ type: 'hls', playlistUrl: hls.playlist_url });
+    }
+  };
+
   private updateFromHLSBroadcastStopped = () => {
     setCurrentValue(this.egressSubject, (egress = defaultEgress) => ({
       ...egress,
@@ -1193,11 +1350,10 @@ export class CallState {
   };
 
   private updateFromRecordingEvent = (
-    type: CallRecordingType | undefined,
+    type: CallRecordingType,
     running: boolean,
   ) => {
-    // handle the legacy format, where `type` is absent in the emitted events
-    if (type === undefined || type === 'composite') {
+    if (type === 'composite') {
       setCurrentValue(this.recordingSubject, running);
     } else if (type === 'individual') {
       setCurrentValue(this.individualRecordingSubject, running);

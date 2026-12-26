@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { StreamVideoParticipant } from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import { useCall } from '@stream-io/video-react-bindings';
 
 export type ReactionProps = {
@@ -39,12 +39,12 @@ export const Reaction = ({
   if (!reaction) return null;
 
   const { emoji_code: emojiCode } = reaction;
+  if (!emojiCode || !Object.hasOwn(emojiReactionMap, emojiCode)) return null;
+  const emoji = emojiReactionMap[emojiCode];
 
   return (
     <div className="str-video__reaction">
-      <span className="str-video__reaction__emoji">
-        {emojiCode && emojiReactionMap[emojiCode]}
-      </span>
+      <span className="str-video__reaction__emoji">{emoji}</span>
     </div>
   );
 };

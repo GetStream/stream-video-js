@@ -1,7 +1,12 @@
-import React from 'react';
+import type React from 'react';
 import { hasScreenShare } from '@stream-io/video-client';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
-import { StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
+import {
+  useCall,
+  useHasOngoingScreenShare,
+  useParticipants,
+} from '@stream-io/video-react-bindings';
+import type { StyleProp } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { usePaginatedLayoutSortPreset } from '../../../hooks/usePaginatedLayoutSortPreset';
 import { useTheme } from '../../../contexts';
 import {
@@ -42,7 +47,6 @@ export const LivestreamLayout = ({
   ScreenShareOverlay,
   style,
 }: LivestreamLayoutProps) => {
-  const { useParticipants, useHasOngoingScreenShare } = useCallStateHooks();
   const call = useCall();
   const {
     theme: { livestreamLayout },

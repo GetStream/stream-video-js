@@ -1,5 +1,4 @@
 import {
-  CallControlProps,
   CallControlsButton,
   HangUpCallButton,
   ReactionsButton,
@@ -9,8 +8,7 @@ import {
   ToggleVideoPublishingButton,
   useNoiseCancellation,
 } from '@stream-io/video-react-native-sdk';
-import React from 'react';
-import { StyleSheet, View, ViewStyle } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Hearing from '../assets/Hearing';
 import AutoAwesome from '../assets/AutoAwesome';
 import { useCustomVideoFilters } from './hooks/useCustomVideoFilters';
@@ -55,15 +53,9 @@ const BackgroundFiltersButton = () => {
   );
 };
 
-export const CallControlsComponent = ({ landscape }: CallControlProps) => {
-  const landscapeStyles: ViewStyle = {
-    flexDirection: landscape ? 'column-reverse' : 'row',
-    paddingHorizontal: landscape ? 12 : 0,
-    paddingVertical: landscape ? 0 : 12,
-  };
-
+export const CallControlsComponent = () => {
   return (
-    <View style={[styles.callControlsWrapper, landscapeStyles]}>
+    <View style={styles.callControlsWrapper}>
       <ReactionsButton />
       <ScreenShareToggleButton />
       <ToggleVideoPublishingButton />
@@ -78,6 +70,8 @@ export const CallControlsComponent = ({ landscape }: CallControlProps) => {
 
 const styles = StyleSheet.create({
   callControlsWrapper: {
+    flexDirection: 'row',
+    paddingVertical: 12,
     justifyContent: 'space-evenly',
     zIndex: 1,
     backgroundColor: '#272A30',

@@ -1,4 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { StreamVideoParticipant } from '@stream-io/video-react-native-sdk';
 import {
   Avatar,
   hasAudio,
@@ -6,10 +8,9 @@ import {
   hasVideo,
   OwnCapability,
   Restricted,
-  StreamVideoParticipant,
   useCall,
-  useCallStateHooks,
   useConnectedUser,
+  useParticipants,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
@@ -63,7 +64,6 @@ export const ParticipantsInfoListModal = ({
   const {
     theme: { semantics },
   } = useTheme();
-  const { useParticipants } = useCallStateHooks();
   const participants = useParticipants();
   const { t } = useAppI18n();
   const [selectedParticipant, setSelectedParticipant] = useState<
@@ -153,7 +153,7 @@ export const ParticipantsInfoListModal = ({
             <FlatList data={participants} renderItem={renderItem} />
             <View style={styles.buttonGroup}>
               <Pressable style={styles.inviteButton} onPress={inviteHandler}>
-                <Text style={styles.buttonText}>
+                <Text style={[styles.buttonText, styles.inviteButtonText]}>
                   {t('participantsInfo.invite.label', 'Invite')}
                 </Text>
               </Pressable>
@@ -339,6 +339,9 @@ const useStyles = () => {
           color: semantics.textPrimary,
           fontSize: 16,
           fontWeight: '500',
+        },
+        inviteButtonText: {
+          color: semantics.textOnAccent,
         },
         participant: {
           paddingHorizontal: 8,

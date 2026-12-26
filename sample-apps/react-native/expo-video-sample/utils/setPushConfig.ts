@@ -12,9 +12,11 @@ export function setPushConfig() {
   StreamVideoRN.setPushConfig({
     ios: {
       pushProviderName: 'rn-expo-apn-video-p8',
+      callsHistory: true,
     },
     android: {
       pushProviderName: 'expo-fcm-video',
+      callsHistory: true,
     },
     createStreamVideoClient,
   });
@@ -56,6 +58,6 @@ const createStreamVideoClient = async () => {
     user,
     token,
     tokenProvider,
-    options: { logLevel: 'warn' },
+    options: { logOptions: { default: { level: 'warn' } } },
   });
 };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
+import type { Call, StreamVideoParticipant } from '@stream-io/video-client';
 import {
-  Call,
   CallTypes,
   defaultSortPreset,
   hasAudio,
@@ -8,10 +8,14 @@ import {
   hasVideo,
   isPinned,
   paginatedLayoutSortPreset,
-  StreamVideoParticipant,
 } from '@stream-io/video-client';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
-import { applyFilter, Filter } from '../../../utilities/filter';
+import {
+  useParticipants,
+  useRawParticipants,
+  useRemoteParticipants,
+} from '@stream-io/video-react-bindings';
+import type { Filter } from '../../../utilities/filter';
+import { applyFilter } from '../../../utilities/filter';
 
 export type FilterableParticipant = Pick<
   StreamVideoParticipant,
@@ -35,7 +39,6 @@ export const useFilteredParticipants = ({
   excludeLocalParticipant?: boolean;
   filterParticipants?: ParticipantFilter | ParticipantPredicate;
 }) => {
-  const { useParticipants, useRemoteParticipants } = useCallStateHooks();
   const allParticipants = useParticipants();
   const remoteParticipants = useRemoteParticipants();
   return useMemo(() => {
@@ -91,7 +94,6 @@ export const usePaginatedLayoutSortPreset = (call: Call | undefined) => {
 };
 
 export const useRawRemoteParticipants = () => {
-  const { useRawParticipants } = useCallStateHooks();
   const rawParticipants = useRawParticipants();
   return useMemo(
     () => rawParticipants.filter((p) => !p.isLocalParticipant),

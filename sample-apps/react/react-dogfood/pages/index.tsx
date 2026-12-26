@@ -1,21 +1,12 @@
 import clsx from 'clsx';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { GetServerSideProps } from 'next/types';
-import {
-  ChangeEventHandler,
-  KeyboardEventHandler,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import type { GetServerSideProps } from 'next/types';
+import type { ChangeEventHandler, KeyboardEventHandler } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import {
-  Icon,
-  StreamVideo,
-  StreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoClient } from '@stream-io/video-react-sdk';
+import { Icon, StreamVideo } from '@stream-io/video-react-sdk';
 
 import { DefaultAppHeader } from '../components/DefaultAppHeader';
 import {
@@ -25,10 +16,8 @@ import {
 } from '../context/AppEnvironmentContext';
 import { useSettings } from '../context/SettingsContext';
 import { getClient } from '../helpers/client';
-import {
-  getServerSideCredentialsProps,
-  ServerSideCredentialsProps,
-} from '../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsProps } from '../lib/getServerSideCredentialsProps';
 import { meetingId } from '../lib/idGenerators';
 import { appTranslations as translations } from '../translations';
 import { RingingCallNotification } from '../components/Ringing/RingingCallNotification';
@@ -148,7 +137,7 @@ const HomeContent = () => {
             />
             <button
               className={clsx(
-                'rd__home-new rd__button rd__button__join',
+                'rd__button rd__button__join',
                 !disabled && 'rd__button--primary',
               )}
               data-testid="join-call-button"
@@ -164,7 +153,7 @@ const HomeContent = () => {
               <Link
                 href={`/join/${meetingId()}`}
                 className={clsx(
-                  'rd__home-new rd__link rd__link--faux-button',
+                  'rd__link rd__link--faux-button',
                   disabled && 'rd__link--primary',
                 )}
                 data-testid="create-and-join-meeting-button"
@@ -175,7 +164,7 @@ const HomeContent = () => {
               <div className="rd__home-button-group">
                 <Link
                   href={`/join/${meetingId()}?type=restricted`}
-                  className="rd__home-new rd__link rd__link--faux-button"
+                  className="rd__link rd__link--faux-button"
                   data-testid="create-and-join-restricted-meeting-button"
                 >
                   <Icon className="rd__link__icon" icon="camera-add" />

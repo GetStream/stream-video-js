@@ -1,23 +1,23 @@
-import React from 'react';
+import type React from 'react';
 import {
-  StyleSheet,
   type StyleProp,
+  StyleSheet,
   Text,
   View,
   type ViewStyle,
 } from 'react-native';
 import { UserInfo } from './UserInfo';
 import { Z_INDEX } from '../../../constants';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useCameraState } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
 import {
-  CallControls as DefaultCallControls,
   type CallControlProps,
+  CallControls as DefaultCallControls,
   type OutgoingCallControlsProps,
 } from '../CallControls';
 import {
-  CallAppBar as DefaultCallAppBar,
   type CallAppBarProps,
+  CallAppBar as DefaultCallAppBar,
 } from '../CallControls/CallAppBar';
 import { LobbyCameraPreview } from '../Lobby';
 import { useI18n } from '../../../i18n';
@@ -34,12 +34,6 @@ export type OutgoingCallProps = OutgoingCallControlsProps & {
    * Component to customize the controls of the outgoing call.
    */
   CallControls?: React.ComponentType<CallControlProps> | null;
-  /**
-   * Check if device is in landscape mode.
-   * This will apply the landscape mode styles to the component.
-   */
-  landscape?: boolean;
-
   style?: StyleProp<ViewStyle>;
 };
 
@@ -87,7 +81,6 @@ const Background = () => {
   const {
     theme: { outgoingCall },
   } = useTheme();
-  const { useCameraState } = useCallStateHooks();
   const { optimisticIsMute } = useCameraState();
 
   if (optimisticIsMute) {

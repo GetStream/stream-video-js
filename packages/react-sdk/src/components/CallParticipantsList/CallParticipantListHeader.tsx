@@ -1,4 +1,7 @@
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useAnonymousParticipantCount,
+  useParticipants,
+} from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 
 import { IconButton } from '../Button';
@@ -13,7 +16,6 @@ export type CallParticipantListHeaderProps = {
 export const CallParticipantListHeader = ({
   onClose,
 }: CallParticipantListHeaderProps) => {
-  const { useParticipants, useAnonymousParticipantCount } = useCallStateHooks();
   const participants = useParticipants();
   const anonymousParticipantCount = useAnonymousParticipantCount();
   const { t } = useI18n();
@@ -41,6 +43,10 @@ export const CallParticipantListHeader = ({
         onClick={onClose}
         className="str-video__participant-list-header__close-button"
         icon="close"
+        aria-label={t(
+          'participantList.close.ariaLabel',
+          'Close participant list',
+        )}
       />
     </div>
   );

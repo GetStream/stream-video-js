@@ -2,9 +2,9 @@ import React from 'react';
 import { Platform } from 'react-native';
 import { useTheme } from '../../../contexts/ThemeContext';
 import {
+  ControlButtonIcon,
   ScreenShare,
   StopScreenShare,
-  ControlButtonIcon,
 } from '../../../icons';
 import { ScreenCapturePickerView } from '@stream-io/react-native-webrtc';
 import { useScreenShareButton } from '../../../hooks/useScreenShareButton';

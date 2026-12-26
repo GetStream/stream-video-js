@@ -1,5 +1,7 @@
-import { ComponentProps, useState } from 'react';
-import { Tooltip, TooltipProps } from './Tooltip';
+import type { ComponentProps } from 'react';
+import { useState } from 'react';
+import type { TooltipProps } from './Tooltip';
+import { Tooltip } from './Tooltip';
 import { useEnterLeaveHandlers } from './hooks';
 
 type WithPopupProps = ComponentProps<'div'> &
@@ -7,7 +9,6 @@ type WithPopupProps = ComponentProps<'div'> &
     tooltipDisabled?: boolean;
   };
 
-// todo: duplicate of CallParticipantList.tsx#MediaIndicator - refactor to a single component
 export const WithTooltip = ({
   title,
   tooltipClassName,

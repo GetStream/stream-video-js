@@ -1,18 +1,18 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
-import { Call, CallingState } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useState } from 'react';
+import type { Call } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 import {
   useCall,
-  useCallStateHooks,
+  useCallSettings,
+  useCallStartsAt,
   useEffectEvent,
+  useIsCallLive,
+  useOwnCapabilities,
   useStreamVideoClient,
 } from '@stream-io/video-react-bindings';
-import {
-  BackstageLayout,
-  BackstageLayoutProps,
-  LivestreamLayout,
-  LivestreamLayoutProps,
-  StreamCall,
-} from '../../core';
+import type { BackstageLayoutProps, LivestreamLayoutProps } from '../../core';
+import { BackstageLayout, LivestreamLayout, StreamCall } from '../../core';
 
 export type LivestreamPlayerProps = {
   /**
@@ -92,7 +92,6 @@ const LivestreamCall = (props: {
   onError?: (error: any) => void;
 }) => {
   const call = useLivestreamCall(props);
-  const { useIsCallLive } = useCallStateHooks();
   const isLive = useIsCallLive();
 
   if (!call) return null;
@@ -109,7 +108,6 @@ const useLivestreamCall = (props: {
   onError?: (error: any) => void;
 }) => {
   const call = useCall();
-  const { useIsCallLive, useOwnCapabilities } = useCallStateHooks();
   const canJoinLive = useIsCallLive();
   const canJoinEarly = useCanJoinEarly();
   const canJoinBackstage =
@@ -134,7 +132,6 @@ const useLivestreamCall = (props: {
 };
 
 const useCanJoinEarly = () => {
-  const { useCallStartsAt, useCallSettings } = useCallStateHooks();
   const startsAt = useCallStartsAt();
   const settings = useCallSettings();
   const joinAheadTimeSeconds = settings?.backstage.join_ahead_time_seconds;

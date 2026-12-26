@@ -1,9 +1,9 @@
-import { Image, ImageStyle, StyleSheet, Text, View } from 'react-native';
-import React from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { getInitialsOfName } from '../../utils';
 import { ComponentTestIds, ImageTestIds } from '../../constants/TestIds';
-import { DeepPartial, useTheme } from '../../contexts/ThemeContext';
-import { type AvatarSize, type Theme } from '../../theme';
+import type { DeepPartial } from '../../contexts/ThemeContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import type { AvatarSize, Theme } from '../../theme';
 
 export type AvatarUser =
   | { id: string; name?: string; image?: string }
@@ -87,10 +87,7 @@ export const Avatar = ({ user, size = '2xl', style }: AvatarProps) => {
           source={{
             uri: imageUrl,
           }}
-          style={[
-            avatar.container.base as ImageStyle,
-            avatar.container[size] as ImageStyle,
-          ]}
+          style={styles.image}
         />
       ) : (
         <Text

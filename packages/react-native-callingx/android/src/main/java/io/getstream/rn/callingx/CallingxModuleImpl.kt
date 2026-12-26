@@ -2,7 +2,6 @@ package io.getstream.rn.callingx
 
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import android.os.ParcelUuid
 import android.telecom.DisconnectCause
 import android.util.Log
@@ -15,27 +14,37 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.google.firebase.messaging.FirebaseMessaging
+import com.streamvideo.reactnative.keepalive.KeepAliveTask
 import io.getstream.rn.callingx.model.CallAction
 import io.getstream.rn.callingx.notifications.NotificationChannelsManager
 import io.getstream.rn.callingx.notifications.NotificationsConfig
+import io.getstream.rn.callingx.utils.CallLogStore
 import io.getstream.rn.callingx.utils.LifecycleListener
+import io.getstream.rn.callingx.utils.RingIdStore
 import io.getstream.rn.callingx.utils.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class CallingxModuleImpl(
         private val reactApplicationContext: ReactApplicationContext,
-        private val eventEmitter: CallingxEventEmitterAdapter
+        private val emitNewEvent: (WritableMap) -> Unit
 ) : CallEventBus.Listener {
 
     companion object {
         const val TAG = "[Callingx] CallingxModule"
-        const val NAME = "Callingx"
 
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_MUTED = "is_muted"
         const val EXTRA_ON_HOLD = "hold"
         const val EXTRA_DISCONNECT_CAUSE = "disconnect_cause"
+        const val EXTRA_ALREADY_DISCONNECTED = "alreadyDisconnected"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_ACTION = "action_name"
+        const val EXTRA_DISPLAY_NAME = "display_name"
+        const val EXTRA_IS_VIDEO = "is_video"
 
         // Action names must match intent-filter entries in AndroidManifest.xml
         const val CALL_REGISTERED_ACTION = "io.getstream.CALL_REGISTERED"
@@ -50,8 +59,8 @@ class CallingxModuleImpl(
         const val CALL_OPTIMISTIC_ACCEPT_ACTION = "io.getstream.ACCEPT_CALL_OPTIMISTIC"
         // Published directly to CallEventBus (not a broadcast), so no manifest intent-filter entry.
         const val CALL_RING_PUSH_ACTION = "io.getstream.CALL_RING_PUSH"
-        // Background task name
-        const val HEADLESS_TASK_NAME = "HandleCallBackgroundState"
+        const val CALL_BACK_ACTION = "io.getstream.CALL_BACK"
+        const val CALL_FCM_TOKEN_REFRESH_ACTION = "io.getstream.FCM_TOKEN_REFRESH"
     }
 
     private var delayedEvents = WritableNativeArray()
@@ -59,6 +68,19 @@ class CallingxModuleImpl(
     private var canSendEvents = false
 
     private val notificationChannelsManager = NotificationChannelsManager(reactApplicationContext)
+    // A session termination must finish even if React invalidates this module during logout.
+    private val terminationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    fun terminateClient(promise: Promise) {
+        terminationScope.launch {
+            try {
+                CallingxClient.terminateExisting()
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("TERMINATE_CLIENT_ERROR", e)
+            }
+        }
+    }
 
     init {
         CallEventBus.subscribe(this)
@@ -76,23 +98,15 @@ class CallingxModuleImpl(
         CallRegistrationStore.clearPendingPromises()
         AudioEndpointStore.clearAll()
         CallEventBus.unsubscribe(this)
-
         isModuleInitialized = false
 
-        // The JS runtime is going away, so any keep-alive owner it held is gone with it. A React
-        // context teardown does not finish in-flight headless tasks, so the service would never
-        // otherwise be told to re-check whether it still has a reason to run. Native calls survive
-        // this — both registered ones and those still resolving Telecom endpoints — and veto the
-        // stop inside CallService, which is why the tracked ids above are left intact.
-        if (CallService.isRunning) {
-            try {
-                Intent(reactApplicationContext, CallService::class.java)
-                        .apply { action = CallService.ACTION_STOP_SERVICE }
-                        .also { reactApplicationContext.startService(it) }
-            } catch (e: Exception) {
-                Log.e(TAG, "[module] invalidate: Failed to sweep the call service: ${e.message}", e)
-            }
+        // Ideally, invalidation should only end all calls, with client termination optional.
+        // For now, terminate the client as a safety net to clean up shared native state.
+        // A future refactor may retain the client after ending its calls.
+        terminationScope.launch {
+            CallingxClient.terminateExisting()
         }
+        stopService()
     }
 
     fun setShouldRejectCallWhenBusy(shouldReject: Boolean) {
@@ -130,6 +144,13 @@ class CallingxModuleImpl(
                 skipIncomingPushInForeground,
         )
 
+        val callsHistory = options.hasKey("callsHistory") && options.getBoolean("callsHistory")
+        SettingsStore.setCallsHistoryEnabled(reactApplicationContext, callsHistory)
+        CallBackActivity.setEnabled(reactApplicationContext, callsHistory)
+        if (!callsHistory) {
+            CallLogStore.clear(reactApplicationContext)
+        }
+
         isModuleInitialized = true
     }
 
@@ -137,14 +158,13 @@ class CallingxModuleImpl(
         return notificationChannelsManager.getNotificationStatus().canPost
     }
 
-    fun stopService(promise: Promise) {
+    fun stopService() {
         debugLog(TAG, "[module] stopService: Stopping CallService explicitly from JS")
 
         if (!CallService.isRunning) {
             // Starting the service just to stop it would construct (and immediately release) a
             // whole CallRepository, and `startService` from the background can throw on API 26+.
             debugLog(TAG, "[module] stopService: Service is not running, nothing to stop")
-            promise.resolve(true)
             return
         }
 
@@ -152,11 +172,9 @@ class CallingxModuleImpl(
             Intent(reactApplicationContext, CallService::class.java)
                     .apply { action = CallService.ACTION_STOP_SERVICE }
                     .also { reactApplicationContext.startService(it) }
-
-            promise.resolve(true)
         } catch (e: Exception) {
             Log.e(TAG, "[module] stopService: Failed to stop service: ${e.message}", e)
-            promise.reject("STOP_SERVICE_ERROR", e.message, e)
+            throw IllegalStateException("STOP_SERVICE_ERROR: ${e.message}", e)
         }
     }
 
@@ -172,9 +190,9 @@ class CallingxModuleImpl(
         return events
     }
 
-    fun setCurrentCallActive(callId: String, promise: Promise) {
+    fun setCurrentCallActive(callId: String) {
         debugLog(TAG, "[module] activateCall: Activating call: $callId")
-        executeServiceAction(callId, CallAction.Activate, promise)
+        executeServiceAction(callId, CallAction.Activate)
     }
 
     fun displayIncomingCall(
@@ -216,9 +234,9 @@ class CallingxModuleImpl(
         }
     }
 
-    fun answerIncomingCall(callId: String, promise: Promise) {
+    fun answerIncomingCall(callId: String) {
         debugLog(TAG, "[module] answerIncomingCall: Answering call: $callId")
-        executeServiceAction(callId, CallAction.Answer, promise)
+        executeServiceAction(callId, CallAction.Answer)
     }
 
     fun startCall(
@@ -264,13 +282,11 @@ class CallingxModuleImpl(
             callId: String,
             phoneNumber: String,
             callerName: String,
-            displayOptions: ReadableMap?,
-            promise: Promise
+            displayOptions: ReadableMap?
     ) {
         debugLog(TAG, "[module] updateDisplay: Updating display: $callId, $phoneNumber, $callerName")
         if (!notificationChannelsManager.getNotificationStatus().canPost) {
-            promise.reject("ERROR", "Cannot post notifications")
-            return
+            throw IllegalStateException("ERROR: Cannot post notifications")
         }
 
         try {
@@ -284,29 +300,36 @@ class CallingxModuleImpl(
                         putExtra(CallService.EXTRA_DISPLAY_OPTIONS, Arguments.toBundle(displayOptions))
                     }
                     .also { reactApplicationContext.startService(it) }
-            promise.resolve(true)
         } catch (e: Exception) {
             Log.e(TAG, "[module] updateDisplay: Failed to start service: ${e.message}", e)
-            promise.reject("START_SERVICE_ERROR", e.message, e)
+            throw IllegalStateException("START_SERVICE_ERROR: ${e.message}", e)
         }
     }
 
-    fun endCallWithReason(callId: String, reason: Double, promise: Promise) {
+    fun endCallWithReason(callId: String, reason: Double) {
         debugLog(TAG, "[module] endCallWithReason: Ending call: $callId, $reason")
+        val disconnectCause = DisconnectCause(reason.toInt())
+      CallingxClient.getOrNull()?.callEndCoordinator?.leave(callId, disconnectCause)
         CallRegistrationStore.removeTrackedCall(callId)
-        val action = CallAction.Disconnect(DisconnectCause(reason.toInt()))
-        executeServiceAction(callId, action, promise)
     }
 
-    fun endCall(callId: String, promise: Promise) {
+    fun endCall(callId: String) {
         debugLog(TAG, "[module] endCall: Ending call: $callId")
+        val disconnectCause = DisconnectCause(DisconnectCause.LOCAL)
+      CallingxClient.getOrNull()?.callEndCoordinator?.leave(callId, disconnectCause)
         CallRegistrationStore.removeTrackedCall(callId)
-        val action = CallAction.Disconnect(DisconnectCause(DisconnectCause.LOCAL))
-        executeServiceAction(callId, action, promise)
     }
 
     fun isCallTracked(callId: String): Boolean {
         return CallRegistrationStore.isCallTracked(callId)
+    }
+
+    fun getRingId(callId: String): String {
+        return RingIdStore.get(callId) ?: ""
+    }
+
+    fun clearRingId(callId: String, ringId: String): Boolean {
+        return RingIdStore.remove(callId, ringId)
     }
 
     fun hasRegisteredCall(): Boolean {
@@ -316,20 +339,19 @@ class CallingxModuleImpl(
     /** Android backs Telecom audio routing only when the Jetpack Telecom repository is used (API 26+). */
     fun isTelecomBacked(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
-    fun getAvailableAudioEndpoints(callId: String, promise: Promise) {
-        promise.resolve(AudioEndpointStore.getSnapshot(callId))
+    fun getAvailableAudioEndpoints(callId: String): String {
+        return AudioEndpointStore.getSnapshot(callId)
     }
 
-    fun requestAudioEndpointChange(callId: String, endpointId: String, promise: Promise) {
+    fun requestAudioEndpointChange(callId: String, endpointId: String) {
         debugLog(TAG, "[module] requestAudioEndpointChange: $callId -> $endpointId")
         val parcelUuid =
                 try {
                     ParcelUuid.fromString(endpointId)
                 } catch (e: IllegalArgumentException) {
-                    promise.reject("INVALID_ENDPOINT_ID", "Invalid endpoint id: $endpointId", e)
-                    return
+                    throw IllegalArgumentException("INVALID_ENDPOINT_ID: Invalid endpoint id: $endpointId", e)
                 }
-        executeServiceAction(callId, CallAction.SwitchAudioEndpoint(parcelUuid), promise)
+        executeServiceAction(callId, CallAction.SwitchAudioEndpoint(parcelUuid))
     }
 
     fun setDefaultAudioDeviceEndpointType(endpointType: String?) {
@@ -342,58 +364,65 @@ class CallingxModuleImpl(
         return Arguments.fromList(CallRegistrationStore.getTrackedCallIds())
     }
 
-    fun setMutedCall(callId: String, isMuted: Boolean, promise: Promise) {
+    fun setMutedCall(callId: String, isMuted: Boolean) {
         debugLog(TAG, "[module] setMutedCall: Setting muted call: $callId, $isMuted")
         val action = CallAction.ToggleMute(isMuted)
-        executeServiceAction(callId, action, promise)
+        executeServiceAction(callId, action)
     }
 
-    fun setOnHoldCall(callId: String, isOnHold: Boolean, promise: Promise) {
+    fun setOnHoldCall(callId: String, isOnHold: Boolean) {
         debugLog(TAG, "[module] setOnHoldCall: Setting on hold call: $callId, $isOnHold")
         val action = if (isOnHold) CallAction.Hold else CallAction.Activate
-        executeServiceAction(callId, action, promise)
+        executeServiceAction(callId, action)
     }
 
-    fun startBackgroundTask(taskName: String, timeout: Double, promise: Promise) {
+    fun startBackgroundTask() {
+        debugLog(TAG, "[keepalive] startBackgroundTask: requesting the keep-alive task from CallService")
         try {
             Intent(reactApplicationContext, CallService::class.java)
                     .apply {
                         this.action = CallService.ACTION_START_BACKGROUND_TASK
-                        putExtra(CallService.EXTRA_TASK_NAME, taskName)
-                        putExtra(CallService.EXTRA_TASK_DATA, Bundle())
-                        putExtra(CallService.EXTRA_TASK_TIMEOUT, timeout.toLong())
+                        putExtra(CallService.EXTRA_TASK_NAME, KeepAliveTask.NAME)
+                        putExtra(
+                                CallService.EXTRA_TASK_DATA,
+                                KeepAliveTask.data(KeepAliveTask.BACKEND_CALLINGX)
+                        )
+                        // 0 = no timeout: the JS task holds until the keep-alive is released.
+                        putExtra(CallService.EXTRA_TASK_TIMEOUT, 0L)
                     }
                     .also { reactApplicationContext.startService(it) }
-
-            promise.resolve(true)
         } catch (e: Exception) {
             Log.e(TAG, "[module] startBackgroundTask: Failed to start service: ${e.message}", e)
-            promise.reject("START_SERVICE_ERROR", e.message, e)
+            throw IllegalStateException("START_SERVICE_ERROR: ${e.message}", e)
         }
     }
 
-    fun stopBackgroundTask(taskName: String, promise: Promise) {
+    fun getFcmToken(promise: Promise) {
         try {
-            Intent(reactApplicationContext, CallService::class.java)
-                    .apply {
-                        this.action = CallService.ACTION_STOP_BACKGROUND_TASK
-                        putExtra(CallService.EXTRA_TASK_NAME, taskName)
-                    }
-                    .also { reactApplicationContext.startService(it) }
-
-            promise.resolve(true)
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token -> promise.resolve(token) }
+                .addOnFailureListener { e ->
+                    Log.e(TAG, "[module] getFcmToken: Failed to get FCM token: ${e.message}", e)
+                    promise.reject("FCM_TOKEN_ERROR", e.message, e)
+                }
         } catch (e: Exception) {
-            Log.e(TAG, "[module] stopBackgroundTask: Failed to start service: ${e.message}", e)
-            promise.reject("START_SERVICE_ERROR", e.message, e)
+            Log.e(TAG, "[module] getFcmToken: Failed to get FCM token: ${e.message}", e)
+            promise.reject("FCM_TOKEN_ERROR", e.message, e)
         }
     }
 
     fun fulfillAnswerCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS accept failed, end the call in Telecom so it doesn't stay answered with no media.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillAnswerCallAction: Accept failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.ERROR.toDouble())
     }
 
     fun fulfillEndCallAction(callId: String, didFail: Boolean) {
-        // no-op: Android Telecom doesn't require explicit action fulfillment
+        // Safety net: if the JS decline failed, end the call in Telecom so it doesn't keep ringing.
+        if (!didFail || !CallRegistrationStore.isCallTracked(callId)) return
+        debugLog(TAG, "[module] fulfillEndCallAction: Decline failed, ending call: $callId")
+        endCallWithReason(callId, DisconnectCause.REJECTED.toDouble())
     }
 
     fun log(message: String, level: String) {
@@ -425,7 +454,7 @@ class CallingxModuleImpl(
                 .also { ContextCompat.startForegroundService(reactApplicationContext, it) }
     }
 
-    private fun executeServiceAction(callId: String, action: CallAction, promise: Promise) {
+    private fun executeServiceAction(callId: String, action: CallAction) {
         debugLog(TAG, "[module] executeServiceAction: Executing service action: $action")
         Intent(reactApplicationContext, CallService::class.java)
                 .apply {
@@ -434,7 +463,6 @@ class CallingxModuleImpl(
                     putExtra(CallService.EXTRA_ACTION, action)
                 }
                 .also { reactApplicationContext.startService(it) }
-                .also { promise.resolve(true) }
     }
 
     private fun sendJSEvent(eventName: String, params: WritableMap? = null) {
@@ -452,16 +480,12 @@ class CallingxModuleImpl(
                             }
                         }
                     }
-            reactApplicationContext
-                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                    .emit(eventName, params)
-
             val value =
                     Arguments.createMap().apply {
                         putString("eventName", eventName)
                         putMap("params", paramsMap)
                     }
-            eventEmitter.emitNewEvent(value)
+            emitNewEvent(value)
         } else {
             debugLog(TAG, "[module] sendJSEvent: Queueing event: $eventName, $params")
             Arguments.createMap()
@@ -542,6 +566,18 @@ class CallingxModuleImpl(
                     params.putString(key, extras.getString(key))
                 }
                 sendJSEvent("ringCallPushReceived", params)
+            }
+            CALL_BACK_ACTION -> {
+                extras.getString(EXTRA_DISPLAY_NAME)?.let { params.putString("displayName", it) }
+                params.putBoolean("isVideo", extras.getBoolean(EXTRA_IS_VIDEO, false))
+                sendJSEvent("callBackRequested", params)
+            }
+            CALL_FCM_TOKEN_REFRESH_ACTION -> {
+                val token = extras.getString(StreamMessagingService.EXTRA_TOKEN)
+                if (token != null) {
+                    params.putString("token", token)
+                }
+                sendJSEvent("fcmTokenRefresh", params)
             }
         }
     }

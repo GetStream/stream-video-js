@@ -1,10 +1,7 @@
 import * as Sentry from '@sentry/react';
 import { useEffect, useMemo, useRef } from 'react';
-import {
-  Call,
-  StreamVideoClient,
-  StreamVideoParticipant,
-} from '@stream-io/video-react-sdk';
+import type { Call, StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import { StreamVideoClient } from '@stream-io/video-react-sdk';
 
 import { useConfigurationContext } from '../ConfigurationContext';
 
@@ -91,7 +88,7 @@ export const useInitializeClientAndCall = () => {
   const client = useMemo<StreamVideoClient>(() => {
     return new StreamVideoClient(apiKey, {
       baseURL,
-      logLevel,
+      logOptions: { default: { level: logLevel } },
       maxConnectUserRetries: 25,
       clientEventsReportingEnabled: false,
     });

@@ -1,4 +1,4 @@
-import React, {
+import {
   type PropsWithChildren,
   useCallback,
   useContext,
@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { MediaStream } from '@stream-io/react-native-webrtc';
+import type { MediaStream } from '@stream-io/react-native-webrtc';
 import { useCall } from '@stream-io/video-react-bindings';
 import { Image, Platform } from 'react-native';
 import {
@@ -33,15 +33,8 @@ try {
   videoFiltersModule = require('@stream-io/video-filters-react-native');
 } catch {}
 
-const isSupported = (function () {
-  if (!videoFiltersModule) return false;
-  if (Platform.OS === 'ios') {
-    // only supported on ios 15 and above
-    const currentVersion = parseInt(Platform.Version, 10);
-    return currentVersion >= 15;
-  }
-  return Platform.OS === 'android';
-})();
+const isSupported =
+  !!videoFiltersModule && (Platform.OS === 'ios' || Platform.OS === 'android');
 
 /**
  * A hook to access the background filters context API.
@@ -144,6 +137,9 @@ export const BackgroundFiltersProvider = ({ children }: PropsWithChildren) => {
         return;
       }
       const source = Image.resolveAssetSource(imageSource);
+      if (!source) {
+        return;
+      }
       const imageUri = source.uri;
       const filterName = `VirtualBackground-${imageUri}`;
       const registeredImageFiltersSet = registeredImageFiltersSetRef.current;

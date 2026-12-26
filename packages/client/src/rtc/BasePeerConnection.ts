@@ -1,29 +1,32 @@
-import { ScopedLogger, videoLoggerSystem } from '../logger';
+import type { ScopedLogger } from '../logger';
+import { videoLoggerSystem } from '../logger';
 import type { CallEventListener } from '../coordinator/connection/types';
-import { CallingState, CallState } from '../store';
+import type { CallState } from '../store';
+import { CallingState } from '../store';
 import { createSafeAsyncSubscription } from '../store/rxUtils';
+import type { TrackType } from '../gen/video/sfu/models/models';
 import {
   ErrorCode,
   PeerType,
-  TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
 import type { E2EEManager } from './e2ee/E2EEManager';
 import { hasInsertableStreams } from './e2ee/transformSupport';
 import { NegotiationError } from './NegotiationError';
-import { StreamSfuClient } from '../StreamSfuClient';
-import { AllSfuEvents, Dispatcher } from './Dispatcher';
+import type { StreamSfuClient } from '../StreamSfuClient';
+import type { AllSfuEvents, Dispatcher } from './Dispatcher';
 import { withoutConcurrency } from '../helpers/concurrency';
 import { StatsTracer, Tracer, traceRTCPeerConnection } from '../stats';
 import { toJSON } from './helpers/iceCandiates';
-import {
+import type {
   BasePeerConnectionOpts,
   OnIceConnected,
+  OnNoLocalCandidates,
   OnPeerConnectionStateChange,
   OnReconnectionNeeded,
   OnRemoteTrackUnmute,
-  ReconnectReason,
 } from './types';
+import { ReconnectReason } from './types';
 import type { ClientPublishOptions } from '../types';
 
 /**
@@ -43,12 +46,15 @@ export abstract class BasePeerConnection {
 
   protected onReconnectionNeeded?: OnReconnectionNeeded;
   private onIceConnected?: OnIceConnected;
+  private onNoLocalCandidates?: OnNoLocalCandidates;
   private onPeerConnectionStateChange?: OnPeerConnectionStateChange;
   protected onRemoteTrackUnmute?: OnRemoteTrackUnmute;
   private readonly iceRestartDelay: number;
   private iceHasEverConnected = false;
+  private localCandidatesGathered = 0;
   private iceRestartTimeout?: NodeJS.Timeout;
   private preConnectStuckTimeout?: NodeJS.Timeout;
+  private noLocalCandidatesTimeout?: NodeJS.Timeout;
   protected isIceRestarting = false;
   protected isDisposed = false;
 
@@ -73,6 +79,7 @@ export abstract class BasePeerConnection {
       dispatcher,
       onReconnectionNeeded,
       onIceConnected,
+      onNoLocalCandidates,
       onPeerConnectionStateChange,
       onRemoteTrackUnmute,
       tag,
@@ -93,6 +100,7 @@ export abstract class BasePeerConnection {
     this.tag = tag;
     this.onReconnectionNeeded = onReconnectionNeeded;
     this.onIceConnected = onIceConnected;
+    this.onNoLocalCandidates = onNoLocalCandidates;
     this.onPeerConnectionStateChange = onPeerConnectionStateChange;
     this.onRemoteTrackUnmute = onRemoteTrackUnmute;
     this.logger = videoLoggerSystem.getLogger(
@@ -142,14 +150,6 @@ export abstract class BasePeerConnection {
    * Disposes the `RTCPeerConnection` instance.
    */
   async dispose(): Promise<void> {
-    clearTimeout(this.iceRestartTimeout);
-    this.iceRestartTimeout = undefined;
-    clearTimeout(this.preConnectStuckTimeout);
-    this.preConnectStuckTimeout = undefined;
-    this.onReconnectionNeeded = undefined;
-    this.onIceConnected = undefined;
-    this.onPeerConnectionStateChange = undefined;
-    this.onRemoteTrackUnmute = undefined;
     this.isDisposed = true;
     this.detachEventHandlers();
     this.pc.close();
@@ -157,9 +157,22 @@ export abstract class BasePeerConnection {
   }
 
   /**
-   * Detaches the event handlers from the `RTCPeerConnection`.
+   * Detaches the event handlers from the `RTCPeerConnection`, and silences
+   * its callbacks and pending timers, so a replaced instance can't act on
+   * the call while it's kept alive (e.g. for a final stats sample).
    */
   detachEventHandlers() {
+    clearTimeout(this.iceRestartTimeout);
+    this.iceRestartTimeout = undefined;
+    clearTimeout(this.preConnectStuckTimeout);
+    this.preConnectStuckTimeout = undefined;
+    clearTimeout(this.noLocalCandidatesTimeout);
+    this.noLocalCandidatesTimeout = undefined;
+    this.onReconnectionNeeded = undefined;
+    this.onIceConnected = undefined;
+    this.onNoLocalCandidates = undefined;
+    this.onPeerConnectionStateChange = undefined;
+    this.onRemoteTrackUnmute = undefined;
     const pc = this.pc;
     pc.removeEventListener('icecandidate', this.onIceCandidate);
     pc.removeEventListener('icecandidateerror', this.onIceCandidateError);
@@ -286,6 +299,22 @@ export abstract class BasePeerConnection {
   };
 
   /**
+   * Returns `true` once ICE has reached `connected`/`completed` at least
+   * once during the lifetime of this peer connection.
+   */
+  hasIceEverConnected = () => this.iceHasEverConnected;
+
+  /**
+   * Returns `true` when the latest ICE gathering round completed without
+   * producing a single local candidate, and none arrived within the grace
+   * period after it.
+   */
+  hasNoLocalCandidates = () =>
+    this.pc.iceGatheringState === 'complete' &&
+    this.localCandidatesGathered === 0 &&
+    !this.noLocalCandidatesTimeout;
+
+  /**
    * Checks if the `RTCPeerConnection` is healthy.
    * It checks the ICE connection state and the peer connection state.
    * If either state is `failed`, `disconnected`, or `closed`,
@@ -302,6 +331,20 @@ export abstract class BasePeerConnection {
   };
 
   /**
+   * Whether ICE hasn't dropped: anything but `disconnected`, `failed` or
+   * `closed`. A connection that never connected (`new`, `checking`) counts
+   * as intact, as there is nothing to repair.
+   */
+  isIceIntact = () => {
+    const iceState = this.pc.iceConnectionState;
+    return (
+      iceState !== 'disconnected' &&
+      iceState !== 'failed' &&
+      iceState !== 'closed'
+    );
+  };
+
+  /**
    * Handles the ICECandidate event and
    * Initiates an ICE Trickle process with the SFU.
    */
@@ -310,6 +353,11 @@ export abstract class BasePeerConnection {
     if (!candidate) {
       this.logger.debug('null ice candidate');
       return;
+    }
+    if (candidate.candidate) {
+      this.localCandidatesGathered++;
+      clearTimeout(this.noLocalCandidatesTimeout);
+      this.noLocalCandidatesTimeout = undefined;
     }
 
     const iceCandidate = toJSON(candidate);
@@ -389,6 +437,20 @@ export abstract class BasePeerConnection {
   private handleConnectionStateUpdate = (
     state: RTCIceConnectionState | RTCPeerConnectionState,
   ) => {
+    // Fire `onIceConnected` exactly once per peer-connection lifetime, the
+    // first time ICE reaches `connected`/`completed` end-to-end. Recorded
+    // ahead of the guards below so a connection established while offline,
+    // reconnecting or restarting ICE is not missed. Used by `Call` to reset
+    // the unsupported-network failure counter only after WebRTC has actually
+    // recovered, not merely on SFU join.
+    if (
+      (state === 'connected' || state === 'completed') &&
+      !this.iceHasEverConnected
+    ) {
+      this.iceHasEverConnected = true;
+      this.onIceConnected?.(this.peerType);
+    }
+
     const { callingState } = this.state;
     if (callingState === CallingState.OFFLINE) return;
     if (callingState === CallingState.RECONNECTING) return;
@@ -466,14 +528,6 @@ export abstract class BasePeerConnection {
 
       case 'connected':
       case 'completed':
-        // Fire `onIceConnected` exactly once per peer-connection lifetime —
-        // the first time ICE reaches `connected`/`completed` end-to-end.
-        // Used by `Call` to reset the unsupported-network failure counter
-        // only after WebRTC has actually recovered, not merely on SFU join.
-        if (!this.iceHasEverConnected) {
-          this.iceHasEverConnected = true;
-          this.onIceConnected?.(this.peerType);
-        }
         // clear any scheduled restartICE since the connection is healthy
         if (this.iceRestartTimeout) {
           this.logger.info('connected connection, canceling restartICE');
@@ -502,7 +556,24 @@ export abstract class BasePeerConnection {
    * Handles the ICE gathering state change event.
    */
   private onIceGatherChange = () => {
-    this.logger.debug(`ICE Gathering State`, this.pc.iceGatheringState);
+    const state = this.pc.iceGatheringState;
+    this.logger.debug(`ICE Gathering State`, state);
+    if (state === 'gathering') {
+      this.localCandidatesGathered = 0;
+      clearTimeout(this.noLocalCandidatesTimeout);
+      this.noLocalCandidatesTimeout = undefined;
+    } else if (
+      state === 'complete' &&
+      this.localCandidatesGathered === 0 &&
+      !this.iceHasEverConnected
+    ) {
+      clearTimeout(this.noLocalCandidatesTimeout);
+      this.noLocalCandidatesTimeout = setTimeout(() => {
+        this.noLocalCandidatesTimeout = undefined;
+        this.logger.info('ICE gathering completed without local candidates');
+        this.onNoLocalCandidates?.(this.peerType);
+      }, 2000);
+    }
   };
 
   /**

@@ -1,9 +1,6 @@
 import { useCallback } from 'react';
-import {
-  PermissionRequestEvent,
-  useCall,
-  useCallStateHooks,
-} from '@stream-io/video-react-sdk';
+import type { PermissionRequestEvent } from '@stream-io/video-react-sdk';
+import { useCall, useCallCustomData } from '@stream-io/video-react-sdk';
 import { AcceptIcon, CloseIcon } from '../icons';
 
 type SpeakingRequestsListProps = {
@@ -48,7 +45,6 @@ const SpeakingRequest = ({
   speakingRequest,
 }: SpeakingRequestProps) => {
   const call = useCall();
-  const { useCallCustomData } = useCallStateHooks();
   const customData = useCallCustomData();
 
   const acceptRequest = useCallback(async () => {

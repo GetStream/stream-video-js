@@ -1,10 +1,10 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import {
   CallingState,
   OwnCapability,
   SfuModels,
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
 } from '@stream-io/video-react-native-sdk';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,7 +14,6 @@ import { ParticipantsPanel } from '../../components/AudioRoom/ParticipantsPanel'
 import { DescriptionPanel } from '../../components/AudioRoom/DescriptionPanel';
 
 export default function Room({ onClose }: { onClose: () => void }) {
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const call = useCall();
 

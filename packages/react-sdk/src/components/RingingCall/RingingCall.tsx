@@ -1,10 +1,13 @@
-import { CallingState, UserResponse } from '@stream-io/video-client';
+import type { UserResponse } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 import {
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
+  useCallMembers,
   useConnectedUser,
 } from '@stream-io/video-react-bindings';
-import { StreamTFunction, useI18n } from '../../i18n';
+import type { StreamTFunction } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { Avatar } from '../Avatar';
 import { RingingCallControls } from './RingingCallControls';
 
@@ -65,7 +68,6 @@ export const RingingCall = (props: RingingCallProps) => {
   const { includeSelf = false, totalMembersToShow = 3 } = props;
   const call = useCall();
   const { t } = useI18n();
-  const { useCallCallingState, useCallMembers } = useCallStateHooks();
   const callingState = useCallCallingState();
   const members = useCallMembers();
   const connectedUser = useConnectedUser();

@@ -3,8 +3,10 @@ import { CallApi } from './gen/coordinator/video/CallApi';
 import type { VideoApi } from './gen/coordinator/video/VideoApi';
 import type { StreamResponse } from './coordinator/connection/api-client';
 import { SfuJoinError } from './errors';
+import { UnsupportedPlaybackError } from './errors/UnsupportedPlaybackError';
+import { FastReconnectRejectedError } from './errors/FastReconnectRejectedError';
+import type { BasePeerConnectionOpts, TrackPublishOptions } from './rtc';
 import {
-  BasePeerConnectionOpts,
   type CallMediaEngine,
   Dispatcher,
   getCallMediaEngineProvider,
@@ -13,11 +15,11 @@ import {
   isSfuEvent,
   muteTypeToTrackType,
   NegotiationError,
+  type OnReconnectionNeeded,
   Publisher,
   ReconnectReason,
   Subscriber,
   toRtcConfiguration,
-  TrackPublishOptions,
   trackTypeToParticipantStreamKey,
 } from './rtc';
 import type { E2EEManager } from './rtc/e2ee/E2EEManager';
@@ -25,14 +27,17 @@ import {
   registerEventHandlers,
   registerRingingCallEventHandlers,
 } from './events/callEventHandlers';
-import { CallingState, CallState, ClientState } from './store';
+import type { ClientState } from './store';
+import { CallingState, CallState } from './store';
 import {
   createSafeAsyncSubscription,
   createSubscription,
   getCurrentValue,
 } from './store/rxUtils';
-import { ScopedLogger, videoLoggerSystem } from './logger';
-import {
+import type { ScopedLogger } from './logger';
+import { videoLoggerSystem } from './logger';
+import type {
+  BlockUserRequest,
   CallRingEvent,
   CallSettingsResponse,
   CallStateResponseFields,
@@ -44,11 +49,11 @@ import {
   GetCallSessionParticipantStatsDetailsResponse,
   GetOrCreateCallRequest,
   GoLiveRequest,
+  JoinCallRequest,
   JoinCallResponse,
-  BlockUserRequest,
   KickUserRequest,
-  UnblockUserRequest,
   PinRequest,
+  PlaybackResponse,
   QueryCallMembersRequest,
   QueryCallParticipantsRequest,
   QueryCallSessionParticipantStatsResponse,
@@ -60,20 +65,22 @@ import {
   SendVideoReactionRequest,
   StartClosedCaptionsRequest,
   StartFrameRecordingRequest,
-  StartRTMPBroadcastsRequest,
   StartRecordingRequest,
+  StartRTMPBroadcastsRequest,
   StartTranscriptionRequest,
   StatsOptions,
   StopClosedCaptionsRequest,
   StopLiveRequest,
   StopTranscriptionRequest,
+  UnblockUserRequest,
   UnpinRequest,
   UpdateCallMembersRequest,
   UpdateCallRequest,
   UpdateUserPermissionsRequest,
 } from './gen/coordinator';
 import { OwnCapability } from './gen/coordinator';
-import {
+import type { CustomEventData } from './gen/coordinator';
+import type {
   AudioTrackType,
   CallConstructor,
   CallLeaveOptions,
@@ -81,14 +88,23 @@ import {
   ClientPublishOptions,
   ClosedCaptionsSettings,
   JoinCallData,
+  SendDataOptions,
   TrackMuteType,
   VideoTrackType,
 } from './types';
-import { BehaviorSubject, Subject, takeWhile } from 'rxjs';
-import { ReconnectDetails } from './gen/video/sfu/event/events';
+import type { Subject } from 'rxjs';
+import { BehaviorSubject, combineLatest, skip, takeWhile } from 'rxjs';
+import type { ReconnectDetails } from './gen/video/sfu/event/events';
+import type {
+  StartNoiseCancellationRequest,
+  StopNoiseCancellationRequest,
+} from './gen/video/sfu/signal_rpc/signal';
+import type {
+  ClientDetails,
+  VideoDimension,
+} from './gen/video/sfu/models/models';
 import {
   ClientCapability,
-  ClientDetails,
   Codec,
   ErrorCode,
   ParticipantSource,
@@ -96,39 +112,60 @@ import {
   PublishOption,
   SubscribeOption,
   TrackType,
-  VideoDimension,
   WebsocketReconnectStrategy,
 } from './gen/video/sfu/models/models';
+import type { StatsReporter } from './stats';
 import {
   createStatsReporter,
   getSdkSignature,
   SfuStatsReporter,
-  StatsReporter,
   Tracer,
 } from './stats';
+import { HlsPlaybackManager } from './hls/HlsPlaybackManager';
+import { HLSPlayer } from './hls/HLSPlayer';
+import { isHlsPlaybackSupported } from './hls/hlsPlaybackSupport';
+import type { HlsJsConstructor, HlsPlayerFactory } from './hls';
 import type { ClientEventReporter, JoinReason, JoinSource } from './reporting';
 import { AudioBindingsWatchdog } from './helpers/AudioBindingsWatchdog';
 import { BlockedAudioTracker } from './helpers/BlockedAudioTracker';
 import { TrackSubscriptionManager } from './helpers/TrackSubscriptionManager';
+import { MuteStateSync } from './helpers/MuteStateSync';
 import { DynascaleManager } from './helpers/DynascaleManager';
+import { sharedAudioContext } from './helpers/SharedAudioContext';
 import { createFirstVideoFrameDetector } from './helpers/firstVideoFrame';
+import { createInboundAudioStallDetector } from './helpers/inboundAudioStallDetector';
+import { isAndroidChromium } from './helpers/browsers';
 import { ViewportTracker } from './helpers/ViewportTracker';
-import { PermissionsContext } from './permissions';
-import { RingStatePoller, RingTimeout, resolveOwnRingOutcome } from './ringing';
-import { CallTypes } from './CallType';
-import { StreamClient } from './coordinator/connection/client';
-import { retryInterval, sleep } from './coordinator/connection/utils';
-import { SlidingWindowRateLimiter } from './helpers/SlidingWindowRateLimiter';
+import { tracePageLifecycle } from './helpers/pageLifecycle';
 import {
+  CallOfflineState,
+  NetworkReachabilityChecker,
+} from './helpers/networkReachability';
+import { isBrowserOffline } from './helpers/offlineRechecks';
+import { PermissionsContext } from './permissions';
+import { resolveOwnRingOutcome, RingStatePoller, RingTimeout } from './ringing';
+import { CallTypes } from './CallType';
+import type { StreamClient } from './coordinator/connection/client';
+import {
+  generateUUIDv4,
+  isHttpsUrl,
+  retryInterval,
+  sleep,
+} from './coordinator/connection/utils';
+import { SlidingWindowRateLimiter } from './helpers/SlidingWindowRateLimiter';
+import type {
   AllCallEvents,
   CallEventListener,
-  ErrorFromResponse,
   RejectReason,
   StreamCallEvent,
 } from './coordinator/connection/types';
+import { ErrorFromResponse } from './coordinator/connection/types';
 import { getClientDetails } from './helpers/client-details';
 import {
   CameraManager,
+  getAudioBrowserPermission,
+  getRNDefaultAudioDevice,
+  getVideoBrowserPermission,
   MicrophoneManager,
   ScreenShareManager,
   SpeakerManager,
@@ -136,16 +173,13 @@ import {
 import { normalize } from './devices/devicePersistence';
 import {
   hasPending,
+  settled,
   singleFlight,
   withoutConcurrency,
 } from './helpers/concurrency';
 import { ensureExhausted } from './helpers/ensureExhausted';
 import { pushToIfMissing } from './helpers/array';
-import {
-  makeSafePromise,
-  PromiseWithResolvers,
-  promiseWithResolvers,
-} from './helpers/promise';
+import { makeSafePromise } from './helpers/promise';
 import { isReactNative } from './helpers/platforms';
 
 /**
@@ -222,6 +256,11 @@ export class Call {
   readonly trackSubscriptionManager: TrackSubscriptionManager;
 
   /**
+   * Reports the mute state of the local tracks to the SFU.
+   */
+  private readonly muteStateSync: MuteStateSync;
+
+  /**
    * Warns periodically when a remote participant is publishing audio, but no
    * `<audio>` element has been bound for them.
    */
@@ -258,11 +297,20 @@ export class Call {
   private readonly dispatcher = new Dispatcher();
 
   private clientPublishOptions?: ClientPublishOptions;
+  /**
+   * The transcode intent set with {@link setTranscodeModeEnabled}; undefined until
+   * the app calls it, so a `transcode` passed to {@link join} is kept.
+   */
+  private transcodeMode?: boolean;
   private currentPublishOptions?: PublishOption[];
   private statsReportingIntervalInMs: number = 2000;
   private statsReporter?: StatsReporter;
+  private stopInboundAudioStallDetector?: () => void;
+  private fastReconnectOffer?: Promise<boolean>;
   private sfuStatsReporter?: SfuStatsReporter;
   private lastStatsOptions?: StatsOptions;
+  /** Plays the call's HLS stream, when the server sent this viewer to HLS. */
+  private hlsPlaybackManager?: HlsPlaybackManager;
   private ringTimeout: RingTimeout | undefined;
   private ringStatePoller: RingStatePoller | undefined;
 
@@ -277,13 +325,33 @@ export class Call {
   private reconnectAttempts = 0;
   private reconnectStrategy = WebsocketReconnectStrategy.UNSPECIFIED;
   private reconnectReason = '';
+  private isReconnectingFast = false;
+  // the REJOINs requested during a FAST reconnect, one of which may run after it
+  private pendingRejoins: {
+    reason: ReconnectReason;
+    isStillNeeded: () => boolean;
+  }[] = [];
   private fastReconnectDeadlineSeconds: number = 0;
   private disconnectionTimeoutSeconds: number = 0;
-  private lastOfflineTimestamp: number = 0;
-  private networkAvailableTask: PromiseWithResolvers<void> | undefined;
+  private readonly offlineState: CallOfflineState;
 
   // (10 attempts per rolling 120 s window).
+  // Sequence numbers of sent data messages, per topic, for one SFU session:
+  // the last number issued, and the numbers whose send failed and that may be
+  // sent again. Created on the first `sendData` call.
+  private dataSeq?: Map<string, { last: number; failed: Set<number> }>;
+  private dataSeqSessionId?: string;
+
   private readonly rejoinRateLimiter = new SlidingWindowRateLimiter(10, 120000);
+  // Backstop for slow REJOIN loops that stay under the short window
+  // (20 attempts per rolling 30 min window). Dropped once the integrator
+  // takes over the budget through `setRejoinAttemptLimit`.
+  private rejoinLongWindowRateLimiter?: SlidingWindowRateLimiter =
+    new SlidingWindowRateLimiter(20, 30 * 60 * 1000);
+  // In-flight `doJoin` runs, awaited before acting on peer connections that
+  // gathered no local ICE candidates.
+  private readonly joinTasks = new Set<Promise<void>>();
+  private noLocalCandidatesCheckScheduled = false;
   // "Network doesn't support WebRTC" detector: counts peer-connection
   // failures where ICE never reached `connected`/`completed`.
   private maxIceFailuresWithoutConnect = 2;
@@ -297,13 +365,19 @@ export class Call {
   private trackPublishOrder: TrackType[] = [];
   private joinResponseTimeout?: number;
   private rpcRequestTimeout?: number;
+  private enableHlsPlayback = false;
   private joinCallData?: JoinCallData;
   private allowOwnTracksLoopback = false;
   private hasJoinedOnce = false;
+  private stopTracingPageLifecycle?: () => void;
   private deviceSettingsAppliedOnce = false;
   private callManagerStarted = false;
   private leaveGeneration = 0;
+  private leavesInProgress = 0;
   private credentials?: Credentials;
+  // The server-minted id of the latest ring of this call, sent back on
+  // accept, reject and join. Cleared on leave.
+  private currentRingId?: string;
 
   private initialized = false;
   private readonly acceptRejectConcurrencyTag = Symbol('acceptRejectTag');
@@ -367,6 +441,29 @@ export class Call {
     this.clientEventReporter = clientEventReporter;
     this.clientState = clientState;
     this.logger = videoLoggerSystem.getLogger('Call');
+    this.offlineState = new CallOfflineState({
+      state: this.state,
+      tracer: this.tracer,
+      logger: this.logger,
+      reachability: new NetworkReachabilityChecker({
+        streamClient,
+        getSfuClient: () => this.sfuClient,
+        getSubscriber: () => this.subscriber,
+      }),
+      isLeaving: () => this.leavesInProgress > 0,
+      hasPendingReconnect: () => hasPending(this.reconnectConcurrencyTag),
+      connectionsIntact: () =>
+        (this.publisher?.isIceIntact() ?? true) &&
+        (this.subscriber?.isIceIntact() ?? true),
+      discardSfuConnection: () =>
+        this.sfuClient?.close(
+          StreamSfuClient.DISPOSE_OLD_SOCKET,
+          'Closing WS to reconnect after going online',
+        ),
+      reconnect: this.reconnectAfterOffline,
+      setStatsPaused: (paused) =>
+        paused ? this.sfuStatsReporter?.stop() : this.sfuStatsReporter?.start(),
+    });
 
     const callTypeConfig = CallTypes.get(type);
     const participantSorter =
@@ -390,8 +487,13 @@ export class Call {
       this.state,
       this.tracer,
     );
+    this.muteStateSync = new MuteStateSync(
+      this.cid,
+      this.state,
+      () => this.sfuClient,
+      (trackType) => !!this.publisher?.isPublishing(trackType),
+    );
     this.blockedAudioTracker = new BlockedAudioTracker(this.tracer);
-    this.leaveCallHooks.add(this.blockedAudioTracker.reset);
 
     if (typeof document !== 'undefined') {
       this.audioBindingsWatchdog = new AudioBindingsWatchdog(
@@ -435,13 +537,15 @@ export class Call {
       this.registerEffects();
       this.registerReconnectHandlers();
 
-      // Set up the device managers again. Although this is already done
-      // in the DeviceManager's constructor, they'll need to be re-set up
-      // in the cases where a call instance is recycled (join -> leave -> join).
+      // Set up the device managers and the audio bindings watchdog again.
+      // Although this is already done in their constructors, they'll need to
+      // be re-set up in the cases where a call instance is recycled
+      // (join -> leave -> join).
       this.camera.setup();
       this.microphone.setup();
       this.screenShare.setup();
       this.speaker.setup();
+      this.audioBindingsWatchdog?.setup();
 
       if (this.state.callingState === CallingState.LEFT) {
         this.state.setCallingState(CallingState.IDLE);
@@ -451,6 +555,32 @@ export class Call {
     });
   };
 
+  /**
+   * React Native only: traces the real OS microphone/camera permission status
+   * into this call's tracer, once on setup and then on every change.
+   * The permission singletons are bound to the first call's tracer, and their
+   * behavioral state is always `granted` on React Native.
+   */
+  private traceNativePermissions = () => {
+    const permissions = {
+      microphone: getAudioBrowserPermission(this.tracer),
+      camera: getVideoBrowserPermission(this.tracer),
+    };
+    for (const [name, permission] of Object.entries(permissions)) {
+      let previous: PermissionState | undefined;
+      this.leaveCallHooks.add(
+        permission.listenNative((state) => {
+          this.tracer.trace(`navigator.mediaDevices.${name}.permission`, {
+            previous,
+            state,
+          });
+          previous = state;
+        }),
+      );
+      void permission.refreshNativeState();
+    }
+  };
+
   private registerEffects = () => {
     this.leaveCallHooks.add(
       // handles updating the permissions context when the settings change.
@@ -458,6 +588,25 @@ export class Call {
         if (!settings) return;
         this.permissionsContext.setCallSettings(settings);
       }),
+    );
+
+    let hadMicrophoneStream = false;
+    const { mediaStream$, optimisticStatus$ } = this.microphone.state;
+    this.leaveCallHooks.add(
+      // on iOS, a released mic restarts the silent audio element. A restart
+      // clears the stream only for a moment while the mic stays enabled, so
+      // it isn't a release, unless the new stream fails to start.
+      createSubscription(
+        combineLatest([mediaStream$, optimisticStatus$]),
+        ([stream, status]) => {
+          if (stream) {
+            hadMicrophoneStream = true;
+          } else if (hadMicrophoneStream && status !== 'enabled') {
+            hadMicrophoneStream = false;
+            this.dynascaleManager?.onMicrophoneReleased();
+          }
+        },
+      ),
     );
 
     this.leaveCallHooks.add(
@@ -482,6 +631,8 @@ export class Call {
         }
       }),
     );
+
+    if (isReactNative()) this.traceNativePermissions();
 
     if (this.ringing) {
       // if the call is ringing, we need to register the ringing call effects
@@ -509,7 +660,7 @@ export class Call {
           callingState: this.state.callingState,
         });
         if (settledByMe) this.cancelAutoDrop();
-        if (!leaveReason || hasPending(this.joinLeaveConcurrencyTag)) return;
+        if (!leaveReason || this.leavesInProgress > 0) return;
 
         globalThis.streamRNVideoSDK?.callingX?.endCall(this, leaveReason);
         this.leave().catch(() => {
@@ -517,6 +668,31 @@ export class Call {
             'Could not leave a call that was accepted or rejected elsewhere',
           );
         });
+      }),
+    );
+
+    this.leaveCallHooks.add(
+      createSubscription(this.state.session$, (session) => {
+        if (this.state.playbackType.type !== 'hls') return;
+        if (!session?.ended_at || this.leavesInProgress > 0) return;
+        this.leave({
+          message: 'call ended during HLS playback',
+          reason: 'ended',
+        }).catch((err) =>
+          this.logger.warn('Failed to leave an ended call', err),
+        );
+      }),
+    );
+
+    this.leaveCallHooks.add(
+      createSubscription(this.state.backstage$.pipe(skip(1)), (backstage) => {
+        if (!backstage || this.state.playbackType.type !== 'hls') return;
+        if (this.permissionsContext.hasPermission(OwnCapability.JOIN_BACKSTAGE))
+          return;
+        if (this.leavesInProgress > 0) return;
+        this.leave({ message: 'live ended during HLS playback' }).catch((err) =>
+          this.logger.warn('Failed to leave after the live ended', err),
+        );
       }),
     );
   };
@@ -683,6 +859,10 @@ export class Call {
     this.ringTimeout?.pause();
     this.ringStatePoller?.pause();
 
+    // also before the first await: `reconnect()` reads it to tell a teardown
+    // in progress from a live call, as the calling state stays JOINED until
+    // the very end.
+    this.leavesInProgress += 1;
     await withoutConcurrency(this.joinLeaveConcurrencyTag, async () => {
       const callingState = this.state.callingState;
 
@@ -716,15 +896,15 @@ export class Call {
             reasonToEndCallReason[
               rejectReason as keyof typeof reasonToEndCallReason
             ] ?? 'rejected';
-          await this.reject({ reason: rejectReason });
           globalThis.streamRNVideoSDK?.callingX?.endCall(this, endCallReason);
+          void this.safeReject(rejectReason);
         } else {
           // if reject was undefined, we still have to cancel the call automatically
           // when I am the creator and everyone else left the call
           const hasOtherParticipants = this.state.remoteParticipants.length > 0;
           if (this.isCreatedByMe && !hasOtherParticipants) {
-            await this.reject({ reason: 'cancel' });
             globalThis.streamRNVideoSDK?.callingX?.endCall(this, 'canceled');
+            void this.safeReject('cancel');
           }
         }
       }
@@ -735,6 +915,12 @@ export class Call {
 
       this.statsReporter?.stop();
       this.statsReporter = undefined;
+      this.stopInboundAudioStallDetector?.();
+      this.stopInboundAudioStallDetector = undefined;
+      this.stopTracingPageLifecycle?.();
+      this.stopTracingPageLifecycle = undefined;
+      // release a reconnect waiting for the network; it sees the leave and stops
+      this.offlineState.dispose();
 
       const leaveReason = message ?? reason ?? 'user is leaving the call';
       this.tracer.trace('call.leaveReason', leaveReason);
@@ -744,6 +930,11 @@ export class Call {
       this.sfuStatsReporter?.stop();
       this.sfuStatsReporter = undefined;
       this.lastStatsOptions = undefined;
+      this.hlsPlaybackManager?.dispose();
+      this.hlsPlaybackManager = undefined;
+      if (this.state.playbackType.type === 'hls') {
+        this.state.setPlaybackType({ type: 'webrtc' });
+      }
 
       await this.subscriber?.dispose();
       this.clientEventReporter.abort(this.cid, {
@@ -782,18 +973,32 @@ export class Call {
       // `joinFlow` never runs, leaving stale values that would make the next
       // fresh `join()` send a stale `ReconnectDetails` to the SFU.
       this.rejoinRateLimiter.reset();
+      this.rejoinLongWindowRateLimiter?.reset();
       this.iceFailuresWithoutConnect = 0;
       this.consecutiveNegotiationFailures = 0;
       this.reconnectStrategy = WebsocketReconnectStrategy.UNSPECIFIED;
       this.reconnectReason = '';
       this.reconnectAttempts = 0;
 
-      // Call all leave call hooks, e.g. to clean up global event handlers
+      this.blockedAudioTracker.reset();
+      // Call all leave call hooks, e.g. to clean up global event handlers.
+      // They belong to this join: a reused call registers its own again.
       this.leaveCallHooks.forEach((hook) => hook());
+      this.leaveCallHooks.clear();
       this.initialized = false;
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
       this.unifiedSessionId = undefined;
+      // the ring is over: release a push copy of its id (e.g. one that came
+      // with the call.ring event). Never look the store up here: it may
+      // already hold a newer ring's id.
+      if (this.currentRingId) {
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          this.currentRingId,
+        );
+      }
+      this.currentRingId = undefined;
       this.ringingSubject.next(false);
       this.cancelAutoDrop();
       this.cancelRingStatePolling();
@@ -831,26 +1036,29 @@ export class Call {
         this.mediaEnginePromise = undefined;
         this.logger.debug('Disposing per-call media factory');
         await enginePromise
-          .then((engine) => {
-            globalThis.streamRNVideoSDK?.callingX?.unwireAudioEngineSubscription();
-            return engine.dispose();
-          })
+          .then((engine) => engine.dispose())
           .catch((err) => {
             this.logger.warn('Failed to dispose media engine', err);
           });
       }
-    }).catch((err) => {
-      if (
-        !hasPending(this.joinLeaveConcurrencyTag) &&
-        this.state.callingState === CallingState.RINGING
-      ) {
-        // resume, never re-arm: a fresh watchdog would restart the ring
-        // window this leave was already most of the way through
-        this.ringTimeout?.start();
-        this.ringStatePoller?.resume();
-      }
-      throw err;
-    });
+    })
+      .catch((err) => {
+        if (
+          // only this leave (still counted until `finally`): a leave queued
+          // behind it owns the watchdogs now, a queued `setup()` doesn't
+          this.leavesInProgress === 1 &&
+          this.state.callingState === CallingState.RINGING
+        ) {
+          // resume, never re-arm: a fresh watchdog would restart the ring
+          // window this leave was already most of the way through
+          this.ringTimeout?.start();
+          this.ringStatePoller?.resume();
+        }
+        throw err;
+      })
+      .finally(() => {
+        this.leavesInProgress -= 1;
+      });
   };
 
   /**
@@ -859,6 +1067,66 @@ export class Call {
   get ringing() {
     return getCurrentValue(this.ringingSubject);
   }
+
+  /**
+   * The id of the latest ring of this call, if one is known.
+   *
+   * It comes from the `call.ring` event, from {@link Call.ring}, from
+   * {@link Call.getOrCreate} and {@link Call.join} when they ring, or from
+   * {@link Call.setRingId}. While it is set, the SDK sends it with
+   * {@link Call.accept}, {@link Call.reject} and the join request, so the
+   * backend can tell which ring they answer. It is cleared when the call is
+   * left.
+   */
+  get ringId(): string | undefined {
+    return this.currentRingId;
+  }
+
+  /**
+   * Sets the id of the latest ring of this call, for example one read from
+   * the payload of a ring push notification. A newer ring replaces an older
+   * one, and a newer ring without an id (sent by a backend that predates
+   * ring ids) clears it: the backend then falls back to the user's newest
+   * pending ring, which is safe, while an older ring's id would not be.
+   *
+   * Unless you handle ring push notifications yourself, you don't need this
+   * method: the SDK takes the ring id from the backend's events and responses.
+   *
+   * @param ringId the ring id (`ring_id`) of the ring, or `undefined` when
+   * the ring carries none.
+   */
+  setRingId = (ringId: string | undefined) => {
+    const next = ringId || undefined;
+    if (next === this.currentRingId) return;
+    this.logger.debug(next ? `Ring id set: ${next}` : 'Ring id cleared');
+    this.currentRingId = next;
+  };
+
+  private resolveRingId = (): string | undefined => {
+    if (!this.currentRingId && this.ringing && !this.isCreatedByMe) {
+      const pushRingId = globalThis.streamRNVideoSDK?.callingX?.getPushRingId?.(
+        this.cid,
+      );
+      // never `setRingId(undefined)`: that clears the id
+      if (pushRingId) {
+        this.setRingId(pushRingId);
+        // the call owns it now: release it so no later call adopts it
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          pushRingId,
+        );
+      }
+    }
+    return this.currentRingId;
+  };
+
+  /**
+   * Takes the ring id from a response to a request that rang. A response
+   * without one (no ring went out) leaves the known id unchanged.
+   */
+  private setRingIdFromResponse = (ringId: string | undefined) => {
+    if (ringId) this.setRingId(ringId);
+  };
 
   /**
    * Retrieves the current user ID.
@@ -912,6 +1180,9 @@ export class Call {
    * @internal
    */
   updateFromRingingEvent = async (event: CallRingEvent) => {
+    // before the first await: an accept or reject right after the event
+    // must already carry this ring's id. A ring without one clears it.
+    this.setRingId(event.ring_id);
     await this.setup();
     // call.ring event excludes the call creator in the members list
     // as the creator does not get the ring event
@@ -987,6 +1258,7 @@ export class Call {
    * @param data the data to create the call with.
    */
   getOrCreate = async (data?: GetOrCreateCallRequest) => {
+    const getOrCreateLeaveGeneration = this.leaveGeneration;
     await this.setup();
 
     const response = await this.api.getOrCreate(data);
@@ -994,6 +1266,10 @@ export class Call {
     this.updateFromCallStateResponse(response);
 
     if (data?.ring) {
+      // a ring id that answers after a leave must not outlive it
+      if (this.leaveGeneration === getOrCreateLeaveGeneration) {
+        this.setRingIdFromResponse(response.ring_id);
+      }
       this.ringingSubject.next(true);
     }
 
@@ -1052,9 +1328,11 @@ export class Call {
    * Unless you are implementing a custom "ringing" flow, you should not use this method.
    */
   accept = async () => {
+    // read now: a leave that follows clears it before the request is sent
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.accept', '');
-      return this.api.accept();
+      return ring_id ? this.api.accept({ ring_id }) : this.api.accept();
     });
   };
 
@@ -1071,10 +1349,30 @@ export class Call {
     /** The reason for rejecting the call, `'decline'` by default. */
     reason?: RejectReason;
   } = {}) => {
+    // read now: `leave({ reject: true })` doesn't wait for the reject and
+    // clears it before the request is sent
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
-      return this.api.reject({ reason });
+      return this.api.reject(ring_id ? { reason, ring_id } : { reason });
     });
+  };
+
+  /**
+   * Rejects the call without letting a failed request propagate, unless asked.
+   *
+   * @param reason the reason for rejecting the call.
+   * @param silent when `true` (the default) a failure is only logged; when
+   * `false` it is logged and rethrown. Pass `false` only where the result is
+   * awaited, otherwise the rethrow becomes an unhandled rejection.
+   */
+  private safeReject = async (reason: RejectReason, silent: boolean = true) => {
+    try {
+      await this.reject({ reason });
+    } catch (err) {
+      this.logger.warn(`Failed to reject the call, reason: ${reason}`, err);
+      if (!silent) throw err;
+    }
   };
 
   /**
@@ -1093,6 +1391,7 @@ export class Call {
       rpcRequestTimeout,
       allowOwnTracksLoopback = false,
       joinSource,
+      enableHlsPlayback = false,
       ...data
     }: JoinCallData & {
       maxJoinRetries?: number;
@@ -1100,6 +1399,7 @@ export class Call {
       rpcRequestTimeout?: number;
       allowOwnTracksLoopback?: boolean;
       joinSource?: JoinSource;
+      enableHlsPlayback?: boolean;
     } = {}): Promise<void> => {
       const callingState = this.state.callingState;
 
@@ -1109,6 +1409,13 @@ export class Call {
         throw new Error(`Illegal State: call.join() shall be called only once`);
       }
 
+      // The transcode intent is fixed for this join here, in the join data
+      // that every rejoin and migration of this call sends again, so a later
+      // setTranscodeModeEnabled() can't change it mid-call.
+      if (this.transcodeMode !== undefined) {
+        data.transcode = this.transcodeMode;
+      }
+
       // snapshot before the first await: a leave() landing at any point from
       // here on supersedes this join, and the retry loop must bail out instead
       // of resurrecting a call that leave() already tore down.
@@ -1116,9 +1423,13 @@ export class Call {
       const supersededByLeave = () =>
         this.leaveGeneration !== joinLeaveGeneration;
 
+      this.dynascaleManager?.keepAudioPlaybackUnlocked();
+
       // we need this to be set before the callingx.joinCall() is
       // called to avoid registering the test call in the CallKit/Telecom
       this.allowOwnTracksLoopback = allowOwnTracksLoopback;
+
+      let stateBeforeJoin = callingState;
 
       if (data?.ring) {
         this.ringingSubject.next(true);
@@ -1169,12 +1480,15 @@ export class Call {
 
         this.joinResponseTimeout = joinResponseTimeout;
         this.rpcRequestTimeout = rpcRequestTimeout;
+        this.enableHlsPlayback = enableHlsPlayback;
         // we will count the number of join failures per SFU.
         // once the number of failures reaches 2, we will piggyback on the `migrating_from`
         // field to force the coordinator to provide us another SFU
         const sfuJoinFailures = new Map<string, number>();
         const joinData: JoinCallData = data;
         maxJoinRetries = Math.max(maxJoinRetries, 1);
+        stateBeforeJoin = this.state.callingState;
+        this.state.setCallingState(CallingState.JOINING);
         await this.clientEventReporter.withJoinLifecycle(
           this.cid,
           { joinReason: 'first-attempt', joinSource },
@@ -1199,7 +1513,8 @@ export class Call {
                 this.logger.warn(`Failed to join call (${attempt})`, this.cid);
                 if (
                   (err instanceof ErrorFromResponse && err.unrecoverable) ||
-                  (err instanceof SfuJoinError && err.unrecoverable)
+                  (err instanceof SfuJoinError && err.unrecoverable) ||
+                  err instanceof UnsupportedPlaybackError
                 ) {
                   throw err;
                 }
@@ -1235,10 +1550,17 @@ export class Call {
           },
         );
       } catch (error) {
+        this.dynascaleManager?.releaseAudioPlaybackUnlock();
         callingX?.endCall(this, 'error');
         // Ends the failed ringing flow and releases what its setup installed.
         // Never rejects, so `error` is what the caller sees.
         await ringingLifecycle?.onJoinFailed(this);
+        if (
+          !supersededByLeave() &&
+          this.state.callingState === CallingState.JOINING
+        ) {
+          this.state.setCallingState(stateBeforeJoin);
+        }
         throw error;
       }
     },
@@ -1251,6 +1573,18 @@ export class Call {
    * @returns a promise which resolves once the call join-flow has finished.
    */
   private doJoin = async (data?: JoinCallData): Promise<void> => {
+    const task = this.performJoin(data);
+    this.joinTasks.add(task);
+    try {
+      await task;
+    } finally {
+      this.joinTasks.delete(task);
+    }
+  };
+
+  private performJoin = async (data?: JoinCallData): Promise<void> => {
+    // only a fast reconnect arms this, never carry one over from a previous join
+    this.fastReconnectOffer = undefined;
     const connectStartTime = Date.now();
     const callingState = this.state.callingState;
     const joinLeaveGeneration = this.leaveGeneration;
@@ -1261,21 +1595,6 @@ export class Call {
 
     this.logger.debug('Starting join flow');
     this.state.setCallingState(CallingState.JOINING);
-
-    // Ensure the per-call media engine exists before any peer connection
-    // (codec probe, subscriber, publisher) or capture happens, so the WebRTC
-    // globals resolve to the call's factory. Idempotent across
-    // reconnect/migration attempts.
-    await this.ensureMediaFactory();
-    if (supersededByLeave()) {
-      this.logger.debug('Join superseded by leave; not wiring media');
-      return;
-    }
-
-    const callingX = globalThis.streamRNVideoSDK?.callingX;
-    if (callingX) {
-      callingX.wireAudioEngineSubscription();
-    }
 
     const performingMigration =
       this.reconnectStrategy === WebsocketReconnectStrategy.MIGRATE;
@@ -1304,6 +1623,13 @@ export class Call {
           );
           return;
         }
+        const { playback } = joinResponse;
+        if (playback) {
+          const clientDetails = await getClientDetails();
+          if (supersededByLeave()) return;
+          this.joinHlsPlayback(joinResponse, playback, clientDetails);
+          return;
+        }
         this.credentials = joinResponse.credentials;
         statsOptions = joinResponse.stats_options;
         this.lastStatsOptions = statsOptions;
@@ -1321,6 +1647,17 @@ export class Call {
       }
     }
 
+    // Ensure the per-call media engine exists before any peer connection
+    // (codec probe, subscriber, publisher) or capture happens, so the WebRTC
+    // globals resolve to the call's factory. Created after the coordinator
+    // join, so a viewer sent to HLS never creates one. Idempotent across
+    // reconnect/migration attempts.
+    await this.ensureMediaFactory();
+    if (supersededByLeave()) {
+      this.logger.debug('Join superseded by leave; not wiring media');
+      return;
+    }
+
     const previousSfuClient = this.sfuClient;
     const previousSessionId = previousSfuClient?.sessionId;
     const isWsHealthy = !!previousSfuClient?.isHealthy;
@@ -1336,8 +1673,12 @@ export class Call {
             joinResponseTimeout: this.joinResponseTimeout,
             rpcRequestTimeout: this.rpcRequestTimeout,
             // a new session_id is necessary for the REJOIN strategy.
-            // we use the previous session_id if available
-            sessionId: performingRejoin ? undefined : previousSessionId,
+            // we use the previous session_id if available. The first session
+            // takes the unified session id when a join that declared HLS
+            // created it, so the unified id stays the first session's id.
+            sessionId: performingRejoin
+              ? undefined
+              : (previousSessionId ?? this.unifiedSessionId),
             onSignalClose: (reason) =>
               this.handleSfuSignalClose(sfuClient, reason),
           })
@@ -1385,26 +1726,39 @@ export class Call {
       const unifiedSessionId = this.unifiedSessionId;
       const capabilities = Array.from(this.clientCapabilities);
       try {
-        const { callState, fastReconnectDeadlineSeconds, publishOptions } =
-          await this.clientEventReporter.track(this.cid, 'WSJoin', () =>
-            sfuClient.join({
-              unifiedSessionId,
-              subscriberSdp,
-              publisherSdp,
-              clientDetails,
-              fastReconnect: performingFastReconnect,
-              reconnectDetails,
-              preferredPublishOptions,
-              preferredSubscribeOptions,
-              capabilities,
-              source: ParticipantSource.WEBRTC_UNSPECIFIED,
-            }),
-          );
+        const {
+          callState,
+          fastReconnectDeadlineSeconds,
+          publishOptions,
+          reconnected,
+        } = await this.clientEventReporter.track(this.cid, 'WSJoin', () =>
+          sfuClient.join({
+            unifiedSessionId,
+            subscriberSdp,
+            publisherSdp,
+            clientDetails,
+            fastReconnect: performingFastReconnect,
+            reconnectDetails,
+            preferredPublishOptions,
+            preferredSubscribeOptions,
+            capabilities,
+            source: ParticipantSource.WEBRTC_UNSPECIFIED,
+          }),
+        );
         if (supersededByLeave()) {
           this.logger.debug(
             'Join superseded by leave; not applying SFU response',
           );
           return;
+        }
+
+        if (performingFastReconnect && !reconnected) {
+          // The SFU couldn't resume our session (e.g. it was cleaned up while
+          // this client was frozen). It won't restart the subscriber, so the
+          // call would stay silent while reporting JOINED: rejoin instead.
+          throw new FastReconnectRejectedError(
+            'SFU did not resume the session after a fast reconnect',
+          );
         }
 
         this.currentPublishOptions = publishOptions;
@@ -1442,14 +1796,37 @@ export class Call {
     if (!performingMigration) {
       // in MIGRATION, `JOINED` state is set in `this.reconnectMigrate()`
       this.state.setCallingState(CallingState.JOINED);
+      // FAST flushes after syncing the published tracks
+      if (!performingFastReconnect) {
+        this.muteStateSync.flush().catch((err) => {
+          this.logger.warn('Failed to send the kept mute state', err);
+        });
+      }
     }
     this.hasJoinedOnce = true;
+    this.stopTracingPageLifecycle ??= tracePageLifecycle({
+      tracer: this.tracer,
+      onHidden: () => {
+        if (!this.lastStatsOptions?.enable_rtc_stats) return;
+        this.sfuStatsReporter?.flush().catch((err) => {
+          this.logger.warn('Failed to flush stats on page hide', err);
+        });
+      },
+    });
 
     // when performing fast reconnect, or when we reuse the same SFU client,
     // (ws remained healthy), we just need to restore the ICE connection
     if (performingFastReconnect) {
       // the SFU automatically issues an ICE restart on the subscriber
-      // we don't have to do it ourselves
+      // we don't have to do it ourselves, but `reconnectFast` rejoins if it
+      // never arrives. Armed before `restoreICE` moves the subscriber to the
+      // new SFU client, as no offer from that client can reach it before.
+      // The SFU only restarts the subscriber in response to a fast-reconnect
+      // join: when the healthy client was reused, no join was sent and no
+      // offer is coming, so don't wait for one.
+      if (previousSfuClient !== sfuClient) {
+        this.fastReconnectOffer = this.subscriber?.waitForOffer();
+      }
       await this.restoreICE(sfuClient, { includeSubscriber: false });
     } else {
       const connectionConfig = toRtcConfiguration(this.credentials.ice_servers);
@@ -1487,6 +1864,18 @@ export class Call {
       );
     }
 
+    // React Native: start the native call manager once per join, before the
+    // first publish (fire-and-forget; on iOS the native engine gate makes the
+    // order with the publish irrelevant). leave() stops it (callManagerStarted).
+    if (!this.callManagerStarted && !supersededByLeave()) {
+      globalThis.streamRNVideoSDK?.callManager.start({
+        isRingingTypeCall: this.ringing,
+        cid: this.cid,
+        defaultDevice: getRNDefaultAudioDevice(this.state.settings),
+      });
+      this.callManagerStarted = true;
+    }
+
     // device settings should be applied only once, we don't have to
     // re-apply them on later reconnections or server-side data fetches
     if (
@@ -1494,19 +1883,8 @@ export class Call {
       this.state.settings &&
       !supersededByLeave()
     ) {
-      await this.applyDeviceConfig(this.state.settings, {
-        publish: true,
-        skipSpeakerApply: false,
-      });
+      await this.applyDeviceConfig(this.state.settings, { publish: true });
       this.deviceSettingsAppliedOnce = true;
-    }
-
-    if (!this.callManagerStarted && !supersededByLeave()) {
-      globalThis.streamRNVideoSDK?.callManager.start({
-        isRingingTypeCall: this.ringing,
-        cid: this.cid,
-      });
-      this.callManagerStarted = true;
     }
 
     // We shouldn't persist the `ring` and `notify` state after joining the call
@@ -1529,6 +1907,45 @@ export class Call {
     this.consecutiveNegotiationFailures = 0;
 
     this.logger.info(`Joined call ${this.cid}`);
+  };
+
+  /**
+   * Completes a join for a viewer whom the coordinator sent to HLS.
+   *
+   * The call is reported as joined, but no SFU connection, peer connections
+   * or local media are set up: the viewer plays the granted playlist instead.
+   * The coordinator WebSocket keeps delivering call events as usual.
+   *
+   * @param joinResponse the join response that carries the playback grant.
+   * @param playback the playback response
+   * @param clientDetails this SDK, browser and OS, for the HLS stats reports.
+   */
+  private joinHlsPlayback = (
+    joinResponse: JoinCallResponse,
+    playback: PlaybackResponse,
+    clientDetails: ClientDetails,
+  ) => {
+    const manager = new HlsPlaybackManager({
+      state: this.state,
+      speaker: this.speaker.state,
+      blockedAudioTracker: this.blockedAudioTracker,
+      api: this.api,
+      joinResponse,
+      playback,
+      clientDetails,
+      unifiedSessionId: this.unifiedSessionId,
+    });
+
+    this.hlsPlaybackManager = manager;
+    this.state.setPlaybackType({
+      type: 'hls',
+      playlistUrl: manager.playlistUrl,
+    });
+    this.state.setCallingState(CallingState.JOINED);
+
+    this.logger.info(
+      `Joined call ${this.cid} with HLS playback (reason: ${joinResponse.playback?.reason})`,
+    );
   };
 
   /**
@@ -1625,6 +2042,7 @@ export class Call {
     opts: { includeSubscriber?: boolean; includePublisher?: boolean } = {},
   ) => {
     const { includeSubscriber = true, includePublisher = true } = opts;
+    this.sfuStatsReporter?.setSfuClient(nextSfuClient);
     if (this.subscriber) {
       this.subscriber.setSfuClient(nextSfuClient);
       if (includeSubscriber) {
@@ -1666,17 +2084,8 @@ export class Call {
       enable_rtc_stats: enableTracing,
       reporting_interval_ms: reportingIntervalMs,
     } = statsOptions;
-    // Flush the previous reporter's final sample while its peer connections are
-    // still alive, before we dispose them below. Awaits only the sampling step.
-    await this.sfuStatsReporter?.flush();
-    if (this.leaveGeneration !== joinLeaveGeneration) return;
-    this.sfuStatsReporter?.stop();
-    this.sfuStatsReporter = undefined;
-    if (closePreviousInstances && this.subscriber) {
-      await this.subscriber.dispose();
-      if (this.leaveGeneration !== joinLeaveGeneration) return;
-      this.state.removeAllOrphanedTracks();
-    }
+    const previousSubscriber = this.subscriber;
+    const previousSfuStatsReporter = this.sfuStatsReporter;
     const basePeerConnectionOptions: BasePeerConnectionOpts = {
       sfuClient,
       dispatcher: this.dispatcher,
@@ -1687,17 +2096,15 @@ export class Call {
       statsTimestampDriftThresholdMs: reportingIntervalMs / 2,
       clientPublishOptions: this.clientPublishOptions,
       e2ee: this.e2eeManager,
-      onReconnectionNeeded: (kind, reason, peerType) => {
-        this.reconnect(kind, reason).catch((err) => {
-          const message = `[Reconnect] Error reconnecting, after a ${PeerType[peerType]} error: ${reason}`;
-          this.logger.warn(message, err);
-        });
-      },
+      onReconnectionNeeded: this.handleReconnectionNeeded,
       onIceConnected: () => {
         // ICE has reached `connected`/`completed` end-to-end on at least
         // one peer connection, WebRTC is actually working, so the
         // "ICE never connected" failure budget can be cleared.
         this.iceFailuresWithoutConnect = 0;
+      },
+      onNoLocalCandidates: () => {
+        this.checkNoLocalCandidates();
       },
       onPeerConnectionStateChange: (event) => {
         this.clientEventReporter.onPeerConnectionStateChange(this.cid, event);
@@ -1708,12 +2115,31 @@ export class Call {
           (isReactNative() && trackType === TrackType.VIDEO);
 
         if (!reportable) return;
-
         this.clientEventReporter.reportFirstFrame(this.cid, trackType, trackId);
       },
     };
 
-    this.subscriber = new Subscriber(basePeerConnectionOptions);
+    // The SFU sends the subscriber offer right after the join response, and
+    // the dispatcher drops events nobody listens to. Create the subscriber
+    // (which registers the offer listener) before awaiting anything.
+    if (closePreviousInstances) {
+      // Keep the old peer alive for stats, but prevent late tracks from
+      // replacing and stopping streams received by the new subscriber.
+      previousSubscriber?.detachEventHandlers();
+      this.state.removeAllOrphanedTracks();
+    }
+    try {
+      this.subscriber = new Subscriber(basePeerConnectionOptions);
+
+      await previousSfuStatsReporter?.flush();
+    } finally {
+      previousSfuStatsReporter?.stop();
+      if (this.sfuStatsReporter === previousSfuStatsReporter) {
+        this.sfuStatsReporter = undefined;
+      }
+    }
+    if (closePreviousInstances) await previousSubscriber?.dispose();
+    if (this.leaveGeneration !== joinLeaveGeneration) return;
 
     // anonymous users can't publish anything hence, there is no need
     // to create Publisher Peer Connection for them
@@ -1740,8 +2166,35 @@ export class Call {
         state: this.state,
         datacenter: sfuClient.edgeName,
         pollingIntervalInMs: this.statsReportingIntervalInMs,
+        cameraState: this.camera.state,
       });
     }
+
+    this.stopInboundAudioStallDetector?.();
+    const dynascaleManager = this.dynascaleManager;
+    const recoverStalledAudio = isAndroidChromium()
+      ? dynascaleManager?.recoverStalledAudio
+      : undefined;
+    this.stopInboundAudioStallDetector =
+      this.subscriber && (enableTracing || recoverStalledAudio)
+        ? createInboundAudioStallDetector({
+            state: this.state,
+            subscriber: this.subscriber,
+            tracer: this.tracer,
+            onPlayoutStalled: recoverStalledAudio,
+            // the recovery detaches the audio elements for a while: judge
+            // a stall only on the stats read once they play again
+            ...(recoverStalledAudio && {
+              canPlayOut: dynascaleManager?.hasPlayingAudioElements,
+            }),
+            // without tracing, it only recovers playback, so poll less
+            // often and only while there is audio to recover
+            ...(!enableTracing && {
+              pollingIntervalMs: 5000,
+              shouldCheck: dynascaleManager?.hasPlayingAudioElements,
+            }),
+          })
+        : undefined;
 
     this.tracer.setEnabled(enableTracing);
     if (statsOptions?.reporting_interval_ms > 0) {
@@ -1754,6 +2207,90 @@ export class Call {
         unifiedSessionId,
       });
       this.sfuStatsReporter.start();
+    }
+  };
+
+  /**
+   * Escalates to REJOIN with `ICE_NEVER_CONNECTED` when the current peer
+   * connections never connected and one of them completed ICE gathering
+   * without a single local candidate, which means WebRTC networking is
+   * blocked on this device.
+   *
+   * `reconnect` ignores requests while a join or another reconnect is in
+   * flight, so the check is postponed until those settle and then re-run
+   * against the peer connections current at that time.
+   */
+  private checkNoLocalCandidates = () => {
+    if (this.noLocalCandidatesCheckScheduled) return;
+    if (this.joinTasks.size > 0 || hasPending(this.reconnectConcurrencyTag)) {
+      this.noLocalCandidatesCheckScheduled = true;
+      const leaveGeneration = this.leaveGeneration;
+      this.waitForJoinsAndReconnects()
+        .then(() => {
+          this.noLocalCandidatesCheckScheduled = false;
+          if (this.leaveGeneration !== leaveGeneration) return;
+          this.checkNoLocalCandidates();
+        })
+        .catch((err) => {
+          this.noLocalCandidatesCheckScheduled = false;
+          this.logger.warn('[Reconnect] No-candidates check failed', err);
+        });
+      return;
+    }
+
+    if (this.state.callingState !== CallingState.JOINED) return;
+    // without network, gathering legitimately yields no candidates
+    if (isBrowserOffline()) return;
+    const peerConnections = [this.publisher, this.subscriber];
+    if (peerConnections.some((pc) => pc?.hasIceEverConnected())) return;
+    if (!peerConnections.some((pc) => pc?.hasNoLocalCandidates())) return;
+
+    this.reconnect(
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.ICE_NEVER_CONNECTED,
+    ).catch((err) => {
+      this.logger.warn('[Reconnect] Error reconnecting', err);
+    });
+  };
+
+  /**
+   * Rejoins the call to rebuild the media stack, the last resort of the
+   * React Native SDK when the iOS audio engine can't be restarted.
+   * Skipped (returns `false`) when the call isn't JOINED, a reconnect is
+   * already pending, or the rejoin rate limiters have no room: the
+   * reconnect would then leave the call, which is worse than a dead mic.
+   *
+   * @internal
+   * @returns `true` if the rejoin started.
+   */
+  rejoinForAudioEngineRecovery = (): boolean => {
+    if (
+      this.state.callingState !== CallingState.JOINED ||
+      hasPending(this.reconnectConcurrencyTag) ||
+      !this.rejoinRateLimiter.canRegister() ||
+      this.rejoinLongWindowRateLimiter?.canRegister() === false
+    ) {
+      return false;
+    }
+    this.reconnect(
+      WebsocketReconnectStrategy.REJOIN,
+      'audio_engine_dead',
+    ).catch((err) => {
+      this.logger.warn('[Reconnect] Error rejoining for the audio engine', err);
+    });
+    return true;
+  };
+
+  /**
+   * Resolves once no `doJoin` run and no reconnect is in flight.
+   */
+  private waitForJoinsAndReconnects = async () => {
+    while (
+      this.joinTasks.size > 0 ||
+      hasPending(this.reconnectConcurrencyTag)
+    ) {
+      await Promise.allSettled(this.joinTasks);
+      await settled(this.reconnectConcurrencyTag);
     }
   };
 
@@ -1776,7 +2313,24 @@ export class Call {
       return;
     }
     const e2ee = !!this.e2eeManager;
-    const joinResponse = await this.api.join({ ...data, location, e2ee });
+    const declaresHls =
+      this.reconnectStrategy === WebsocketReconnectStrategy.UNSPECIFIED &&
+      this.enableHlsPlayback &&
+      isHlsPlaybackSupported();
+
+    // a join that rings must not adopt a stale ring id from a push
+    const ringId = data?.ring ? this.currentRingId : this.resolveRingId();
+    const request: JoinCallRequest = {
+      ...data,
+      ...(ringId && { ring_id: ringId }),
+      location,
+      e2ee,
+      ...(declaresHls && {
+        playback_capabilities: ['hls'],
+        unified_session_id: (this.unifiedSessionId ??= generateUUIDv4()),
+      }),
+    };
+    const joinResponse = await this.api.join(request);
 
     if (this.leaveGeneration !== joinLeaveGeneration) {
       this.logger.debug(
@@ -1785,11 +2339,29 @@ export class Call {
       return joinResponse;
     }
 
+    // Only a playback this join asked for, and can play: a grant comes
+    // without SFU credentials, so the join can't fall back to WebRTC.
+    const { playback } = joinResponse;
+    if (playback) {
+      if (!declaresHls || playback.type !== 'hls') {
+        throw new UnsupportedPlaybackError(
+          `Received a ${playback.type} playback grant that this join did not ask for`,
+        );
+      }
+      // the error doesn't echo the URL: it may carry a signature
+      if (!isHttpsUrl(playback.playlist_url)) {
+        throw new UnsupportedPlaybackError(
+          'Received an HLS playback grant without an https URL',
+        );
+      }
+    }
+
     this.state.updateFromCallResponse(joinResponse.call);
     this.state.setMembers(joinResponse.members);
     this.state.setOwnCapabilities(joinResponse.own_capabilities);
 
     if (data?.ring) {
+      this.setRingIdFromResponse(joinResponse.ring_id);
       this.ringingSubject.next(true);
     }
 
@@ -1818,6 +2390,18 @@ export class Call {
   get hasMediaEngine(): boolean {
     return !!this.mediaEnginePromise;
   }
+
+  /**
+   * Captures camera and microphone through the given window's
+   * `navigator.mediaDevices`, for example a Document Picture-in-Picture window
+   * (Firefox blocks capture from a backgrounded tab). Shorthand for calling
+   * `setCaptureWindow` on both `call.camera` and `call.microphone`.
+   * Web only. Pass undefined to restore the default.
+   */
+  setCaptureWindow = (win: Window | undefined) => {
+    this.camera.setCaptureWindow(win);
+    this.microphone.setCaptureWindow(win);
+  };
 
   /**
    * Ensures a {@link CallMediaEngine} exists for this call's media session and
@@ -1859,6 +2443,16 @@ export class Call {
     // `onclose` arriving after a reconnection already swapped in a new client).
     // Only the currently active client's death may drive a reconnection.
     if (sfuClient !== this.sfuClient) return;
+    // `reconnect` may drop a request while another reconnect is in flight, and
+    // a socket reports its close only once: check again after that one settles.
+    // If it replaced this client, the guard above ends it there.
+    if (hasPending(this.reconnectConcurrencyTag)) {
+      settled(this.reconnectConcurrencyTag)
+        .then(() => this.handleSfuSignalClose(sfuClient, reason))
+        .catch((err) => {
+          this.logger.warn('[Reconnect] Postponed signal close failed', err);
+        });
+    }
     const { callingState } = this.state;
     if (
       // SFU WS closed before we finished current join,
@@ -1875,6 +2469,17 @@ export class Call {
       return;
     // normal close, no need to reconnect
     if (sfuClient.isLeaving || sfuClient.isClosingClean) return;
+    // the browser can't reach the network: wait for it rather than spending
+    // the reconnect budget. A cleared stale `offline` event means no new one
+    // arrives for this outage. Other states are left to `reconnect()`.
+    if (
+      (callingState === CallingState.JOINED ||
+        callingState === CallingState.OFFLINE) &&
+      isBrowserOffline()
+    ) {
+      this.offlineState.goOffline();
+      return;
+    }
 
     const strategy =
       this.publisher?.isHealthy() && this.subscriber?.isHealthy()
@@ -1882,6 +2487,28 @@ export class Call {
         : WebsocketReconnectStrategy.REJOIN;
     this.reconnect(strategy, reason).catch((err) => {
       this.logger.warn('[Reconnect] Error reconnecting', err);
+    });
+  };
+
+  /**
+   * Handles a peer connection that needs the call to reconnect.
+   */
+  private handleReconnectionNeeded: OnReconnectionNeeded = (
+    strategy,
+    reason,
+    peerType,
+  ) => {
+    // the ICE restart of a FAST reconnect can bring a failed connection back
+    const isRecoverable =
+      reason === ReconnectReason.CONNECTION_FAILED ||
+      reason === ReconnectReason.ICE_NEVER_CONNECTED;
+    const isStillNeeded = () =>
+      !isRecoverable ||
+      !(this.publisher?.isHealthy() ?? true) ||
+      !(this.subscriber?.isHealthy() ?? true);
+    this.reconnect(strategy, reason, isStillNeeded).catch((err) => {
+      const message = `[Reconnect] Error reconnecting, after a ${PeerType[peerType]} error: ${reason}`;
+      this.logger.warn(message, err);
     });
   };
 
@@ -1894,11 +2521,28 @@ export class Call {
    * @param reason the reason for the reconnection. Pass a `ReconnectReason.*`
    *   constant when the SDK should react to it (e.g.
    *   `ICE_NEVER_CONNECTED` increments the unsupported-network counter).
+   * @param isStillNeeded checked before a REJOIN that had to wait for a FAST
+   *   reconnect runs, as that one may have resolved what it was requested for.
    */
   private reconnect = async (
     strategy: WebsocketReconnectStrategy,
     reason: ReconnectReason,
+    isStillNeeded: () => boolean = () => true,
   ): Promise<void> => {
+    // FAST keeps the peer connections, so it can't resolve what a REJOIN was
+    // requested for: run it once FAST settles. A failed ICE restart is the
+    // exception, as FAST restarts ICE itself, and closing the SFU client it
+    // replaces aborts the restarts still in flight on that client.
+    if (
+      this.isReconnectingFast &&
+      strategy === WebsocketReconnectStrategy.REJOIN
+    ) {
+      if (reason !== ReconnectReason.RESTART_ICE_FAILED) {
+        this.pendingRejoins.push({ reason, isStillNeeded });
+      }
+      return;
+    }
+
     const { callingState } = this.state;
     if (
       callingState === CallingState.JOINING ||
@@ -1915,10 +2559,18 @@ export class Call {
     // `POST /join` per entry) once the call is already healthy again.
     if (hasPending(this.reconnectConcurrencyTag)) return;
 
+    // A leave in progress (e.g. the SFU closed the socket on `callEnded`)
+    // bumped the generation before this snapshot, so `supersededByLeave`
+    // couldn't catch it: a reconnect here would rejoin the call it tears down.
+    if (this.leavesInProgress > 0) {
+      this.logger.debug('[Reconnect] Leave in progress; not reconnecting');
+      return;
+    }
+
     const reconnectLeaveGeneration = this.leaveGeneration;
     const supersededByLeave = () =>
       this.leaveGeneration !== reconnectLeaveGeneration;
-    return withoutConcurrency(this.reconnectConcurrencyTag, async () => {
+    const runReconnect = async () => {
       if (supersededByLeave()) return;
       const reconnectStartTime = Date.now();
       this.reconnectStrategy = strategy;
@@ -1994,6 +2646,16 @@ export class Call {
             return;
           }
         }
+        // MIGRATE is server-driven (e.g. SFU drains), so it doesn't count
+        // toward the long-window backstop.
+        if (
+          this.reconnectStrategy === WebsocketReconnectStrategy.REJOIN &&
+          this.rejoinLongWindowRateLimiter &&
+          !this.rejoinLongWindowRateLimiter.tryRegister()
+        ) {
+          await giveUpAndLeave('rejoin_attempt_limit_exceeded');
+          return;
+        }
 
         // we don't increment reconnect attempts for the FAST strategy.
         if (this.reconnectStrategy !== WebsocketReconnectStrategy.FAST) {
@@ -2001,9 +2663,13 @@ export class Call {
         }
         const attemptedStrategy = this.reconnectStrategy;
         const currentStrategy = WebsocketReconnectStrategy[attemptedStrategy];
+        this.isReconnectingFast =
+          attemptedStrategy === WebsocketReconnectStrategy.FAST;
+        // any other strategy rebuilds the peer connections, as a REJOIN would
+        if (!this.isReconnectingFast) this.pendingRejoins = [];
         try {
           // wait until the network is available
-          await this.networkAvailableTask?.promise;
+          await this.offlineState.networkAvailable;
           if (supersededByLeave()) return;
 
           this.logger.info(
@@ -2070,6 +2736,7 @@ export class Call {
             }
           }
 
+          if (isBrowserOffline()) this.offlineState.goOffline();
           if (this.state.callingState === CallingState.OFFLINE) {
             this.logger.debug(
               `[Reconnect] Can't reconnect while offline, stopping reconnection attempts`,
@@ -2078,7 +2745,10 @@ export class Call {
             // we don't need to handle the error if the call is offline
             // network change event will trigger the reconnection
           }
-          if (error instanceof ErrorFromResponse && error.unrecoverable) {
+          if (
+            (error instanceof ErrorFromResponse && error.unrecoverable) ||
+            error instanceof UnsupportedPlaybackError
+          ) {
             this.logger.warn(
               `[Reconnect] Can't reconnect due to coordinator unrecoverable error`,
               error,
@@ -2112,6 +2782,7 @@ export class Call {
           // in some cases, we immediately switch to the REJOIN strategy.
           const shouldRejoin =
             mustPerformRejoin || // if we are past the fast reconnect deadline
+            error instanceof FastReconnectRejectedError || // SFU didn't resume
             wasMigrating || // if we were migrating, but the migration failed
             attempt >= 3 || // after 3 failed attempts
             !(this.publisher?.isHealthy() ?? true) || // if the publisher is not healthy
@@ -2136,7 +2807,35 @@ export class Call {
         this.state.callingState !== CallingState.LEFT
       );
       this.logger.info('[Reconnect] Reconnection flow finished');
-    });
+    };
+
+    try {
+      await withoutConcurrency(this.reconnectConcurrencyTag, runReconnect);
+    } catch (err) {
+      this.pendingRejoins = [];
+      throw err;
+    } finally {
+      this.isReconnectingFast = false;
+    }
+    if (this.pendingRejoins.length === 0) return;
+    // A REJOIN started while offline would count the outage toward its
+    // disconnection timeout, and block the reconnect that follows the outage.
+    // Awaited only while offline: whoever waits for this reconnect to settle
+    // must find the REJOIN already queued.
+    const { networkAvailable } = this.offlineState;
+    if (networkAvailable) await networkAvailable;
+    // the reconnect that followed the outage takes the pending REJOINs over
+    if (!supersededByLeave() && hasPending(this.reconnectConcurrencyTag)) {
+      return;
+    }
+    const rejoin = this.pendingRejoins.find((p) => p.isStillNeeded());
+    this.pendingRejoins = [];
+    if (!rejoin || supersededByLeave()) return;
+    await this.reconnect(
+      WebsocketReconnectStrategy.REJOIN,
+      rejoin.reason,
+      rejoin.isStillNeeded,
+    );
   };
 
   /**
@@ -2150,6 +2849,21 @@ export class Call {
     this.state.setCallingState(CallingState.RECONNECTING);
     await this.doJoin(this.joinCallData);
     if (this.leaveGeneration !== reconnectLeaveGeneration) return;
+    // The SFU restarts the subscriber by sending an offer after the join. If
+    // none comes, the session wasn't resumed and the call would stay silent
+    // while JOINED: rejoin. Awaited here rather than reported through
+    // `onReconnectionNeeded`, which `reconnect()` drops while this flow runs,
+    // and before `get()`, so a coordinator hiccup can't skip the check.
+    const offerReceived = await this.fastReconnectOffer;
+    this.fastReconnectOffer = undefined;
+    if (this.leaveGeneration !== reconnectLeaveGeneration) return;
+    if (offerReceived === false) {
+      this.state.setCallingState(CallingState.RECONNECTING);
+      throw new FastReconnectRejectedError(
+        'No subscriber offer after a fast reconnect',
+      );
+    }
+    this.syncPublishedTracks();
     await this.get(); // fetch the latest call state, as it might have changed
     this.sfuStatsReporter?.sendReconnectionTime(
       WebsocketReconnectStrategy.FAST,
@@ -2179,6 +2893,7 @@ export class Call {
     await this.restorePublishedTracks();
     if (this.leaveGeneration !== reconnectLeaveGeneration) return;
     this.restoreSubscribedTracks();
+    this.syncPublishedTracks();
     this.sfuStatsReporter?.sendReconnectionTime(
       WebsocketReconnectStrategy.REJOIN,
       (Date.now() - reconnectStartTime) / 1000,
@@ -2242,6 +2957,7 @@ export class Call {
       // `participantMigrationComplete` event is received, signaled by
       // the `migrationTask`
       this.state.setCallingState(CallingState.JOINED);
+      this.syncPublishedTracks();
     } finally {
       await currentSubscriber?.dispose();
       await currentPublisher?.dispose();
@@ -2274,7 +2990,12 @@ export class Call {
     });
 
     // handles the "error" event, through which the SFU can request a reconnect
-    const unregisterOnError = this.on('error', (e) => {
+    // Only the active SFU client may drive a reconnect: a superseded one can
+    // still report errors about its own (replaced) session, and none may
+    // while `leave()` tears the call down.
+    const activeSfuTag = () => this.sfuClient?.tag ?? '*';
+    const unregisterOnError = this.dispatcher.on('error', activeSfuTag, (e) => {
+      if (!this.sfuClient) return;
       const { reconnectStrategy: strategy, error } = e;
       if (!SfuJoinError.isJoinErrorCode(e)) {
         const code = error?.code ? ErrorCode[error.code] : undefined;
@@ -2294,10 +3015,17 @@ export class Call {
           this.logger.warn(`Can't leave call after disconnect request`, err);
         });
       } else {
-        this.reconnect(
-          strategy,
-          error?.message || ReconnectReason.SFU_ERROR,
-        ).catch((err) => {
+        // A media transport failure on a session whose peer connections
+        // never connected is an "ICE never connected" failure, and must
+        // count toward the unsupported-network budget.
+        const neverConnected =
+          error?.code === ErrorCode.PARTICIPANT_MEDIA_TRANSPORT_FAILURE &&
+          !this.publisher?.hasIceEverConnected() &&
+          !this.subscriber?.hasIceEverConnected();
+        const reason = neverConnected
+          ? ReconnectReason.ICE_NEVER_CONNECTED
+          : error?.message || ReconnectReason.SFU_ERROR;
+        this.reconnect(strategy, reason).catch((err) => {
           this.logger.warn('[Reconnect] Error reconnecting', err);
         });
       }
@@ -2307,54 +3035,14 @@ export class Call {
       'network.changed',
       (e) => {
         this.tracer.trace('network.changed', e);
+        // an HLS viewer has no SFU session to reconnect: its player retries
+        // the playlist and segment loads until the network returns
+        if (this.state.playbackType.type === 'hls') return;
         if (!e.online) {
           this.logger.debug('[Reconnect] Going offline');
           if (!this.hasJoinedOnce) return;
-          this.lastOfflineTimestamp = Date.now();
-          // create a new task that would resolve when the network is available
-          const networkAvailableTask = promiseWithResolvers();
-          networkAvailableTask.promise.then(() => {
-            let strategy = WebsocketReconnectStrategy.FAST;
-            if (this.lastOfflineTimestamp) {
-              const offline = (Date.now() - this.lastOfflineTimestamp) / 1000;
-              if (offline > this.fastReconnectDeadlineSeconds) {
-                // We shouldn't attempt FAST if we have exceeded the deadline.
-                // The SFU would have already wiped out the session.
-                strategy = WebsocketReconnectStrategy.REJOIN;
-              }
-            }
-
-            this.reconnect(strategy, ReconnectReason.NETWORK_BACK_ONLINE).catch(
-              (err) => {
-                this.logger.warn(
-                  '[Reconnect] Error reconnecting after going online',
-                  err,
-                );
-              },
-            );
-          });
-          this.networkAvailableTask = networkAvailableTask;
-          this.sfuStatsReporter?.stop();
-          this.state.setCallingState(CallingState.OFFLINE);
-        } else {
-          if (!this.networkAvailableTask) return;
-          this.logger.debug('[Reconnect] Going online');
-          // Only discard the socket when no reconnect is already in flight. A
-          // running reconnect owns the SFU-client lifecycle (`doJoin` closes
-          // the previous client once the new session is up). Closing here would
-          // tear down the socket it's mid-join on, leaving the in-flight rejoin
-          // to spin on SIGNAL_LOST.
-          if (!hasPending(this.reconnectConcurrencyTag)) {
-            this.sfuClient?.close(
-              StreamSfuClient.DISPOSE_OLD_SOCKET,
-              'Closing WS to reconnect after going online',
-            );
-          }
-          // we went online, release the previous waiters and reset the state
-          this.networkAvailableTask?.resolve();
-          this.networkAvailableTask = undefined;
-          this.sfuStatsReporter?.start();
         }
+        this.offlineState.handleNetworkChanged(e.online);
       },
     );
 
@@ -2362,6 +3050,28 @@ export class Call {
       .add(unregisterGoAway)
       .add(unregisterOnError)
       .add(unregisterNetworkChanged);
+  };
+
+  /**
+   * Reconnects once the network is back after being offline for `offlineMs`.
+   */
+  private reconnectAfterOffline = (offlineMs: number) => {
+    // We shouldn't attempt FAST if we have exceeded the deadline.
+    // The SFU would have already wiped out the session.
+    // Nor if a REJOIN requested before the outage is still needed.
+    const strategy =
+      offlineMs / 1000 > this.fastReconnectDeadlineSeconds ||
+      this.pendingRejoins.some((p) => p.isStillNeeded())
+        ? WebsocketReconnectStrategy.REJOIN
+        : WebsocketReconnectStrategy.FAST;
+    this.reconnect(strategy, ReconnectReason.NETWORK_BACK_ONLINE).catch(
+      (err) => {
+        this.logger.warn(
+          '[Reconnect] Error reconnecting after going online',
+          err,
+        );
+      },
+    );
   };
 
   /**
@@ -2373,15 +3083,23 @@ export class Call {
     // otherwise, we might get `m-lines order mismatch` errors
     for (const trackType of this.trackPublishOrder) {
       let mediaStream: MediaStream | undefined;
+      let options: TrackPublishOptions | undefined;
       switch (trackType) {
         case TrackType.AUDIO:
           mediaStream = this.microphone.state.mediaStream;
+          options = {
+            audioBitrateProfile: this.microphone.state.audioBitrateProfile,
+          };
           break;
         case TrackType.VIDEO:
           mediaStream = this.camera.state.mediaStream;
           break;
         case TrackType.SCREEN_SHARE:
           mediaStream = this.screenShare.state.mediaStream;
+          options = {
+            audioBitrateProfile: this.screenShare.state.audioBitrateProfile,
+            contentHint: this.screenShare.resolveContentHint(),
+          };
           break;
         // screen share audio can't exist without a screen share, so we handle it there
         case TrackType.SCREEN_SHARE_AUDIO:
@@ -2392,7 +3110,7 @@ export class Call {
           break;
       }
 
-      if (mediaStream) await this.publish(mediaStream, trackType);
+      if (mediaStream) await this.publish(mediaStream, trackType, options);
     }
   };
 
@@ -2404,30 +3122,6 @@ export class Call {
     const { remoteParticipants } = this.state;
     if (remoteParticipants.length <= 0) return;
     this.trackSubscriptionManager.apply(undefined);
-  };
-
-  /**
-   * Starts publishing the given video stream to the call.
-   * @deprecated use `call.publish()`.
-   */
-  publishVideoStream = async (videoStream: MediaStream) => {
-    await this.publish(videoStream, TrackType.VIDEO);
-  };
-
-  /**
-   * Starts publishing the given audio stream to the call.
-   * @deprecated use `call.publish()`
-   */
-  publishAudioStream = async (audioStream: MediaStream) => {
-    await this.publish(audioStream, TrackType.AUDIO);
-  };
-
-  /**
-   * Starts publishing the given screen-share stream to the call.
-   * @deprecated use `call.publish()`
-   */
-  publishScreenShareStream = async (screenShareStream: MediaStream) => {
-    await this.publish(screenShareStream, TrackType.SCREEN_SHARE);
   };
 
   /**
@@ -2466,25 +3160,62 @@ export class Call {
       throw new Error(`Can't publish ended tracks.`);
     }
 
-    pushToIfMissing(this.trackPublishOrder, trackType);
-    await this.publisher.publish(track, trackType, options);
-
+    const publisher = this.publisher;
     const trackTypes = [trackType];
-    if (trackType === TrackType.SCREEN_SHARE) {
-      const [audioTrack] = mediaStream.getAudioTracks();
-      if (audioTrack) {
-        const screenShareAudio = TrackType.SCREEN_SHARE_AUDIO;
-        pushToIfMissing(this.trackPublishOrder, screenShareAudio);
-        await this.publisher.publish(audioTrack, screenShareAudio, options);
-        trackTypes.push(screenShareAudio);
-      }
-    }
+    const previousTracks = publisher.getPublishedTracks();
+    try {
+      pushToIfMissing(this.trackPublishOrder, trackType);
+      await publisher.publish(track, trackType, options);
 
+      if (trackType === TrackType.SCREEN_SHARE) {
+        const [audioTrack] = mediaStream.getAudioTracks();
+        if (audioTrack) {
+          const screenShareAudio = TrackType.SCREEN_SHARE_AUDIO;
+          pushToIfMissing(this.trackPublishOrder, screenShareAudio);
+          trackTypes.push(screenShareAudio);
+          await publisher.publish(audioTrack, screenShareAudio, options);
+        }
+      }
+    } catch (err) {
+      await this.unpublishAfterFailure(publisher, previousTracks, trackTypes);
+      throw err;
+    }
     await this.updateLocalStreamState(mediaStream, ...trackTypes);
   };
 
   /**
+   * Unpublishes what a failed `publish()` left behind, such as the screen
+   * share when only its audio failed, so no live clone is sent. A track the
+   * failed publish didn't get to replace is still sent, and is kept.
+   */
+  private unpublishAfterFailure = async (
+    publisher: Publisher,
+    previousTracks: MediaStreamTrack[],
+    trackTypes: TrackType[],
+  ) => {
+    // a disposed publisher has stopped all of its tracks, and its
+    // replacement restores the device streams on its own
+    if (publisher !== this.publisher) return;
+    const kept = publisher
+      .getPublishedTracks()
+      .filter((track) => previousTracks.includes(track))
+      .map((track) => publisher.getTrackType(track.id));
+    const stale = trackTypes.filter((t) => !kept.includes(t));
+    if (stale.length === 0) return;
+    try {
+      if (isReactNative()) await publisher.detachTracks(...stale);
+      else await publisher.stopTracks(...stale);
+      await this.updateLocalStreamState(undefined, ...stale);
+    } catch (err) {
+      this.logger.warn('Failed to unpublish after a failed publish', err);
+    }
+  };
+
+  /**
    * Stops publishing the given track type to the call, if it is currently being published.
+   *
+   * While the call isn't JOINED, the SFU may be unreachable: the tracks are
+   * stopped right away, and the SFU is told once the call reconnects.
    *
    * @param trackTypes the track types to stop publishing.
    */
@@ -2492,6 +3223,37 @@ export class Call {
     if (!this.sfuClient || !this.publisher) return;
     await this.publisher.stopTracks(...trackTypes);
     await this.updateLocalStreamState(undefined, ...trackTypes);
+  };
+
+  /**
+   * Brings the published tracks in line with the devices after a reconnect:
+   * a device enabled while the call wasn't JOINED is published, and the mute
+   * state kept in between is sent (a REJOIN has dropped it already). A
+   * REJOIN restores only the track types published before, so it needs
+   * this as well.
+   * Runs in the background, as a device may wait for user input (a screen
+   * share picker, a permission prompt) before it settles.
+   */
+  private syncPublishedTracks = () => {
+    const devices = [
+      [this.microphone, [TrackType.AUDIO]],
+      [this.camera, [TrackType.VIDEO]],
+      [
+        this.screenShare,
+        [TrackType.SCREEN_SHARE, TrackType.SCREEN_SHARE_AUDIO],
+      ],
+    ] as const;
+    for (const [device, trackTypes] of devices) {
+      device
+        .syncPublishedStream()
+        .catch((err) => {
+          this.logger.warn('Failed to sync the published stream', err);
+        })
+        .then(() => this.muteStateSync.flush(...trackTypes))
+        .catch((err) => {
+          this.logger.warn('Failed to send the kept mute state', err);
+        });
+    }
   };
 
   /**
@@ -2508,7 +3270,11 @@ export class Call {
     const sessionId = this.sfuClient?.sessionId;
     if (!sessionId) return;
 
-    await this.notifyTrackMuteState(!mediaStream, ...trackTypes);
+    try {
+      await this.notifyTrackMuteState(!mediaStream, ...trackTypes);
+    } catch (err) {
+      this.logger.warn('Failed to send the mute state', err);
+    }
     if (this.sfuClient?.sessionId !== sessionId) return;
 
     for (const trackType of trackTypes) {
@@ -2565,6 +3331,45 @@ export class Call {
   };
 
   /**
+   * Declares the intent to join in WebRTC transcode (broadcaster) mode.
+   *
+   * In this mode the client publishes a single high-quality video layer, and a
+   * server-side transcoder builds the quality ladder from it. Viewers receive
+   * the transcoder's ladder in the publisher's place, under the publisher's
+   * own user; the publisher sees itself as usual and never its transcoder.
+   *
+   * This is only an intent, sent as `transcode` in the coordinator join
+   * request. The backend grants the mode only when the call's
+   * `settings.transcoding.mode` is `available` and the user has the
+   * `transcode-call` capability. `auto-on` grants it without the intent and
+   * `disabled` refuses it. It is never granted on an end-to-end encrypted
+   * call. When it is granted, the SFU's publish options pin the publisher to
+   * one spatial and one temporal layer; the client needs no other change.
+   *
+   * Call it before {@link join}. The value is fixed when `join()` starts and
+   * kept for every rejoin and migration of that join; a change after that
+   * applies at the next `join()`.
+   *
+   * @internal
+   * @param enabled whether to ask for transcode mode.
+   */
+  setTranscodeModeEnabled = (enabled: boolean) => {
+    const { callingState } = this.state;
+    if (
+      callingState !== CallingState.UNKNOWN &&
+      callingState !== CallingState.IDLE &&
+      callingState !== CallingState.RINGING &&
+      callingState !== CallingState.LEFT
+    ) {
+      this.logger.warn(
+        'setTranscodeModeEnabled() during a call applies at the next join(); this call keeps the mode it joined with',
+      );
+    }
+    this.tracer.trace('setTranscodeModeEnabled', enabled);
+    this.transcodeMode = enabled;
+  };
+
+  /**
    * Set the E2EE (end-to-end encryption) manager for this call.
    *
    * Must be called before {@link join} so the RTCPeerConnection can be
@@ -2594,36 +3399,41 @@ export class Call {
    * Notifies the SFU that a noise cancellation process has started.
    *
    * @internal
+   * @param noiseCancellation the engine and model that run.
    */
-  notifyNoiseCancellationStarting = async () => {
-    return this.sfuClient?.startNoiseCancellation().catch((err) => {
-      this.logger.warn('Failed to notify start of noise cancellation', err);
-    });
+  notifyNoiseCancellationStarting = async (
+    noiseCancellation: Omit<StartNoiseCancellationRequest, 'sessionId'>,
+  ) => {
+    return this.sfuClient
+      ?.startNoiseCancellation(noiseCancellation)
+      .catch((err) => {
+        this.logger.warn('Failed to notify start of noise cancellation', err);
+      });
   };
 
   /**
    * Notifies the SFU that a noise cancellation process has stopped.
    *
    * @internal
+   * @param noiseCancellation the engine and model that ran.
    */
-  notifyNoiseCancellationStopped = async () => {
-    return this.sfuClient?.stopNoiseCancellation().catch((err) => {
-      this.logger.warn('Failed to notify stop of noise cancellation', err);
-    });
+  notifyNoiseCancellationStopped = async (
+    noiseCancellation: Omit<StopNoiseCancellationRequest, 'sessionId'>,
+  ) => {
+    return this.sfuClient
+      ?.stopNoiseCancellation(noiseCancellation)
+      .catch((err) => {
+        this.logger.warn('Failed to notify stop of noise cancellation', err);
+      });
   };
 
   /**
    * Notifies the SFU about the mute state of the given track types.
+   * While the call isn't JOINED, it is sent once the call reconnects.
    * @internal
    */
   notifyTrackMuteState = async (muted: boolean, ...trackTypes: TrackType[]) => {
-    const key = `muteState.${this.cid}.${trackTypes.join('-')}`;
-    await withoutConcurrency(key, async () => {
-      if (!this.sfuClient) return;
-      await this.sfuClient.updateMuteStates(
-        trackTypes.map((trackType) => ({ trackType, muted })),
-      );
-    });
+    await this.muteStateSync.notify(muted, ...trackTypes);
   };
 
   /**
@@ -3121,8 +3931,107 @@ export class Call {
    *
    * @param payload the payload to send.
    */
-  sendCustomEvent = async (payload: { [key: string]: any }) => {
+  sendCustomEvent = async (payload: CustomEventData) => {
     return this.api.sendCallEvent({ custom: payload });
+  };
+
+  /**
+   * Sends a data message on a topic to the other participants who are
+   * currently joined to the call. Receive data with `call.on('call.data', ...)`.
+   *
+   * Delivery is best effort: a message is not stored, not retried and not
+   * replayed after a reconnect, and the sender does not receive its own message.
+   * Every message carries a sequence number, counted per topic for the time
+   * this client stays joined with the same session. The numbers start at 1
+   * and are not shared between topics; a rejoin starts a new session, with a
+   * new `user_session_id`, and the numbers start again at 1.
+   *
+   * A receiver that sees a gap in `seq` from one `user_session_id` on one
+   * topic has not received that message, at least not yet. A failed send uses
+   * up its number, so if the app gives up on the message, the gap stays and
+   * tells receivers it is lost. If the app sends it again with the same
+   * number, `sendData(topic, data, { seq })`, the gap closes when the message
+   * arrives, later than the messages after it. A message can also arrive
+   * twice under one number when a request failed on the network after the
+   * server had received it; receivers can drop the second copy by its `seq`.
+   * `seq` does not tell a receiver anything about other topics or senders.
+   *
+   * Requires the `send-data` capability, and the caller has to be joined.
+   *
+   * This API is in beta. It is built for small calls, and its names and
+   * behavior can still change.
+   *
+   * @param topic the topic, chosen by the application: letters, digits, dashes
+   * and underscores, up to 64 characters.
+   * @param data the payload. The encoded request can be at most 8 KB.
+   * @param options `seq`: send a message again under the number of an earlier
+   * send that failed (the `seq` of the error it threw). The counter does not
+   * move. Only a number whose send failed during the current session, and
+   * that has not been sent again since, is accepted; any other number throws
+   * before a request is made.
+   * @returns the sequence number the message was sent with.
+   * @throws the error of the failed request, the same object, with the
+   * message's sequence number added as its `seq` property. When the server
+   * refuses the message this is an `ErrorFromResponse`; for a rate limit
+   * (`status` 429), `metadata.rate_limit` has `retry_after_ms` and
+   * `rate_limit_hit_context` (`app`, `user` or `call`).
+   */
+  sendData = async (
+    topic: string,
+    data: { [key: string]: any },
+    options: SendDataOptions = {},
+  ): Promise<{ seq: number }> => {
+    // The SFU client exists before the join completes, so its session id
+    // alone does not mean the call is joined.
+    const sessionId = this.sfuClient?.sessionId;
+    if (!sessionId || this.state.callingState !== CallingState.JOINED) {
+      throw new Error('Data can be sent only while joined to the call');
+    }
+    if (!this.dataSeq || this.dataSeqSessionId !== sessionId) {
+      this.dataSeqSessionId = sessionId;
+      this.dataSeq = new Map();
+    }
+    let counter = this.dataSeq.get(topic);
+    if (!counter) {
+      counter = { last: 0, failed: new Set() };
+      this.dataSeq.set(topic, counter);
+    }
+
+    let seq: number;
+    if (options.seq === undefined) {
+      seq = ++counter.last;
+    } else {
+      seq = options.seq;
+      // Taking the number out of the set also stops a second, concurrent
+      // send of it. A number of an earlier session was never in this set.
+      if (!counter.failed.delete(seq)) {
+        throw new Error(
+          `seq ${seq} on topic "${topic}" is not a failed send of the current session`,
+        );
+      }
+    }
+
+    try {
+      await this.api.sendCallData({
+        topic,
+        seq,
+        user_session_id: sessionId,
+        data,
+      });
+    } catch (err) {
+      // `counter` belongs to the session the message was sent in, so after
+      // a rejoin the number is not offered again in the new session.
+      counter.failed.add(seq);
+      if (typeof err === 'object' && err !== null && Object.isExtensible(err)) {
+        try {
+          (err as { seq?: number }).seq = seq;
+        } catch {
+          // the error has a read-only `seq`: rethrow it as it is
+        }
+      }
+      throw err;
+    }
+    return { seq };
   };
 
   /**
@@ -3163,8 +4072,14 @@ export class Call {
   /**
    * Rings the call, notifying its members.
    */
-  ring = (data: RingCallRequest = {}) => {
-    return this.api.ring(data);
+  ring = async (data: RingCallRequest = {}) => {
+    const ringLeaveGeneration = this.leaveGeneration;
+    const response = await this.api.ring(data);
+    // a ring that answers after a leave must not outlive it
+    if (this.leaveGeneration === ringLeaveGeneration) {
+      this.setRingIdFromResponse(response.ring_id);
+    }
+    return response;
   };
 
   /**
@@ -3294,21 +4209,13 @@ export class Call {
     settings: CallSettingsResponse,
     opts: {
       publish: boolean;
-      skipSpeakerApply?: boolean;
       withDisabledDevices?: boolean;
     },
   ) => {
-    const {
-      publish,
-      // Skip speaker setup on RN until joining (explicitly passed as false during join())
-      skipSpeakerApply = isReactNative(),
-      withDisabledDevices,
-    } = opts;
-    if (!skipSpeakerApply) {
-      await this.speaker
-        .apply(settings)
-        .catch((err) => this.logger.warn('Speaker init failed', err));
-    }
+    const { publish, withDisabledDevices } = opts;
+    await this.speaker
+      .apply()
+      .catch((err) => this.logger.warn('Speaker init failed', err));
     await this.camera
       .apply(settings.video, publish, withDisabledDevices)
       .catch((err) => this.logger.warn('Camera init failed', err));
@@ -3392,6 +4299,82 @@ export class Call {
     };
   };
 
+  /**
+   * Binds a DOM `<video>` element to the call's HLS stream, when the backend
+   * sent this viewer to HLS at join time (`state.playbackType.type === 'hls'`).
+   * Web only, like `bindVideoElement()`.
+   *
+   * The stream comes from the call: the playlist the join granted, followed
+   * to its new URL when the broadcast restarts. The call also reports the
+   * playback stats (stalls, watch time, resolution) for viewers that never
+   * join an SFU.
+   *
+   * One element plays the stream at a time. Binding another element restarts
+   * playback in it and stops the previous one, so render one `<video>` per
+   * call. The player's state and error are call state
+   * (`state.hlsPlaybackState$`, `state.hlsPlaybackError$`). The call stops
+   * playback when it leaves.
+   *
+   * Pass the `Hls` class of hls.js 1.x (tested with 1.6): the client doesn't
+   * depend on hls.js, so the app (or the React SDK's `<HlsVideo />`) loads it.
+   * Where hls.js isn't supported, the browser's native HLS playback is used
+   * (Safari without Media Source Extensions).
+   *
+   * When the browser blocks autoplay, the stream is reported like blocked
+   * WebRTC audio: `blockedAudioTracker.autoplayBlocked$` turns true, and
+   * `call.resumeAudio()` from a user gesture, or any tap on the page, starts
+   * it.
+   *
+   * Like WebRTC playback, the stream keeps playing when headphones are taken
+   * out or a media key pauses it, except with native `controls` or in
+   * Picture-in-Picture.
+   *
+   * ```ts
+   * const { default: Hls } = await import('hls.js');
+   * const unbind = call.bindHlsVideoElement(videoElement, Hls);
+   * call.state.hlsPlaybackState$.subscribe((state) => {}); // 'loading', 'playing', 'buffering'…
+   * call.state.hlsPlaybackError$.subscribe((error) => {});
+   * call.blockedAudioTracker.autoplayBlocked$.subscribe((blocked) => {
+   *   // show a "Tap to play" button that calls call.resumeAudio()
+   * });
+   * // later
+   * unbind();
+   * ```
+   *
+   * @param videoElement the video element to play the stream in.
+   * @param Hls the `Hls` class of hls.js 1.x.
+   * @returns a function that stops playback in this element.
+   * @throws when the call is not on HLS playback.
+   */
+  bindHlsVideoElement = (
+    videoElement: HTMLVideoElement,
+    Hls: HlsJsConstructor,
+  ): (() => void) => {
+    return this.bindHlsPlayer(
+      (playlistUrl, callbacks) =>
+        new HLSPlayer(Hls, videoElement, playlistUrl, callbacks),
+    );
+  };
+
+  /**
+   * Plays the call's HLS stream in a custom player. `createPlayer` is called
+   * for the playlist URL, and again whenever the URL changes. Binding again
+   * replaces the previous binding.
+   *
+   * @internal used by the React Native SDK. On the web, use
+   * `bindHlsVideoElement()`.
+   *
+   * @param createPlayer creates a player for a playlist URL.
+   * @returns a function that stops playback.
+   * @throws when the call is not on HLS playback.
+   */
+  bindHlsPlayer = (createPlayer: HlsPlayerFactory): (() => void) => {
+    if (!this.hlsPlaybackManager) {
+      throw new Error('The call is not on HLS playback');
+    }
+    return this.hlsPlaybackManager.bind(createPlayer);
+  };
+
   private bindFirstVideoFrameDetector = (
     videoElement: HTMLVideoElement,
     sessionId: string,
@@ -3453,13 +4436,20 @@ export class Call {
   };
 
   /**
-   * Plays all audio elements blocked by the browser's autoplay policy.
-   * Must be called from within a user gesture (e.g., click handler).
+   * Plays all audio elements blocked by the browser's autoplay policy, and
+   * the HLS stream when its autoplay was blocked. It also ends an audio
+   * interruption the system didn't end itself (see
+   * {@link CallState.mediaInterrupted$}), which brings back the remote audio
+   * and video and the local tracks. Must be called from within a user gesture
+   * (e.g., click handler).
    *
-   * Subscribe to `call.blockedAudioTracker.autoplayBlocked$` to know when a
-   * gesture is required.
+   * Subscribe to `call.blockedAudioTracker.autoplayBlocked$` and
+   * `call.state.mediaInterrupted$` to know when a gesture is required.
    */
-  resumeAudio = () => this.blockedAudioTracker.resumeAudio();
+  resumeAudio = () => {
+    sharedAudioContext.resumeInterrupted();
+    return this.blockedAudioTracker.resumeAudio();
+  };
 
   /**
    * Binds a DOM <img> element to this call's thumbnail (if enabled in settings).
@@ -3552,9 +4542,11 @@ export class Call {
    * `rejoin_attempt_limit_exceeded` leave message.
    *
    * Defaults: 10 attempts per 120 seconds (aligned with the Swift SDK).
-   * Both arguments are clamped to a minimum of 1.
+   * Both arguments are clamped to a minimum of 1. Unless this method is
+   * called, an additional cap of 20 REJOIN attempts per 30 minutes applies.
    */
   setRejoinAttemptLimit = (maxAttempts: number, windowSeconds: number) => {
+    this.rejoinLongWindowRateLimiter = undefined;
     this.rejoinRateLimiter.setLimits(
       Math.max(1, maxAttempts),
       Math.max(1, windowSeconds) * 1000,

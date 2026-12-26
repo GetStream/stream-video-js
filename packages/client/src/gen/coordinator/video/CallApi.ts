@@ -1,5 +1,6 @@
 import type { StreamResponse, VideoApi } from '../../gen-imports';
 import type {
+  AcceptCallRequest,
   AcceptCallResponse,
   BlockUserRequest,
   BlockUserResponse,
@@ -10,6 +11,7 @@ import type {
   DeleteRecordingResponse,
   DeleteTranscriptionResponse,
   EndCallResponse,
+  Filters,
   GetCallParticipantSessionMetricsResponse,
   GetCallReportResponse,
   GetCallResponse,
@@ -31,12 +33,17 @@ import type {
   QueryCallParticipantSessionsResponse,
   QueryCallParticipantsRequest,
   QueryCallParticipantsResponse,
+  RecordingType,
   RejectCallRequest,
   RejectCallResponse,
+  ReportHLSStatsRequest,
+  ReportHLSStatsResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
   RingCallRequest,
   RingCallResponse,
+  SendCallDataRequest,
+  SendCallDataResponse,
   SendCallEventRequest,
   SendCallEventResponse,
   SendVideoReactionRequest,
@@ -46,10 +53,10 @@ import type {
   StartFrameRecordingRequest,
   StartFrameRecordingResponse,
   StartHLSBroadcastingResponse,
-  StartRTMPBroadcastsRequest,
-  StartRTMPBroadcastsResponse,
   StartRecordingRequest,
   StartRecordingResponse,
+  StartRTMPBroadcastsRequest,
+  StartRTMPBroadcastsResponse,
   StartTranscriptionRequest,
   StartTranscriptionResponse,
   StopAllRTMPBroadcastsResponse,
@@ -59,10 +66,10 @@ import type {
   StopHLSBroadcastingResponse,
   StopLiveRequest,
   StopLiveResponse,
-  StopRTMPBroadcastsRequest,
-  StopRTMPBroadcastsResponse,
   StopRecordingRequest,
   StopRecordingResponse,
+  StopRTMPBroadcastsRequest,
+  StopRTMPBroadcastsResponse,
   StopTranscriptionRequest,
   StopTranscriptionResponse,
   UnblockUserRequest,
@@ -109,14 +116,25 @@ export class CallApi {
     );
   }
 
-  accept(): Promise<StreamResponse<AcceptCallResponse>> {
-    return this.videoApi.acceptCall({ id: this.id, type: this.type });
+  accept(
+    request?: AcceptCallRequest,
+  ): Promise<StreamResponse<AcceptCallResponse>> {
+    return this.videoApi.acceptCall({ id: this.id, type: this.type }, request);
   }
 
   blockUser(
     request: BlockUserRequest,
   ): Promise<StreamResponse<BlockUserResponse>> {
     return this.videoApi.blockUser({ id: this.id, type: this.type }, request);
+  }
+
+  sendCallData(
+    request: SendCallDataRequest,
+  ): Promise<StreamResponse<SendCallDataResponse>> {
+    return this.videoApi.sendCallData(
+      { id: this.id, type: this.type },
+      request,
+    );
   }
 
   delete(
@@ -145,6 +163,15 @@ export class CallApi {
 
   goLive(request?: GoLiveRequest): Promise<StreamResponse<GoLiveResponse>> {
     return this.videoApi.goLive({ id: this.id, type: this.type }, request);
+  }
+
+  reportHLSStats(
+    request: ReportHLSStatsRequest,
+  ): Promise<StreamResponse<ReportHLSStatsResponse>> {
+    return this.videoApi.reportHLSStats(
+      { id: this.id, type: this.type },
+      request,
+    );
   }
 
   join(
@@ -205,7 +232,7 @@ export class CallApi {
   }
 
   startRecording(
-    pathParams: { recording_type: string },
+    pathParams: { recording_type: RecordingType },
     request?: StartRecordingRequest,
   ): Promise<StreamResponse<StartRecordingResponse>> {
     return this.videoApi.startRecording(
@@ -215,7 +242,7 @@ export class CallApi {
   }
 
   stopRecording(
-    pathParams: { recording_type: string },
+    pathParams: { recording_type: RecordingType },
     request?: StopRecordingRequest,
   ): Promise<StreamResponse<StopRecordingResponse>> {
     return this.videoApi.stopRecording(
@@ -291,7 +318,7 @@ export class CallApi {
 
   getCallParticipantSessionMetrics(
     pathParams: { session: string; user: string; user_session: string },
-    request?: { since?: Date; until?: Date },
+    request?: { since?: Date | string; until?: Date | string },
   ): Promise<StreamResponse<GetCallParticipantSessionMetricsResponse>> {
     return this.videoApi.getCallParticipantSessionMetrics(
       { id: this.id, type: this.type, ...pathParams },
@@ -305,7 +332,37 @@ export class CallApi {
       limit?: number;
       prev?: string;
       next?: string;
-      filter_conditions?: Record<string, any>;
+      filter_conditions?: Filters<{
+        is_live: {
+          type: boolean;
+          operators: '$eq';
+        };
+
+        is_tech_user: {
+          type: boolean;
+          operators: '$eq';
+        };
+
+        published_tracks: {
+          type: string;
+          operators: '$eq' | '$in';
+        };
+
+        publisher_type: {
+          type: string;
+          operators: '$eq' | '$in';
+        };
+
+        session_id: {
+          type: string;
+          operators: '$eq' | '$in';
+        };
+
+        user_id: {
+          type: string;
+          operators: '$eq' | '$in';
+        };
+      }>;
     },
   ): Promise<StreamResponse<QueryCallParticipantSessionsResponse>> {
     return this.videoApi.queryCallParticipantSessions(

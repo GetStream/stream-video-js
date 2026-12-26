@@ -1,4 +1,4 @@
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import {
   TrackType,
   TrackUnpublishReason,

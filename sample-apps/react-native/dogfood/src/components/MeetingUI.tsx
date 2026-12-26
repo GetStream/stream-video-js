@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   type Call,
   CallingState,
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
-import { MeetingStackParamList, ScreenTypes } from '../../types';
+import type { MeetingStackParamList, ScreenTypes } from '../../types';
 import { LobbyViewComponent } from './LobbyViewComponent';
 import { ActiveCall } from './ActiveCall';
 import { useAppGlobalStoreSetState } from '../contexts/AppContext';
@@ -75,7 +75,6 @@ const MeetingUIFlow = ({ callId, navigation, route }: Props) => {
   const appStoreSetState = useAppGlobalStoreSetState();
   const { t } = useAppI18n();
 
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
 
   const call = useCall();
@@ -212,10 +211,6 @@ const MeetingUIFlow = ({ callId, navigation, route }: Props) => {
     }
   }, [call, appStoreSetState, lobbyKey]);
 
-  const onChatOpenHandler = () => {
-    navigation.navigate('ChatScreen', { callId });
-  };
-
   const onHangupCallHandler = async () => {
     setShow('loading');
     try {
@@ -283,7 +278,6 @@ const MeetingUIFlow = ({ callId, navigation, route }: Props) => {
         <ActiveCall
           onCallEnded={onCallEnded}
           onHangupCallHandler={onHangupCallHandler}
-          onChatOpenHandler={onChatOpenHandler}
         />
       </LayoutProvider>
     );

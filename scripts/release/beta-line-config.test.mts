@@ -28,7 +28,6 @@ const CORE_PACKAGES = [
   'react-sdk',
   'react-bindings',
   'react-native-sdk',
-  'styling',
 ];
 
 // On their own 1.0.0-beta.N line, disjoint from release-v1's 0.x.
@@ -40,9 +39,6 @@ const SATELLITE_PACKAGES = [
   'react-native-callingx',
   'codemod',
 ];
-
-// Never publishes, so it cannot collide and needs no prerelease line.
-const UNPUBLISHED_PACKAGES = ['typescript-config'];
 
 const BETA_LINE_PACKAGES = [...CORE_PACKAGES, ...SATELLITE_PACKAGES];
 
@@ -159,35 +155,20 @@ test('no beta-line package still assumes a pre-1.0 version', () => {
   }
 });
 
-test('unpublished packages stay off the beta line', () => {
-  for (const pkg of UNPUBLISHED_PACKAGES) {
-    const options = readProject(pkg).targets?.version?.options;
-    assert.equal(
-      options?.preid,
-      undefined,
-      `packages/${pkg} never publishes and must not set a preid`,
-    );
-    assert.equal(
-      options?.releaseAs,
-      undefined,
-      `packages/${pkg} never publishes and must not set releaseAs`,
-    );
-  }
-});
-
 // A prerelease only satisfies a range carrying a prerelease at the same version
 // tuple, so the old `>=0.1.0` peers silently excluded every 1.0.0-beta.N
 // satellite and would have left consumers with unmet peer dependencies.
-// Probe beta.1: the SDK may require it, as noise-cancellation and video-filters
-// helpers became synchronous in their New Architecture migrations.
+// Probe beta.2: the SDK may require it, as noise-cancellation and video-filters
+// helpers became synchronous in their New Architecture migrations, and
+// callingx's call controls also became synchronous.
 test('the RN SDK peer ranges admit the satellite beta line', () => {
   const peers = readManifest('react-native-sdk').peerDependencies ?? {};
   for (const dep of RN_SATELLITE_PEERS) {
     const range = peers[dep];
     assert.ok(range, `react-native-sdk must declare a peer range for ${dep}`);
     assert.ok(
-      semver.satisfies('1.0.0-beta.1', range),
-      `react-native-sdk peer range "${range}" for ${dep} excludes 1.0.0-beta.1`,
+      semver.satisfies('1.0.0-beta.2', range),
+      `react-native-sdk peer range "${range}" for ${dep} excludes 1.0.0-beta.2`,
     );
     // Must keep working once the satellites graduate to stable.
     assert.ok(

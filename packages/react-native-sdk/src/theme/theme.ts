@@ -1,5 +1,5 @@
-import { type ColorValue, type TextStyle, type ViewStyle } from 'react-native';
-import {
+import type { ColorValue, TextStyle, ViewStyle } from 'react-native';
+import type {
   AvatarGroupStyle,
   AvatarStyle,
   BaseButtonStyle,
@@ -7,11 +7,11 @@ import {
 } from './types';
 import {
   buildTokens,
+  type ThemeColorScheme,
   tokens,
   tokenSources,
-  type ThemeColorScheme,
 } from './tokens';
-import { IStreamTokens } from './tokens/StreamTokens.types';
+import type { IStreamTokens } from './tokens/StreamTokens.types';
 import { deepMerge, type DeepPartial } from './deepMerge';
 
 export type { ThemeColorScheme };
@@ -47,12 +47,6 @@ export type Theme = {
   acceptCallButton?: Partial<CallControlsButtonStyle>;
   hangupCallButton?: Partial<CallControlsButtonStyle>;
   rejectCallButton?: Partial<CallControlsButtonStyle>;
-  screenShareToggleButton?: Partial<CallControlsButtonStyle>;
-  toggleAudioPreviewButton?: Partial<CallControlsButtonStyle>;
-  toggleAudioPublishingButton?: Partial<CallControlsButtonStyle>;
-  toggleCameraFaceButton?: Partial<CallControlsButtonStyle>;
-  toggleVideoPreviewButton?: Partial<CallControlsButtonStyle>;
-  toggleVideoPublishingButton?: Partial<CallControlsButtonStyle>;
 
   callDurationIndicator: {
     container: ViewStyle;
@@ -62,7 +56,7 @@ export type Theme = {
   callContent?: Partial<{
     container: ViewStyle;
     callParticipantsContainer: ViewStyle;
-    topContainer: ViewStyle;
+    floatingViewContainer: ViewStyle;
   }>;
   callControls: Partial<{ container: ViewStyle }>;
 
@@ -159,6 +153,9 @@ export type Theme = {
     container: ViewStyle;
     livestreamLayout: ViewStyle;
     viewerStatusPanel: ViewStyle;
+    videoLayout: ViewStyle;
+    videoRenderer: ViewStyle;
+    videoFallback: ViewStyle;
   };
   livestreamLayout: {
     container: ViewStyle;
@@ -209,6 +206,12 @@ export type Theme = {
     rightElement: ViewStyle;
     frame: ViewStyle;
   };
+  livestreamViewerLobby: {
+    container: ViewStyle;
+    text: TextStyle;
+    countdownText: TextStyle;
+    participantsText: TextStyle;
+  };
   livestreamMediaControls: {
     container: ViewStyle;
   };
@@ -219,9 +222,6 @@ export type Theme = {
     buttonIcon: ViewStyle;
     buttonText: TextStyle;
   };
-
-  // Index signature for additional dynamic properties
-  [component: string]: any;
 };
 
 export const TOKEN_GROUPS = [
@@ -458,7 +458,8 @@ export const resolveTheme = (
         margin: theme.primitives.spacingXxs,
       },
       participantNoGrid: {
-        margin: theme.primitives.spacingXxs,
+        marginVertical: theme.primitives.spacingXxs,
+        marginHorizontal: theme.primitives.spacingXs,
       },
     },
     callParticipantsSpotlight: {
@@ -563,6 +564,8 @@ export const resolveTheme = (
       },
       leftElement: {
         gap: theme.primitives.spacingXs,
+        left: theme.primitives.spacingXxs,
+        right: theme.primitives.spacingXxs,
       },
       rightElement: {},
       followerCount: {},
@@ -575,6 +578,16 @@ export const resolveTheme = (
       viewerStatusPanel: {
         left: theme.primitives.spacingXxs,
         right: theme.primitives.spacingXxs,
+      },
+      videoLayout: {
+        borderRadius: 0,
+      },
+      videoRenderer: {
+        borderRadius: 0,
+      },
+      videoFallback: {
+        borderRadius: 0,
+        borderWidth: 0,
       },
     },
     viewerLivestreamOverlay: {
@@ -786,6 +799,10 @@ export const resolveTheme = (
         left: '20%',
         bottom: -0.5 * theme.foundations.stroke.w200,
       },
+      textContainer: {
+        backgroundColor: theme.semantics.badgeBgDefault,
+        borderRadius: theme.foundations.radius.radiusFull,
+      },
       text: {
         base: {
           fontWeight: theme.primitives.typographyFontWeightBold,
@@ -919,6 +936,12 @@ export const resolveTheme = (
       },
       textHighlight: {
         color: theme.semantics.textTertiary,
+      },
+    },
+    callContent: {
+      floatingViewContainer: {
+        paddingTop: theme.foundations.spacing.space16,
+        paddingBottom: theme.foundations.spacing.space16,
       },
     },
     videoRenderer: {

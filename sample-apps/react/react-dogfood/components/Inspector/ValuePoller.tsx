@@ -1,10 +1,5 @@
-import {
-  CSSProperties,
-  ElementType,
-  ReactNode,
-  useEffect,
-  useRef,
-} from 'react';
+import type { CSSProperties, ElementType, ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import useSWR from 'swr';
 
 export function useValuePoller<T>(
@@ -59,7 +54,7 @@ export function ValuePoller(props: {
   }, [lastPollTimestamp]);
 
   if (typeof value === 'undefined') {
-    return <div className="rd__value-poller">-</div>;
+    return <div>-</div>;
   }
 
   const animationDuration =
@@ -71,7 +66,6 @@ export function ValuePoller(props: {
 
   return (
     <Container
-      className="rd__value-poller"
       style={
         {
           '--rd-value-poller-animation-duration': animationDuration,

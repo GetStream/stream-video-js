@@ -1,11 +1,8 @@
-import {
-  FinishedUnaryCall,
-  RpcError,
-  UnaryCall,
-} from '@protobuf-ts/runtime-rpc';
+import type { FinishedUnaryCall, UnaryCall } from '@protobuf-ts/runtime-rpc';
+import { RpcError } from '@protobuf-ts/runtime-rpc';
 import { TwirpErrorCode } from '@protobuf-ts/twirp-transport';
 import { retryInterval, sleep } from '../coordinator/connection/utils';
-import { Error as SfuError } from '../gen/video/sfu/models/models';
+import type { Error as SfuError } from '../gen/video/sfu/models/models';
 import { videoLoggerSystem } from '../logger';
 import { TIMEOUT_SYMBOL } from './createClient';
 import type { RpcInvocationMeta } from './types';

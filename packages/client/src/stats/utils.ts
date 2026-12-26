@@ -1,4 +1,5 @@
-import { ClientDetails, Sdk, SdkType } from '../gen/video/sfu/models/models';
+import type { ClientDetails, Sdk } from '../gen/video/sfu/models/models';
+import { SdkType } from '../gen/video/sfu/models/models';
 
 /**
  * Flatten the stats report into an array of stats objects.

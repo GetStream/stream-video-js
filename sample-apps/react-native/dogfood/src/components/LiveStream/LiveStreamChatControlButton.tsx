@@ -1,4 +1,3 @@
-import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LiveStreamChat } from '../../assets/LiveStreamChat';
 import { useTheme } from '@stream-io/video-react-native-sdk';

@@ -1,5 +1,9 @@
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import type { StyleProp, ViewStyle } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import {
+  useIsCallHLSBroadcastingInProgress,
+  useIsCallLive,
+} from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { FollowerCount } from '../LivestreamTopView/FollowerCount';
 import { LiveIndicator } from '../LivestreamTopView/LiveIndicator';
@@ -13,8 +17,6 @@ export const HostStatusPanel = ({
   humanizeFollowerCount = true,
   style,
 }: HostStatusPanelProps) => {
-  const { useIsCallLive, useIsCallHLSBroadcastingInProgress } =
-    useCallStateHooks();
   const isCallLive = useIsCallLive();
   const isBroadcasting = useIsCallHLSBroadcastingInProgress();
   const liveOrBroadcasting = isCallLive || isBroadcasting;

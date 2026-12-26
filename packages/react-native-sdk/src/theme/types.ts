@@ -1,4 +1,4 @@
-import { TextStyle, ViewStyle } from 'react-native';
+import type { TextStyle, ViewStyle } from 'react-native';
 
 /**
  * Insets represent spacing measurements for the four edges of a component or screen.
@@ -60,6 +60,7 @@ export type AvatarGroupPosition =
 export type AvatarGroupStyle = {
   container: { [key in AvatarGroupSize]: ViewStyle };
   item: { [key in AvatarGroupSize]: ViewStyle };
+  textContainer: ViewStyle;
   text: {
     base: TextStyle;
   } & { [key in AvatarGroupSize]: TextStyle };

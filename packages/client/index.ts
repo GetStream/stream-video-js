@@ -12,6 +12,15 @@ export type {
   UserRequest,
   WSAuthMessage,
 } from './src/gen/shims';
+// Listed by name, `export *` can break module augmentation
+// (https://github.com/microsoft/TypeScript/issues/46617).
+export type {
+  CustomCallData,
+  CustomEventData,
+  CustomMemberData,
+  CustomReactionData,
+  CustomUserData,
+} from './src/gen/coordinator';
 export * from './src/coordinator/connection/types';
 export type {
   RateLimit,
@@ -24,6 +33,7 @@ export * as SfuModels from './src/gen/video/sfu/models/models';
 
 export * from './src/types';
 export * from './src/stats/types';
+export * from './src/hls';
 
 export * from './src/Call';
 export * from './src/CallType';
@@ -43,6 +53,7 @@ export * from './src/helpers/loopback';
 export * from './src/helpers/MediaStreamRecorder';
 export * from './src/helpers/participantUtils';
 export * from './src/helpers/TypedEventEmitter';
+export * from './src/helpers/extraOpts';
 export * from './src/rtc/e2ee/E2EEManager';
 export * from './src/rtc/e2ee/EncryptionManager';
 export * as Browsers from './src/helpers/browsers';

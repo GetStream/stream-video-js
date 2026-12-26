@@ -1,4 +1,5 @@
-import { FormEvent, useCallback, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useCallback, useState } from 'react';
 import clsx from 'clsx';
 import { Icon, useCall, useMenuContext } from '@stream-io/video-react-sdk';
 import { getCookie } from '../../helpers/getCookie';
@@ -76,7 +77,7 @@ export const Feedback = ({ callId, inMeeting = true }: Props) => {
 
   if (feedbackSent) {
     return (
-      <div className="rd__feedback rd__feedback--sent">
+      <div className="rd__feedback">
         <img
           className="rd__feedback-image"
           src={`${basePath}/feedback.png`}
@@ -134,12 +135,7 @@ export const Feedback = ({ callId, inMeeting = true }: Props) => {
           ? t('feedback.form.howWasYourCall.title', 'How was your call?')
           : t('feedback.form.youLeftTheCall.title', 'You left the call.')}
       </h4>
-      <p
-        className={clsx(
-          'rd__feedback-description',
-          errorMessage && 'rd__feedback-error',
-        )}
-      >
+      <p className="rd__feedback-description">
         {errorMessage && errorMessage}
         {inMeeting &&
           !errorMessage &&

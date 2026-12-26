@@ -1,16 +1,19 @@
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
+import type { TextInputProps } from 'react-native';
 import {
-  StyleSheet,
   TextInput as NativeTextInput,
-  TextInputProps,
+  StyleSheet,
+  type TextInputInstance,
 } from 'react-native';
 import { INPUT_HEIGHT } from '../constants';
 import { useTheme } from '@stream-io/video-react-native-sdk';
 
-export const TextInput = React.forwardRef<
-  NativeTextInput,
-  Omit<TextInputProps, 'placeholderTextColor'>
->((props, ref) => {
+type Props = Omit<TextInputProps, 'placeholderTextColor'> & {
+  ref?: React.Ref<TextInputInstance>;
+};
+
+export const TextInput = ({ ref, ...props }: Props) => {
   const styles = useStyles();
   return (
     <NativeTextInput
@@ -20,7 +23,7 @@ export const TextInput = React.forwardRef<
       style={[styles.input, props.style]}
     />
   );
-});
+};
 
 TextInput.displayName = 'TextInput';
 

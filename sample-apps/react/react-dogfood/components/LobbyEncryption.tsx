@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   Icon,
-  useCallStateHooks,
+  useCallCreatedBy,
+  useCallSettings,
   useConnectedUser,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
@@ -27,7 +28,6 @@ import { useAppI18n } from '../hooks/useAppI18n';
 export const LobbyEncryption = () => {
   const { t } = useAppI18n();
   const e2ee = useLobbyE2EE();
-  const { useCallSettings, useCallCreatedBy } = useCallStateHooks();
   const settings = useCallSettings();
   const createdBy = useCallCreatedBy();
   const connectedUser = useConnectedUser();
@@ -129,7 +129,6 @@ export const LobbyEncryption = () => {
       className={clsx(
         'rd__lobby-encryption',
         isOn && 'rd__lobby-encryption--on',
-        locked && 'rd__lobby-encryption--banner',
       )}
     >
       {locked ? (

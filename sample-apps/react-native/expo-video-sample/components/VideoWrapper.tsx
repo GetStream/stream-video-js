@@ -1,4 +1,5 @@
-import React, { PropsWithChildren, useEffect, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useState } from 'react';
 import {
   StreamVideo,
   StreamVideoClient,
@@ -6,9 +7,15 @@ import {
 import { useAppContext } from '../context/AppContext';
 import { createToken } from '../utils/createToken';
 import { useRegisterNonRingingPushToken } from '../hooks/useRegisterNonRingingPushToken';
+import { useCallBackEffect } from '../hooks/useCallBackEffect';
 
 const NonRingingPushTokenRegistration = () => {
   useRegisterNonRingingPushToken();
+  return null;
+};
+
+const CallBackHandler = () => {
+  useCallBackEffect();
   return null;
 };
 
@@ -33,14 +40,14 @@ export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
         _videoClient = StreamVideoClient.getOrCreateInstance({
           apiKey,
           user,
-          options: { logLevel: 'warn' },
+          options: { logOptions: { default: { level: 'warn' } } },
         });
       } else if (user.type === 'anonymous') {
         _videoClient = StreamVideoClient.getOrCreateInstance({
           apiKey,
           user,
           token,
-          options: { logLevel: 'warn' },
+          options: { logOptions: { default: { level: 'warn' } } },
         });
       } else {
         const tokenProvider = () =>
@@ -50,7 +57,7 @@ export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
           user,
           token,
           tokenProvider,
-          options: { logLevel: 'warn' },
+          options: { logOptions: { default: { level: 'warn' } } },
         });
       }
       setVideoClient(_videoClient);
@@ -70,6 +77,7 @@ export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
   return (
     <StreamVideo client={videoClient}>
       <NonRingingPushTokenRegistration />
+      <CallBackHandler />
       {children}
     </StreamVideo>
   );

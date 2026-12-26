@@ -1,4 +1,5 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useState } from 'react';
 import { StreamVideo, StreamVideoClient } from '@stream-io/video-react-sdk';
 import { useUserContext } from './UserContext';
 
@@ -7,11 +8,7 @@ export const VideoClientProvider = ({ children }: PropsWithChildren) => {
   const [client, setClient] = useState<StreamVideoClient>();
 
   useEffect(() => {
-    if (!apiKey) {
-      throw new Error('Missing API key');
-    }
-
-    if (!user) return;
+    if (!apiKey || !user) return;
     const _client = new StreamVideoClient({
       apiKey,
       tokenProvider,

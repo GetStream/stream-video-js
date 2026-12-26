@@ -9,7 +9,7 @@ import { StreamClient } from '../coordinator/connection/client';
 import { ClientEventReporter } from '../reporting';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { CallingState, ClientState } from '../store';
-import { CallSessionResponse } from '../gen/coordinator';
+import type { CallSessionResponse } from '../gen/coordinator';
 import { nowNs } from '../helpers/time';
 
 const ME = 'jane';
@@ -60,6 +60,27 @@ describe('Leaving a call settled by the current user', () => {
     expect(call.state.callingState).toBe(CallingState.RINGING);
 
     settleByMe();
+
+    expect(call.leave).toHaveBeenCalled();
+  });
+
+  it('does not leave again while a leave is in progress', async () => {
+    await createCall(true);
+    // e.g. our own `leave({ reject: true })` lands `rejected_by` mid-teardown
+    call['leavesInProgress'] = 1;
+
+    settleByMe();
+
+    expect(call.leave).not.toHaveBeenCalled();
+  });
+
+  it('still leaves while setup() holds the join/leave lock', async () => {
+    await createCall(true);
+    // e.g. a `get()` or ring event on the live call
+    const setup = call.setup();
+
+    settleByMe();
+    await setup;
 
     expect(call.leave).toHaveBeenCalled();
   });

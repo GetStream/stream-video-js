@@ -10,9 +10,9 @@ import { Z_INDEX } from '../../../constants';
 import { ComponentTestIds } from '../../../constants/TestIds';
 import { VideoSlash } from '../../../icons';
 import FloatingView from './FloatingView';
-import {
-  type CallContentProps,
-  type CallParticipantsListComponentProps,
+import type {
+  CallContentProps,
+  CallParticipantsListComponentProps,
 } from '../../Call';
 import { FloatingViewAlignment } from './FloatingView/common';
 import {
@@ -22,7 +22,7 @@ import {
 } from '../ParticipantView';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { useFloatingVideoDimensions } from './useFloatingVideoDimensions';
-import { type StreamVideoParticipant } from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 
 export type FloatingParticipantViewAlignment =
   'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -165,8 +165,8 @@ export const FloatingParticipantView = ({
             return prev;
           }
           return {
-            width: width,
-            height: height,
+            width,
+            height,
           };
         });
       }}

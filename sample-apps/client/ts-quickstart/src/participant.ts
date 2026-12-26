@@ -1,9 +1,5 @@
-import {
-  Call,
-  hasScreenShare,
-  hasScreenShareAudio,
-  StreamVideoParticipant,
-} from '@stream-io/video-client';
+import type { Call, StreamVideoParticipant } from '@stream-io/video-client';
+import { hasScreenShare, hasScreenShareAudio } from '@stream-io/video-client';
 
 // The quickstart uses fixed video dimensions for simplification
 const videoDimension = {

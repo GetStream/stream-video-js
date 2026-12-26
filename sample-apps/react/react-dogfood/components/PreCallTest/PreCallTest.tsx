@@ -5,10 +5,11 @@ import {
   Icon,
   ToggleAudioPreviewButton,
   ToggleVideoPreviewButton,
-  VideoPreview,
   useCall,
-  useCallStateHooks,
+  useCameraState,
   useLoopbackRecording,
+  useMicrophoneState,
+  VideoPreview,
 } from '@stream-io/video-react-sdk';
 import { PreCallTestStats } from './PreCallTestStats';
 import { ToggleMicButton } from '../ToggleMicButton';
@@ -48,7 +49,6 @@ const LoopbackBadge = ({
 
 export const PreCallTest = () => {
   const call = useCall();
-  const { useCameraState, useMicrophoneState } = useCallStateHooks();
   const { isEnabled: isCameraEnabled } = useCameraState();
   const { isEnabled: isMicrophoneEnabled } = useMicrophoneState();
   const {
@@ -146,7 +146,7 @@ export const PreCallTest = () => {
           <div className="rd__pre-call-test__header-status">
             <div className="rd__header__recording-indicator">Recording...</div>
             <div className="rd__header__elapsed">
-              <div className="rd__header__elapsed-time" role="timer">
+              <div role="timer">
                 {formatRemaining(
                   DEFAULT_LOOPBACK_RECORDING_DURATION_MS - elapsedMs,
                 )}

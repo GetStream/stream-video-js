@@ -1,6 +1,7 @@
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
-  useCallStateHooks,
+  useCallSettings,
+  useCameraState,
   useConnectedUser,
 } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
@@ -14,7 +15,6 @@ export type LobbyContentProps = {
 
 export const LobbyContent = ({ landscape = false }: LobbyContentProps) => {
   const connectedUser = useConnectedUser();
-  const { useCameraState, useCallSettings } = useCallStateHooks();
   const callSettings = useCallSettings();
   const isVideoEnabledInCall = callSettings?.video.enabled;
   const { optimisticIsMute: cameraIsMuted } = useCameraState();

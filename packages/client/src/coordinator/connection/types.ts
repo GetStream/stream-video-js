@@ -1,10 +1,11 @@
-import { AxiosRequestConfig, AxiosResponse } from 'axios';
-import { ConnectedEvent, TimestampNS, VideoEvent } from '../../gen/coordinator';
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import type { ConnectedEvent, VideoEvent } from '../../gen/coordinator';
 import type { UserRequest } from '../../gen/shims';
-import { AllSfuEvents } from '../../rtc';
+import type { RequestMetadata } from './api-client';
+import type { AllSfuEvents } from '../../rtc';
 import type { ConfigureLoggersOptions, LogLevel } from '@stream-io/logger';
 import type { DevicePersistenceOptions } from '../../devices/devicePersistence';
-import { InputDeviceStatus } from '../../devices';
+import type { InputDeviceStatus } from '../../devices';
 
 export type UR = Record<string, unknown>;
 
@@ -45,9 +46,11 @@ export type APIErrorResponse = {
 
 /**
  * A standard `Error` augmented with the metadata that the coordinator
- * WebSocket connection layer attaches to rejection causes.
- * `isWSFailure: true` marks transient/retriable failures; absent or `false`
- * indicates a permanent failure that should not be retried.
+ * WebSocket connection layer attached to rejection causes.
+ *
+ * @deprecated Nothing produces it any more. `connectUser()` rejects with an
+ * `Error` whose message is a JSON summary and whose `cause` is the
+ * WebSocket's error.
  */
 export type WSConnectionError = Error & {
   code?: string | number;
@@ -64,6 +67,12 @@ export class ErrorFromResponse<T> extends Error {
   public response: AxiosResponse<T>;
   public name = 'ErrorFromResponse';
   public unrecoverable: boolean | null;
+  /**
+   * The same request metadata a successful response carries: the
+   * `client_request_id` to quote to Stream support, the rate limit, the
+   * status code and the response headers.
+   */
+  public metadata?: RequestMetadata;
 
   constructor({
     message,
@@ -71,15 +80,17 @@ export class ErrorFromResponse<T> extends Error {
     status,
     response,
     unrecoverable,
+    metadata,
   }: Pick<
     ErrorFromResponse<T>,
-    'message' | 'code' | 'status' | 'response' | 'unrecoverable'
+    'message' | 'code' | 'status' | 'response' | 'unrecoverable' | 'metadata'
   >) {
     super(message);
     this.code = code;
     this.response = response;
     this.status = status;
     this.unrecoverable = unrecoverable;
+    this.metadata = metadata;
   }
 
   // Vitest helper (serialized errors are too large to read)
@@ -164,20 +175,14 @@ export type DeviceDisconnectedEvent = {
   kind: MediaDeviceKind;
 };
 
-export type StreamVideoEvent = (
+export type StreamVideoEvent =
   | VideoEvent
   | NetworkChangedEvent
   | ConnectionChangedEvent
   | TransportChangedEvent
   | ConnectionRecoveredEvent
   | MicCaptureReportEvent
-  | DeviceDisconnectedEvent
-) & {
-  /**
-   * When this client received the frame, as a unix-nanosecond timestamp.
-   */
-  received_at?: TimestampNS;
-};
+  | DeviceDisconnectedEvent;
 
 // TODO: we should use WSCallEvent here but that needs fixing
 export type StreamCallEvent = Extract<StreamVideoEvent, { call_cid: string }>;
@@ -219,10 +224,6 @@ export type RingStatePollingOptions = {
 };
 
 export type StreamClientOptions = Partial<AxiosRequestConfig> & {
-  /**
-   * Used to disable warnings that are triggered by using connectUser or connectAnonymousUser server-side.
-   */
-  allowServerSideConnect?: boolean;
   axiosRequestConfig?: AxiosRequestConfig;
   /**
    * Base url to use for API
@@ -237,20 +238,6 @@ export type StreamClientOptions = Partial<AxiosRequestConfig> & {
    * where the telemetry adds no value. Defaults to `true`.
    */
   clientEventsReportingEnabled?: boolean;
-
-  /**
-   *  @deprecated Use `logOptions` instead.
-   *  Custom logger instance used to handle log messages.
-   *  Will be removed in a future release.
-   */
-  logger?: Logger;
-
-  /**
-   *  @deprecated Use `logOptions` instead.
-   *  Sets the minimum log level for all logs.
-   *  Will be removed in a future release.
-   */
-  logLevel?: LogLevel;
 
   /**
    * Configuration options where keys are logger scopes.
@@ -278,17 +265,6 @@ export type StreamClientOptions = Partial<AxiosRequestConfig> & {
    * persist even if connectUser call fails.
    */
   persistUserOnConnectionFailure?: boolean;
-
-  /**
-   * The secret key for the API key. This is only needed for server side authentication.
-   */
-  secret?: string;
-
-  /**
-   * The WebSocket implementation to use. This is mainly useful for testing.
-   * In Node.js environment, you can use the `ws` package.
-   */
-  WebSocketImpl?: typeof WebSocket;
 
   /**
    * Create Web Worker to initiate timer events like health checks. Can possibly prevent

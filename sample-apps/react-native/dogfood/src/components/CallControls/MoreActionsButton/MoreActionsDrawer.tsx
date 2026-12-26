@@ -1,9 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   OwnCapability,
   useCall,
-  useCallStateHooks,
+  useDominantSpeaker,
+  useHasPermissions,
+  useIsCallCaptioningInProgress,
   useNoiseCancellation,
+  useParticipants,
   useScreenshot,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
@@ -17,11 +20,12 @@ import {
   View,
 } from 'react-native';
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
-import { BottomControlsDrawer, DrawerOption } from './BottomControlsDrawer';
+import type { DrawerOption } from './BottomControlsDrawer';
+import { BottomControlsDrawer } from './BottomControlsDrawer';
 import Feedback from '../../../assets/Feedback';
 import FeedbackModal from '../../FeedbackModal';
+import type { ThemeMode } from '../../../contexts/AppContext';
 import {
-  ThemeMode,
   useAppGlobalStoreSetState,
   useAppGlobalStoreValue,
 } from '../../../contexts/AppContext';
@@ -84,12 +88,6 @@ export const MoreActionsDrawer = ({
   const themeMode = useAppGlobalStoreValue((store) => store.themeMode);
   const call = useCall();
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const {
-    useIsCallCaptioningInProgress,
-    useHasPermissions,
-    useParticipants,
-    useDominantSpeaker,
-  } = useCallStateHooks();
   const isCaptioningInProgress = useIsCallCaptioningInProgress();
   const canToggle = useHasPermissions(
     OwnCapability.START_CLOSED_CAPTIONS_CALL,

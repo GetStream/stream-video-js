@@ -1,10 +1,9 @@
-import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
-  useCallStateHooks,
+  useCallMembers,
   useConnectedUser,
 } from '@stream-io/video-react-bindings';
-import { type UserResponse } from '@stream-io/video-client';
+import type { UserResponse } from '@stream-io/video-client';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { useI18n } from '../../../i18n';
 import { AvatarGroup } from '../../utility/AvatarGroup';
@@ -37,7 +36,6 @@ export const UserInfo = ({
   } = useTheme();
   const { t } = useI18n();
   const connectedUser = useConnectedUser();
-  const { useCallMembers } = useCallStateHooks();
   const members = useCallMembers();
 
   // take the first N members to show their avatars

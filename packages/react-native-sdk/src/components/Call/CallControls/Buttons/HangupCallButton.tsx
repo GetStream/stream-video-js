@@ -1,9 +1,8 @@
-import React from 'react';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useCall, useCallCallingState } from '@stream-io/video-react-bindings';
 import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import { ButtonTestIds } from '../../../../constants/TestIds';
 import { useTheme } from '../../../../contexts/ThemeContext';
-import { PhoneDown, IconWrapper } from '../../../../icons';
+import { IconWrapper, PhoneDown } from '../../../../icons';
 import { CallControlsButton } from './CallControlsButton';
 
 /**
@@ -25,10 +24,6 @@ export type HangUpCallButtonProps = {
    * Whether the button is disabled.
    */
   disabled?: boolean;
-  /**
-   * Sets the height, width and border-radius (half the value) of the button.
-   */
-  size?: React.ComponentProps<typeof CallControlsButton>['size'];
 };
 
 /**
@@ -42,7 +37,6 @@ export const HangUpCallButton = ({
   onHangupCallHandler,
 }: HangUpCallButtonProps) => {
   const call = useCall();
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const {
     theme: { hangupCallButton, components, semantics },

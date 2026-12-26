@@ -1,17 +1,13 @@
-import {
-  createContext,
-  PropsWithChildren,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-} from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
 import {
   applyFilter,
-  isPinned,
-  useCallStateHooks,
   type Filter,
+  isPinned,
+  useParticipantCount,
+  useParticipants,
 } from '@stream-io/video-react-sdk';
-import { layoutMap, type Layout } from './layouts';
+import { type Layout, layoutMap } from './layouts';
 import {
   type ConfigurationValue,
   useConfigurationContext,
@@ -49,7 +45,6 @@ export const CustomActionsContext =
 
 const useProcessCustomActions = () => {
   const { options } = useConfigurationContext();
-  const { useParticipantCount, useParticipants } = useCallStateHooks();
   const participantCount = useParticipantCount();
   const participants = useParticipants();
   const pinnedParticipantCount = participants.reduce((count, participant) => {

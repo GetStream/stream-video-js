@@ -1,4 +1,9 @@
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useCallCallingState,
+  useCallStartsAt,
+  useParticipants,
+} from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -14,16 +19,19 @@ import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 type LobbyProps = {
   isLive: boolean;
   handleJoinCall?: () => void;
+  /** See `ViewerLivestreamProps.enableHlsPlayback`. */
+  enableHlsPlayback?: boolean;
 };
 
-export const ViewerLobby = ({ isLive }: LobbyProps) => {
+export const ViewerLobby = ({
+  isLive,
+  enableHlsPlayback = false,
+}: LobbyProps) => {
   const styles = useStyles();
   const {
     theme: { livestreamViewerLobby },
   } = useTheme();
   const { t } = useI18n();
-  const { useCallStartsAt, useParticipants, useCallCallingState } =
-    useCallStateHooks();
   const callingState = useCallCallingState();
   const call = useCall();
   const startsAt = useCallStartsAt();
@@ -141,7 +149,7 @@ export const ViewerLobby = ({ isLive }: LobbyProps) => {
       {isLive && (
         <Button
           title={t('livestreamViewer.join.label', 'Join Livestream')}
-          onPress={() => call?.join()}
+          onPress={() => call?.join({ enableHlsPlayback })}
         />
       )}
     </View>

@@ -1,17 +1,17 @@
 import {
-  type StreamVideoProviderProps,
   StreamVideoProvider,
+  type StreamVideoProviderProps,
 } from '@stream-io/video-react-bindings';
-import React, { type PropsWithChildren, useEffect } from 'react';
+import { type PropsWithChildren, useEffect } from 'react';
 import NetInfo from '@react-native-community/netinfo';
-import { usePushRegisterEffect } from '../hooks';
+import { usePushRegisterEffect } from '../hooks/push';
 import {
   TranslationProvider,
   useStreami18n,
   type UseStreami18nParams,
 } from '../i18n';
 import { type DeepPartial, StreamTheme } from '../contexts/ThemeContext';
-import { type Theme, type ThemeColorScheme } from '../theme/theme';
+import type { Theme, ThemeColorScheme } from '../theme/theme';
 import { ScreenshotIosContextProvider } from '../contexts/internal/ScreenshotIosContext';
 import BusyTonePlayer from './BusyTonePlayer';
 
@@ -71,6 +71,20 @@ export const StreamVideo = (props: PropsWithChildren<StreamVideoProps>) => {
       const type = isOnline ? 'online' : 'offline';
       client.streamClient.updateNetworkConnectionStatus({ type });
     });
+  }, [client]);
+
+  /**
+   * Holds the coordinator WebSocket only while the device has no network at all.
+   * Internet reachability is left out: its check can fail on networks that work.
+   */
+  useEffect(() => {
+    const { network } = client.streamClient;
+    network.setStatusReporter((report) =>
+      NetInfo.addEventListener(({ isConnected }) => {
+        if (isConnected !== null) report(isConnected);
+      }),
+    );
+    return () => network.setStatusReporter(undefined);
   }, [client]);
 
   return (

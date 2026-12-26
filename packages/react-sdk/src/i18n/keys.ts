@@ -10,6 +10,7 @@
  * pass `count`.
  */
 export type TranslationCatalog = {
+  'callControls.acceptCallButton.acceptCall.ariaLabel': 'Accept call';
   'callControls.blurToggleButton.applying.label': 'Applying...';
   'callControls.blurToggleButton.blurBackground.label': 'Blur background';
   'callControls.blurToggleButton.disableBlur.label': 'Disable blur';
@@ -30,6 +31,7 @@ export type TranslationCatalog = {
   'callControls.toggleAudioButton.checkBrowserMicPermissions.title': 'Check your browser mic permissions';
   'callControls.toggleAudioButton.mic.title': 'Mic';
   'callControls.toggleAudioButton.microphonePausedBySystem.title': 'Microphone is paused by your system';
+  'callControls.toggleAudioButton.muteMicrophone.ariaLabel': 'Mute microphone';
   'callControls.toggleAudioButton.noPermissionToShareAudio.title': 'You have no permission to share your audio';
   'callControls.toggleAudioButton.permissionGranted.text': 'You can now speak.';
   'callControls.toggleAudioButton.permissionRevoked.text': 'You can no longer speak.';
@@ -40,6 +42,7 @@ export type TranslationCatalog = {
   'callControls.toggleVideoButton.noPermissionToShareVideo.title': 'You have no permission to share your video';
   'callControls.toggleVideoButton.permissionGranted.text': 'You can now share your video.';
   'callControls.toggleVideoButton.permissionRevoked.text': 'You can no longer share your video.';
+  'callControls.toggleVideoButton.turnOffCamera.ariaLabel': 'Turn off camera';
   'callControls.toggleVideoButton.video.title': 'Video';
   'callControls.toggleVideoButton.videoPublishingDisabled.title': 'Video publishing is disabled by the system';
   'callFeedback.callEndedScreen.callEnded.title': 'Call ended';
@@ -96,6 +99,9 @@ export type TranslationCatalog = {
   'livestream.backstage.participantsJoinedEarly.text_other': '{{ formattedCount }} participants joined early';
   'livestream.backstage.startsAt.text': 'Livestream starts at {{ time }}';
   'livestream.backstage.startsSoon.text': 'Livestream starts soon';
+  'livestream.mute.ariaLabel': 'Mute';
+  'livestream.toggleFullscreen.ariaLabel': 'Toggle fullscreen';
+  'livestream.unmute.ariaLabel': 'Unmute';
   'livestreamHost.backstage.text': 'Backstage';
   'livestreamHost.endLive.label': 'End Live';
   'livestreamHost.endStream.title': 'End Stream';
@@ -112,6 +118,8 @@ export type TranslationCatalog = {
   'lobby.join.label': 'Join';
   'lobby.setUpYourCall.title': 'Set up your call before joining';
   'lobby.videoPreviewFallbacks.grantBrowserPermission.text': 'Please grant your browser permission to access your camera and microphone.';
+  'notification.cameraUnavailable.description': 'Close other apps that might be using your camera and try again.';
+  'notification.cameraUnavailable.title': 'Camera unavailable';
   'notification.micCaptureError.description': 'Please check your setup.';
   'notification.micCaptureError.title': 'Your microphone is not capturing audio.';
   'notification.recordingInProgress.text': 'Recording in progress...';
@@ -119,6 +127,8 @@ export type TranslationCatalog = {
   'participantList.anonymousCount.text': ', and ({{ anonymousCount }}) anonymous';
   'participantList.cameraOff.title': 'Camera off';
   'participantList.cameraOn.title': 'Camera on';
+  'participantList.close.ariaLabel': 'Close participant list';
+  'participantList.filter.ariaLabel': 'Filter participants';
   'participantList.me.text': 'Me';
   'participantList.microphoneOff.title': 'Microphone off';
   'participantList.microphoneOn.title': 'Microphone on';
@@ -166,5 +176,6 @@ export type TranslationCatalog = {
   'ringingCall.callingState.reconnecting.text': 'Re-connecting';
   'ringingCall.callingState.reconnectingFailed.text': 'Failed';
   'ringingCall.callingState.ringing.text': 'Ringing';
+  'search.clear.ariaLabel': 'Clear search';
   'videoPlaceholder.videoPlayingInPopup.text': 'Video is playing in a popup';
 };

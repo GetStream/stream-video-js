@@ -1,11 +1,6 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { StyleSheet, View as RNView } from 'react-native';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, type ViewInstance } from 'react-native';
 import { StreamTheme, useTheme } from '@stream-io/video-react-native-sdk';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -13,7 +8,8 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { FoldDivision, useFoldDivision } from '../hooks/useFoldDivision';
+import type { FoldDivision } from '../hooks/useFoldDivision';
+import { useFoldDivision } from '../hooks/useFoldDivision';
 import {
   BarLayoutContext,
   type BarLayoutReporters,
@@ -55,7 +51,7 @@ export const FoldAwareCallArea = ({ children }: React.PropsWithChildren) => {
   const targetProgress = getFoldProgress(fold);
   const isHorizontalFold = !!fold && fold.width > fold.height;
 
-  const containerRef = useRef<RNView>(null);
+  const containerRef = useRef<ViewInstance>(null);
   const [area, setArea] = useState<{ y: number; height: number }>();
   const [topBarHeight, setTopBarHeight] = useState(0);
   const [bottomBarHeight, setBottomBarHeight] = useState(0);

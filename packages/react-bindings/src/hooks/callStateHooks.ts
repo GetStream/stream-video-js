@@ -1,21 +1,26 @@
-import {
+import type {
   Call,
   CallClosedCaption,
   CallIngressResponse,
   CallSessionResponse,
   CallSettingsResponse,
-  CallState,
   CallStatsReport,
   Comparator,
+  CustomCallData,
   EgressResponse,
+  HlsPlaybackError,
+  HlsPlaybackState,
   InputDeviceStatus,
   MemberResponse,
   OwnCapability,
+  PlaybackType,
   StreamVideoParticipant,
   UserResponse,
 } from '@stream-io/video-client';
+import { CallState } from '@stream-io/video-client';
 import { useMemo, useState } from 'react';
-import { Observable, of } from 'rxjs';
+import type { Observable } from 'rxjs';
+import { of } from 'rxjs';
 import { useCall } from '../contexts';
 import { isReactNative } from '../helpers/platforms';
 import { useObservableValue } from './useObservableValue';
@@ -144,7 +149,7 @@ export const useCallCreatedBy = (): UserResponse | undefined => {
 /**
  * Returns the call's custom data.
  */
-export const useCallCustomData = (): Record<string, any> => {
+export const useCallCustomData = (): CustomCallData => {
   const { custom$ } = useCallState();
   return useObservableValue(custom$);
 };
@@ -251,6 +256,31 @@ export const useCallMembers = (): MemberResponse[] => {
 export const useCallCallingState = () => {
   const { callingState$ } = useCallState();
   return useObservableValue(callingState$);
+};
+
+/**
+ * Utility hook providing how this viewer receives the call's media: over
+ * WebRTC, or through the HLS playlist the server granted at join time.
+ */
+export const usePlaybackType = (): PlaybackType => {
+  const { playbackType$ } = useCallState();
+  return useObservableValue(playbackType$);
+};
+
+/**
+ * What the call's HLS player is doing, and the error that stopped it, while
+ * the call is on HLS playback and `<HlsVideo />` plays it; `state` is
+ * undefined otherwise. When playback fails, `state` keeps its last value, so
+ * check `error` first; `error` is cleared when playback resumes.
+ */
+export const useHlsPlaybackState = (): {
+  state: HlsPlaybackState | undefined;
+  error: HlsPlaybackError | undefined;
+} => {
+  const { hlsPlaybackState$, hlsPlaybackError$ } = useCallState();
+  const state = useObservableValue(hlsPlaybackState$);
+  const error = useObservableValue(hlsPlaybackError$);
+  return { state, error };
 };
 
 /**
@@ -386,9 +416,13 @@ export const useCameraState = ({
   const selectedDevice = useObservableValue(state.selectedDevice$);
   const { getDevices } = useLazyDeviceList(camera);
   const hasBrowserPermission = useObservableValue(state.hasBrowserPermission$);
+  const isBrowserPermissionBlocked = useObservableValue(
+    state.isBrowserPermissionBlocked$,
+  );
   const isPromptingPermission = useObservableValue(
     state.isPromptingPermission$,
   );
+  const error = useObservableValue(state.error$);
 
   return {
     camera,
@@ -399,8 +433,10 @@ export const useCameraState = ({
       return getDevices();
     },
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     selectedDevice,
+    error,
     ...getComputedStatus(
       useObservableValue(state.status$),
       useObservableValue(state.optimisticStatus$),
@@ -423,11 +459,18 @@ export const useMicrophoneState = ({
   const selectedDevice = useObservableValue(state.selectedDevice$);
   const { getDevices } = useLazyDeviceList(microphone);
   const hasBrowserPermission = useObservableValue(state.hasBrowserPermission$);
+  const isBrowserPermissionBlocked = useObservableValue(
+    state.isBrowserPermissionBlocked$,
+  );
   const isPromptingPermission = useObservableValue(
     state.isPromptingPermission$,
   );
   const isSpeakingWhileMuted = useObservableValue(state.speakingWhileMuted$);
+  const noiseCancellationStatus = useObservableValue(
+    state.noiseCancellationStatus$,
+  );
   const audioBitrateProfile = useObservableValue(state.audioBitrateProfile$);
+  const error = useObservableValue(state.error$);
 
   return {
     microphone,
@@ -437,9 +480,12 @@ export const useMicrophoneState = ({
     },
     selectedDevice,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     isSpeakingWhileMuted,
+    noiseCancellationStatus,
     audioBitrateProfile,
+    error,
     ...getComputedStatus(
       useObservableValue(state.status$),
       useObservableValue(state.optimisticStatus$),
@@ -520,13 +566,29 @@ const AUTOPLAY_BLOCKED$ = of(false);
  *
  * When the browser blocks audio autoplay (e.g., no prior user interaction),
  * this hook returns `true`. Use `call.resumeAudio()` inside a click handler
- * to unblock audio playback. Returns `false` on React Native.
+ * to unblock audio playback. It also covers an HLS viewer whose stream the
+ * browser didn't let start: `call.resumeAudio()` starts the stream. Returns
+ * `false` on React Native.
  */
 export const useIsAutoplayBlocked = (): boolean => {
   const call = useCall();
   return useObservableValue(
     call?.blockedAudioTracker.autoplayBlocked$ ?? AUTOPLAY_BLOCKED$,
   );
+};
+
+/**
+ * Returns whether the system has interrupted the call's media: a phone call,
+ * Siri, an alarm, or another app taking the audio session. While it lasts,
+ * remote audio and video are paused and the local tracks may be muted.
+ *
+ * When the system doesn't end the interruption itself, a tap on the page
+ * ends it, so show a prompt to tap while this returns `true`; call
+ * `call.resumeAudio()` from its click handler. Only reported on iOS.
+ */
+export const useIsMediaInterrupted = (): boolean => {
+  const { mediaInterrupted$ } = useCallState();
+  return useObservableValue(mediaInterrupted$);
 };
 
 /**

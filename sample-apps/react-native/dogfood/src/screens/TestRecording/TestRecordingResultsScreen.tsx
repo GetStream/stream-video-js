@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Share from 'react-native-share';
 import { Button, useTheme } from '@stream-io/video-react-native-sdk';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { TestRecordingStackParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { TestRecordingStackParamList } from '../../../types';
 import { useAppGlobalStoreSetState } from '../../contexts/AppContext';
 import { PlaybackPanel } from './components';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useCall, useTheme } from '@stream-io/video-react-native-sdk';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, useCall, useTheme } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import { StyleSheet, Text, View } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { MeetingStackParamList } from '../../../types';
-import { Button } from '../../components/Button';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { MeetingStackParamList } from '../../../types';
 import { TextInput } from '../../components/TextInput';
 
 type GuestModeScreenProps = NativeStackScreenProps<
@@ -32,7 +31,7 @@ export const GuestModeScreen = ({
     navigation.navigate('GuestMeetingScreen', {
       mode: 'guest',
       guestUserId: username,
-      callId: callId,
+      callId,
       encryptionKey: route.params.encryptionKey,
     });
   };
@@ -40,7 +39,7 @@ export const GuestModeScreen = ({
   const joinAnonymously = () => {
     navigation.navigate('GuestMeetingScreen', {
       mode: 'anonymous',
-      callId: callId,
+      callId,
       guestUserId: '!anon',
       encryptionKey: route.params.encryptionKey,
     });
@@ -71,13 +70,13 @@ export const GuestModeScreen = ({
         <Button
           disabled={!isValidCallId}
           onPress={joinAsGuestHandler}
-          title={t('guestMode.joinAsGuest.label', 'Join As Guest')}
+          text={t('guestMode.joinAsGuest.label', 'Join As Guest')}
         />
         <Button
           disabled={!isValidCallId}
           onPress={joinAnonymously}
-          title={t('guestMode.joinAnonymously.label', 'Continue Anonymously')}
-          buttonStyle={styles.anonymousButton}
+          text={t('guestMode.joinAnonymously.label', 'Continue Anonymously')}
+          style={styles.anonymousButton}
         />
       </View>
     </View>

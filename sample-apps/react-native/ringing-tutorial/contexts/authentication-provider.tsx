@@ -1,4 +1,4 @@
-import React, {
+import {
   createContext,
   type PropsWithChildren,
   useContext,
@@ -10,7 +10,8 @@ import {
   StreamVideoClient,
   StreamVideoRN,
 } from '@stream-io/video-react-native-sdk';
-import { Users, UserWithToken } from '../constants/Users';
+import type { UserWithToken } from '../constants/Users';
+import { Users } from '../constants/Users';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const API_KEY = 'par8f5s3gn2j';
@@ -51,7 +52,7 @@ export function AuthenticationProvider({ children }: PropsWithChildren) {
         image: `https://robohash.org/${userWithToken.id}`,
       },
       options: {
-        logLevel: 'debug',
+        logOptions: { default: { level: 'debug' } },
       },
     });
 

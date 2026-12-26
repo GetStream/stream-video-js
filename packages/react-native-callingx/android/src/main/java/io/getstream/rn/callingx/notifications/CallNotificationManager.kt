@@ -421,13 +421,22 @@ class CallNotificationManager(
         if (call.isIncoming() && !call.isActive && optimisticState == OptimisticState.NONE) {
             return NotificationCompat.CallStyle.forIncomingCall(
                     caller,
-                    NotificationIntentFactory.getPendingNotificationIntent(
-                        context,
-                        CallingxModuleImpl.CALL_END_ACTION,
-                        call.id,
-                        CallRepository.EventSource.SYS.name.lowercase(),
-                        false
-                    ),
+                    // Decline does not open the app. Deliver it directly to the receiver without
+                    // creating an activity task or coupling disconnection to activity teardown.
+                    NotificationIntentFactory.getPendingBroadcastIntent(
+                            context,
+                            CallingxModuleImpl.CALL_END_ACTION,
+                            call.id
+                    ) {
+                        putExtra(
+                                CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE,
+                                getDisconnectCauseString(DisconnectCause(DisconnectCause.REJECTED))
+                        )
+                        putExtra(
+                                CallingxModuleImpl.EXTRA_SOURCE,
+                                CallRepository.EventSource.SYS.name.lowercase()
+                        )
+                    },
                     NotificationIntentFactory.getPendingNotificationIntent(
                             context,
                             CallingxModuleImpl.CALL_ANSWERED_ACTION,

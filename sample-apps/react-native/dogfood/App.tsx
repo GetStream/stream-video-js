@@ -1,8 +1,7 @@
-import * as React from 'react';
 import { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { RootStackParamList } from './types';
+import type { RootStackParamList } from './types';
 import {
   deeplinkCall$,
   useDeepLinkEffect,
@@ -27,6 +26,7 @@ import { ChatWrapper } from './src/components/ChatWrapper';
 import { AppMode } from './src/navigators/AppMode';
 import { setPushConfig } from './src/utils/setPushConfig';
 import { useSyncPermissions } from './src/hooks/useSyncPermissions';
+import { useCallBackEffect } from './src/hooks/useCallBackEffect';
 import { NavigationHeader } from './src/components/NavigationHeader';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Appearance, LogBox, StatusBar } from 'react-native';
@@ -34,6 +34,7 @@ import { LiveStream } from './src/navigators/Livestream';
 import { StreamTheme, useCalls } from '@stream-io/video-react-native-sdk';
 import Toast from 'react-native-toast-message';
 import { TestRecording } from './src/navigators/TestRecording';
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 
 // only enable warning and error logs from webrtc library
 Logger.enable(`${Logger.ROOT_PREFIX}:(WARN|ERROR)`);
@@ -159,7 +160,9 @@ const StackNavigator = () => {
         <VideoWrapper>
           <RingingWatcher />
           <ChatWrapper>
-            <Stack.Navigator>{mode}</Stack.Navigator>
+            <BottomSheetModalProvider>
+              <Stack.Navigator>{mode}</Stack.Navigator>
+            </BottomSheetModalProvider>
             <Toast />
           </ChatWrapper>
         </VideoWrapper>
@@ -174,6 +177,7 @@ const StackNavigator = () => {
 const RingingWatcher = () => {
   const setState = useAppGlobalStoreSetState();
   const hasRingingCall = useCalls().some((c) => c.ringing);
+  useCallBackEffect();
 
   useEffect(() => {
     if (hasRingingCall) {

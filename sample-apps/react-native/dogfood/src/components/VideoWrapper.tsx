@@ -1,6 +1,7 @@
-import React, { PropsWithChildren, useEffect, useMemo, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { JoinCallResponse } from '@stream-io/video-react-native-sdk';
 import {
-  JoinCallResponse,
   logToConsole,
   StreamVideo,
   StreamVideoClient,
@@ -10,10 +11,12 @@ import {
   useAppGlobalStoreValue,
 } from '../contexts/AppContext';
 import { createToken } from '../modules/helpers/createToken';
-import axios, { AxiosResponseTransformer } from 'axios';
+import type { AxiosResponseTransformer } from 'axios';
+import axios from 'axios';
 import { Alert } from 'react-native';
 import { useRegisterNonRingingPushToken } from '../hooks/useRegisterNonRingingPushToken';
 import { useEncryptedDeepLinkEffect } from '../hooks/useDeepLinkEffect';
+import { ignoreRingEventsFromWebSocketForE2EUser } from '../utils/ignoreRingEventsFromWebSocket';
 
 export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
   const userId = useAppGlobalStoreValue((store) => store.userId);
@@ -68,24 +71,30 @@ export const VideoWrapper = ({ children }: PropsWithChildren<{}>) => {
           baseURL: coordinatorBaseUrl || undefined,
           ringStatePolling: disableRingStatePolling ? false : undefined,
           rejectCallWhenBusy: false,
-          logLevel: 'debug',
-          logger: (level, message, ...args) => {
-            if (
-              message.startsWith('[Dispatcher]') &&
-              /audioLevelChanged|dominantSpeakerChanged/.test(message)
-            ) {
-              // reduce noise from audioLevelChanged and dominantSpeakerChanged events
-              return;
-            }
+          logOptions: {
+            default: {
+              level: 'debug',
+              sink: (level, message, ...args) => {
+                if (
+                  message.startsWith('[Dispatcher]') &&
+                  /audioLevelChanged|dominantSpeakerChanged/.test(message)
+                ) {
+                  // reduce noise from audioLevelChanged and dominantSpeakerChanged events
+                  return;
+                }
 
-            // Call the SDK's default log method
-            logToConsole(level, message, ...args);
+                // Call the SDK's default log method
+                logToConsole(level, message, ...args);
+              },
+            },
           },
           transformResponse: useLocalSfu
             ? getCustomSfuResponseTransformers(localIpAddress)
             : undefined,
         },
       });
+
+      ignoreRingEventsFromWebSocketForE2EUser(_videoClient, user.id);
 
       unsubscribeCallRejected = _videoClient?.on(
         'call.rejected',

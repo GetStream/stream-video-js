@@ -1,13 +1,13 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
-  RTCView,
   type MediaStream as RNMediaStream,
+  RTCView,
 } from '@stream-io/react-native-webrtc';
 import {
-  useCallStateHooks,
-  ToggleCameraFaceButton,
   LobbyCameraPreview,
+  ToggleCameraFaceButton,
+  useCameraState,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { Mic } from '../../../assets/Mic';
@@ -21,7 +21,6 @@ export const LoopbackPanel = ({
   loopbackAudioStream?: MediaStream;
 }) => {
   const styles = useStyles();
-  const { useCameraState } = useCallStateHooks();
   const { mediaStream: localVideoStream } = useCameraState();
 
   return (

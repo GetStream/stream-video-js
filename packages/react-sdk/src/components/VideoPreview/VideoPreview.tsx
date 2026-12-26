@@ -1,15 +1,20 @@
-import { ComponentType, useEffect, useState } from 'react';
+import type { ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { createSoundDetector } from '@stream-io/video-client';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCameraState,
+  useMicrophoneState,
+} from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import { BaseVideo } from '../../core/components/Video';
 import { LoadingIndicator } from '../LoadingIndicator';
 
+// The misspelled `str_video__` classes stay for the apps that already style them.
 const DefaultDisabledVideoPreview = () => {
   const { t } = useI18n();
   return (
-    <div className="str_video__video-preview__disabled-video-preview">
+    <div className="str-video__video-preview__disabled-video-preview str_video__video-preview__disabled-video-preview">
       {t('common.videoDisabled.text', 'Video is disabled')}
     </div>
   );
@@ -18,7 +23,7 @@ const DefaultDisabledVideoPreview = () => {
 const DefaultNoCameraPreview = () => {
   const { t } = useI18n();
   return (
-    <div className="str_video__video-preview__no-camera-preview">
+    <div className="str-video__video-preview__no-camera-preview str_video__video-preview__no-camera-preview">
       {t('common.noCameraFound.text', 'No camera found')}
     </div>
   );
@@ -31,7 +36,6 @@ const DefaultNoCameraPreview = () => {
  * runs one on the live microphone stream instead.
  */
 const useLocalSpeaking = (enabled: boolean) => {
-  const { useMicrophoneState } = useCallStateHooks();
   const { isEnabled, mediaStream } = useMicrophoneState();
   const [isSpeaking, setIsSpeaking] = useState(false);
 
@@ -92,7 +96,6 @@ export const VideoPreview = ({
   StartingCameraPreview = LoadingIndicator,
   speakingIndicatorVisible = false,
 }: VideoPreviewProps) => {
-  const { useCameraState } = useCallStateHooks();
   const { devices, status, isMute, mediaStream } = useCameraState();
   const isSpeaking = useLocalSpeaking(speakingIndicatorVisible);
 

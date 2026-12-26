@@ -1,32 +1,38 @@
 package io.getstream.rn.callingx
 
-import android.annotation.SuppressLint
+import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService
 
 /**
- * Extends React Native Firebase's messaging service to start [CallService] when a
- * data message contains "stream" (e.g. incoming call push), then delegates to the
- * parent so setBackgroundMessageHandler() still runs in JS.
+ * Receives FCM token updates for Stream Video. Extends Google's [FirebaseMessagingService]
+ * directly (no React Native Firebase dependency).
  *
- * Only compiled when the app has @react-native-firebase/app and @react-native-firebase/messaging
- * as dependencies. The app must remove the default [io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService] from
- * the merged manifest so this service is the single FCM handler
+ * Messages are handled by [StreamMessagingReceiver], which gets every push regardless of which
+ * `FirebaseMessagingService` the app resolves. This service only covers `onNewToken`: it publishes
+ * the rotated token to [CallEventBus] on [CallingxModuleImpl.CALL_FCM_TOKEN_REFRESH_ACTION] so the
+ * SDK can re-register the device.
+ *
+ * It is declared at priority `-107`, so any other FCM service in the app wins. When that happens,
+ * the SDK still registers the current token when the user connects and whenever the app returns
+ * to the foreground; apps can call
+ * [StreamMessagingHelper.forwardNewToken] from their own `onNewToken` for immediate updates.
  */
-@SuppressLint("MissingFirebaseInstanceTokenRefresh")
-open class StreamMessagingService : ReactNativeFirebaseMessagingService() {
+open class StreamMessagingService : FirebaseMessagingService() {
 
   companion object {
     const val TAG = "[Callingx] StreamMessagingService"
+
+    const val EXTRA_TOKEN = "token"
   }
 
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
-    debugLog(TAG, "onMessageReceived data=${remoteMessage.data}")
+    // No-op: StreamMessagingReceiver handles messages. Handling them here too would process
+    // every push twice whenever this service is the one Firebase resolves.
+    debugLog(TAG, "onMessageReceived messageId=${remoteMessage.messageId}, handled by StreamMessagingReceiver")
+  }
 
-    StreamMessagingHelper.handleMessage(applicationContext, remoteMessage)
-
-    // Let React Native Firebase continue its normal processing so
-    // setBackgroundMessageHandler() still runs in JS.
-    super.onMessageReceived(remoteMessage)
+  override fun onNewToken(token: String) {
+    debugLog(TAG, "onNewToken")
+    StreamMessagingHelper.forwardNewToken(token)
   }
 }

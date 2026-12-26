@@ -1,13 +1,14 @@
-import { PropsWithChildren, ReactNode, useEffect } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
+import { useEffect } from 'react';
 import clsx from 'clsx';
-import { Placement } from '@floating-ui/react';
+import type { Placement } from '@floating-ui/react';
 import { useFloatingUIPreset } from '../../hooks';
 
 export type NotificationState = 'success' | 'error' | 'loading';
 
 const ICON_BY_STATE: Record<NotificationState, string> = {
   success: 'checkmark',
-  error: 'exclamation-circle-fill',
+  error: 'exclamation-circle',
   loading: 'loading',
 };
 

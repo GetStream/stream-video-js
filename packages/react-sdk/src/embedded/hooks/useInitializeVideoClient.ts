@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  LogLevel,
-  StreamVideoClient,
-  TokenProvider,
-  User,
-} from '@stream-io/video-client';
+import type { LogLevel, TokenProvider, User } from '@stream-io/video-client';
+import { StreamVideoClient } from '@stream-io/video-client';
 import type { EmbeddedUser } from '../types';
 
 export interface UseInitializeVideoClientProps {
@@ -37,7 +33,9 @@ export const useInitializeVideoClient = ({
   useEffect(() => {
     if (!apiKey) return;
 
-    const options = logLevel ? { logLevel } : undefined;
+    const options = logLevel
+      ? { logOptions: { default: { level: logLevel } } }
+      : undefined;
     let _client: StreamVideoClient | undefined;
     try {
       if (user?.type === 'guest') {

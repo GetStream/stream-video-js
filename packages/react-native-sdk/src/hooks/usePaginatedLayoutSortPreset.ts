@@ -1,5 +1,5 @@
+import type { Call } from '@stream-io/video-client';
 import {
-  Call,
   CallTypes,
   defaultSortPreset,
   paginatedLayoutSortPreset,

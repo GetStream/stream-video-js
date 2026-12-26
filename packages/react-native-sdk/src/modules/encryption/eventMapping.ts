@@ -1,8 +1,8 @@
 import {
   RTCEncryptionAlgorithm,
-  RTCEncryptionTrackType,
   type RTCEncryptionEventData,
   type RTCEncryptionTrackPerf,
+  RTCEncryptionTrackType,
 } from '@stream-io/react-native-webrtc';
 import type {
   E2EEAlgorithm,

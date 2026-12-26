@@ -1,9 +1,9 @@
-import '@stream-io/video-styling/dist/css/embedded.css';
+import '@stream-io/video-react-sdk/dist/css/embedded.css';
 import 'stream-chat-react/dist/css/index.css';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import '../style/index.scss';
-import { ComponentType } from 'react';
-import { Session } from 'next-auth';
+import type { ComponentType } from 'react';
+import type { Session } from 'next-auth';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
 import { SessionProvider } from 'next-auth/react';

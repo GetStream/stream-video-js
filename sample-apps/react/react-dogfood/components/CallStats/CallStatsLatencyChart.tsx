@@ -1,8 +1,7 @@
+import type { ChartData, ChartOptions } from 'chart.js';
 import {
   CategoryScale,
   Chart as ChartJS,
-  ChartData,
-  ChartOptions,
   LinearScale,
   LineElement,
   PointElement,
@@ -41,11 +40,7 @@ const CallStatsLatencyChart = (props: {
   const options = useMemo(() => getLineOptions(max), [max]);
   return (
     <div className="rd__call-stats__latency-chart-container">
-      <Line
-        options={options}
-        data={data}
-        className="rd__call-stats__latency-chart"
-      />
+      <Line options={options} data={data} />
     </div>
   );
 };

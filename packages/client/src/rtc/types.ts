@@ -1,15 +1,15 @@
-import {
+import type {
   AudioBitrateProfile,
   PeerType,
   PublishOption,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
-import { StreamSfuClient } from '../StreamSfuClient';
-import { CallState } from '../store';
-import { Dispatcher } from './Dispatcher';
+import type { StreamSfuClient } from '../StreamSfuClient';
+import type { CallState } from '../store';
+import type { Dispatcher } from './Dispatcher';
 import type { OptimalVideoLayer } from './layers';
-import type { ClientPublishOptions } from '../types';
+import type { ClientPublishOptions, ScreenShareSettings } from '../types';
 import type { E2EEManager } from './e2ee/E2EEManager';
 import type { VideoSender } from '../gen/video/sfu/event/events';
 
@@ -57,6 +57,13 @@ export type OnReconnectionNeeded = (
 export type OnIceConnected = (peerType: PeerType) => void;
 
 /**
+ * Fires when an ICE gathering round completes without producing a single
+ * local candidate on a peer connection that never connected. Used by `Call`
+ * to detect devices whose WebRTC networking is blocked.
+ */
+export type OnNoLocalCandidates = (peerType: PeerType) => void;
+
+/**
  * Snapshot of the peer connection's ICE and DTLS state surfaced to telemetry
  * consumers (e.g. `ClientEventReporter`). Fired on every transition of
  * either `iceConnectionState` or `peerConnectionState`.
@@ -96,6 +103,7 @@ export type BasePeerConnectionOpts = {
   dispatcher: Dispatcher;
   onReconnectionNeeded?: OnReconnectionNeeded;
   onIceConnected?: OnIceConnected;
+  onNoLocalCandidates?: OnNoLocalCandidates;
   onPeerConnectionStateChange?: OnPeerConnectionStateChange;
   onRemoteTrackUnmute?: OnRemoteTrackUnmute;
   tag: string;
@@ -108,6 +116,11 @@ export type BasePeerConnectionOpts = {
 
 export type TrackPublishOptions = {
   audioBitrateProfile?: AudioBitrateProfile;
+  /**
+   * The content hint set on the published track. When set, it takes
+   * precedence over the SFU's degradation preference.
+   */
+  contentHint?: ScreenShareSettings['contentHint'];
 };
 
 export type PublishBundle = {

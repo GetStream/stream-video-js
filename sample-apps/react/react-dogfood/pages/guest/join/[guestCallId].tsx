@@ -1,27 +1,31 @@
 import type { INoiseCancellation } from '@stream-io/audio-filters-web';
+import type {
+  Call,
+  StreamVideoClient,
+  User,
+  UserResponse,
+} from '@stream-io/video-react-sdk';
 import {
   BackgroundFiltersProvider,
-  Call,
+  Browsers,
   CallingState,
   NoiseCancellationProvider,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
-  useCallStateHooks,
-  User,
-  UserResponse,
+  useCallCustomData,
 } from '@stream-io/video-react-sdk';
-import { GetServerSidePropsContext } from 'next';
+import type { GetServerSidePropsContext } from 'next';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 import { MeetingUI } from '../../../components';
-import { type UserMode } from '../../../components/Lobby';
+import type { UserMode } from '../../../components/Lobby';
 import { useAppEnvironment } from '../../../context/AppEnvironmentContext';
 import { useSettings } from '../../../context/SettingsContext';
 import { getSegmentationModelUrl } from '../../../hooks';
 import { getClient } from '../../../helpers/client';
 import { createToken } from '../../../helpers/jwt';
+import { getNoiseCancellationOptions } from '../../../helpers/noiseCancellation';
 import { useGleap } from '../../../hooks/useGleap';
 
 type GuestCallRoomProps = {
@@ -34,7 +38,6 @@ type GuestCallRoomProps = {
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 const HeadComponent = ({ callId }: { callId: string }) => {
-  const { useCallCustomData } = useCallStateHooks();
   const customData = useCallCustomData();
 
   return (
@@ -49,15 +52,16 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
   const { apiKey, user, token, gleapApiKey } = props;
   const environment = useAppEnvironment();
   const {
-    settings: { segmentationModel },
+    settings: { segmentationModel, noiseCancellationModel: liveNcModel },
   } = useSettings();
+  // Read once: changing the setting mid-call applies on the next join.
+  const [noiseCancellationModel] = useState(() => liveNcModel);
 
   const router = useRouter();
   const callId = router.query['guestCallId'] as string;
   const callType = (router.query['type'] as string) || 'default';
   const mode = (router.query['mode'] as UserMode) || 'anon';
   const guestUserId = (router.query['guest_user_id'] as string) || 'Guest';
-  const useLegacyFilters = router.query['useLegacyFilters'] === 'true';
 
   const [client, setClient] = useState<StreamVideoClient>();
   useEffect(() => {
@@ -85,6 +89,8 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
   const [call, setCall] = useState<Call>();
   useEffect(() => {
     const _call = client?.call(callType, callId, { reuseInstance: true });
+    // Web Audio playback is off by default in the SDK; dogfood enables it on WebKit.
+    _call?.dynascaleManager?.setUseWebAudio(Browsers.isWebKit());
     setCall(_call);
 
     window.call = _call;
@@ -112,15 +118,20 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
     const load = (ncLoader.current || Promise.resolve())
       .then(() => import('@stream-io/audio-filters-web'))
       .then(({ NoiseCancellation }) => {
-        // const modelsPath = `${basePath}/krispai/models`;
-        // const nc = new NoiseCancellation({ basePath: modelsPath });
-        const nc = new NoiseCancellation();
-        setNoiseCancellation(nc);
+        console.info(
+          '[dogfood] noise cancellation model:',
+          noiseCancellationModel,
+        );
+        setNoiseCancellation(
+          new NoiseCancellation(
+            getNoiseCancellationOptions(noiseCancellationModel),
+          ),
+        );
       });
     return () => {
       ncLoader.current = load.then(() => setNoiseCancellation(undefined));
     };
-  }, []);
+  }, [noiseCancellationModel]);
 
   if (!client || !call) {
     return null;
@@ -131,7 +142,6 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
         <StreamCall call={call}>
           <HeadComponent callId={callId} />
           <BackgroundFiltersProvider
-            useLegacyFilter={useLegacyFilters}
             modelFilePath={getSegmentationModelUrl(segmentationModel)}
             backgroundImages={[
               `${basePath}/backgrounds/amsterdam-1.jpg`,

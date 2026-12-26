@@ -43,10 +43,7 @@ export const UserMenu = () => {
               });
             }}
           >
-            <Icon
-              className="rd__button__icon rd__user-session__menu-icon"
-              icon="logout"
-            />
+            <Icon className="rd__button__icon" icon="logout" />
             Logout
           </button>
         </li>
@@ -60,7 +57,7 @@ export const UserInfo = () => {
 };
 
 const ToggleMenuButton = forwardRef<HTMLDivElement>(
-  function ToggleMenuButtonRender(props, ref) {
+  function ToggleMenuButtonRender(_props, ref) {
     const { data: theSession } = useSession();
     if (!theSession || !theSession.user) return null;
     return (

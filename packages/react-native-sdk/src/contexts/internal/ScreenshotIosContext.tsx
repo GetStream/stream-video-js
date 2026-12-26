@@ -1,18 +1,13 @@
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import {
-  StreamVideoParticipant,
   videoLoggerSystem,
   type VideoTrackType,
 } from '@stream-io/video-client';
-import React, {
-  createContext,
-  useContext,
-  RefObject,
-  useCallback,
-  useMemo,
-} from 'react';
-import { NativeModules, findNodeHandle, Platform } from 'react-native';
-
-const { StreamVideoReactNative } = NativeModules;
+import type { RefObject } from 'react';
+import type React from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
+import { findNodeHandle, Platform } from 'react-native';
+import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
 
 type ScreenshotIosContextType = {
   register: (
@@ -103,7 +98,10 @@ export const ScreenshotIosContextProvider = ({
         }
 
         // Take the snapshot using our native module
-        const base64Image = await StreamVideoReactNative.captureRef(tag, {});
+        const base64Image = await NativeStreamVideoReactNative.captureRef(
+          tag,
+          {},
+        );
 
         return base64Image;
       } catch (error) {

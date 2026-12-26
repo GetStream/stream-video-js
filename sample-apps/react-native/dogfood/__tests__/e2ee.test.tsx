@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { act, cleanupAsync, renderAsync } from '@testing-library/react-native';
 import {
   type Call,
@@ -23,9 +23,7 @@ jest.mock(
     CallingState: { LEFT: 'left' },
     useCall: () => mockCall,
     useI18n: () => ({ t: (key: string) => key }),
-    useCallStateHooks: () => ({
-      useCallCallingState: () => mockCall.state.callingState,
-    }),
+    useCallCallingState: () => mockCall.state.callingState,
   }),
   { virtual: true },
 );

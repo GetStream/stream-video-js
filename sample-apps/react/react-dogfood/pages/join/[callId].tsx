@@ -1,11 +1,8 @@
-import {
-  StreamVideo,
-  StreamVideoClient,
-  User,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoClient, User } from '@stream-io/video-react-sdk';
+import { StreamVideo } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
-import { TranslationLanguages } from 'stream-chat';
+import type { TranslationLanguage } from 'stream-chat';
 
 import { CallScope } from '../../components/CallScope';
 import { LobbyE2EEContext } from '../../context/LobbyE2EEContext';
@@ -17,10 +14,8 @@ import { useSettings } from '../../context/SettingsContext';
 import { getClient } from '../../helpers/client';
 import { useCreateStreamChatClient, useLobbyCall } from '../../hooks';
 import { useGleap } from '../../hooks/useGleap';
-import {
-  getServerSideCredentialsPropsWithOptions,
-  ServerSideCredentialsProps,
-} from '../../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsPropsWithOptions } from '../../lib/getServerSideCredentialsProps';
 import appTranslations from '../../translations';
 
 const CallRoom = (props: ServerSideCredentialsProps) => {
@@ -34,7 +29,6 @@ const CallRoom = (props: ServerSideCredentialsProps) => {
   const coordinatorUrl = useLocalCoordinator
     ? 'http://localhost:3030'
     : (router.query['coordinator_url'] as string | undefined);
-  const useLegacyFilters = router.query['useLegacyFilters'] === 'true';
 
   const { apiKey, userToken, user, gleapApiKey } = props;
 
@@ -69,7 +63,7 @@ const CallRoom = (props: ServerSideCredentialsProps) => {
     userData: {
       id: '!anon',
       ...(user as Omit<User, 'type' | 'push_notifications'>),
-      language: user.language as TranslationLanguages | undefined,
+      language: user.language as TranslationLanguage | undefined,
     },
   });
 
@@ -112,7 +106,7 @@ const CallRoom = (props: ServerSideCredentialsProps) => {
             <br />
             It may have already ended, or the call ID is incorrect.
             <button
-              className="rd__button rd__button--secondary rd__button--large rd__call-not-found-button"
+              className="rd__button rd__button--secondary rd__button--large"
               onClick={() => {
                 router.push('/');
               }}
@@ -135,7 +129,6 @@ const CallRoom = (props: ServerSideCredentialsProps) => {
         <CallScope
           call={call}
           chatClient={chatClient}
-          useLegacyFilters={useLegacyFilters}
           segmentationModel={segmentationModel}
         />
       </LobbyE2EEContext.Provider>

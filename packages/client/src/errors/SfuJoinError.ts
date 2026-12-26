@@ -1,4 +1,4 @@
-import { Error as SfuErrorEvent } from '../gen/video/sfu/event/events';
+import type { Error as SfuErrorEvent } from '../gen/video/sfu/event/events';
 import {
   ErrorCode,
   WebsocketReconnectStrategy,

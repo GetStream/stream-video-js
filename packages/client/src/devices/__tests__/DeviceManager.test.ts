@@ -7,23 +7,29 @@ import { ClientEventReporter } from '../../reporting';
 import { CallingState, ClientState } from '../../store';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LocalStorageMock, MockTrack } from './mocks';
 import {
   createLocalStorageMock,
   emitDeviceIds,
-  LocalStorageMock,
+  mockAudioStream,
   mockBrowserPermission,
   mockCall,
   mockDeviceIds$,
-  MockTrack,
   mockVideoDevices,
   mockVideoStream,
 } from './mocks';
 import { DeviceManager } from '../DeviceManager';
-import { DeviceManagerState } from '../DeviceManagerState';
+import {
+  DeviceManagerState,
+  type InputDeviceStatus,
+} from '../DeviceManagerState';
 import { firstValueFrom, of } from 'rxjs';
 import { TrackType } from '../../gen/video/sfu/models/models';
 import { PermissionsContext } from '../../permissions';
 import { defaultDeviceId, readPreferences } from '../devicePersistence';
+import { promiseWithResolvers } from '../../helpers/promise';
+import { setCurrentValue } from '../../store/rxUtils';
+import { sharedAudioContext } from '../../helpers/SharedAudioContext';
 
 vi.mock('../../reporting/ClientEventReporter', () => ({
   ClientEventReporter: vi.fn(function () {
@@ -66,6 +72,7 @@ class TestInputMediaDeviceManager extends DeviceManager<TestInputMediaDeviceMana
   constructor(
     call: Call,
     devicePersistence = { enabled: false, storageKey: '' },
+    trackType: TrackType = TrackType.VIDEO,
   ) {
     super(
       call,
@@ -73,7 +80,7 @@ class TestInputMediaDeviceManager extends DeviceManager<TestInputMediaDeviceMana
         'stop-tracks',
         mockBrowserPermission,
       ),
-      TrackType.VIDEO,
+      trackType,
       devicePersistence,
     );
   }
@@ -173,6 +180,175 @@ describe('Device Manager', () => {
     expect(manager.stopPublishStream).toHaveBeenCalled();
     expect(manager.state.mediaStream).toBeUndefined();
     expect(manager.state.status).toBe('disabled');
+  });
+
+  it('disable device - while reconnecting stops publishing', async () => {
+    const call = manager['call'];
+    call.state.setCallingState(CallingState.JOINED);
+    await manager.enable();
+    call.state.setCallingState(CallingState.RECONNECTING);
+
+    await manager.disable(true);
+
+    expect(manager.stopPublishStream).toHaveBeenCalled();
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(manager.state.status).toBe('disabled');
+  });
+
+  it('enable device - releases the captured stream when publishing fails', async () => {
+    manager['call'].state.setCallingState(CallingState.JOINED);
+    const stream = mockVideoStream();
+    manager.getStream.mockResolvedValueOnce(stream);
+    const filterStream = mockVideoStream();
+    const stopFilter = vi.fn();
+    await manager.registerFilter(() => ({
+      output: Promise.resolve(filterStream),
+      stop: stopFilter,
+    })).registered;
+    const error = new Error('Publisher is not initialized');
+    manager.publishStream.mockRejectedValueOnce(error);
+
+    await expect(manager.enable()).rejects.toBe(error);
+
+    expect(stream.getTracks()[0].readyState).toBe('ended');
+    expect(filterStream.getTracks()[0].readyState).toBe('ended');
+    expect(stopFilter).toHaveBeenCalled();
+    expect(manager.state.mediaStream).toBeUndefined();
+    expect(manager.state.status).not.toBe('enabled');
+  });
+
+  it('enable device - reports the publish failure when releasing fails', async () => {
+    manager['call'].state.setCallingState(CallingState.JOINED);
+    const stopFilter = vi.fn();
+    await manager.registerFilter(() => ({
+      output: Promise.resolve(mockVideoStream()),
+      stop: stopFilter,
+    })).registered;
+    // @ts-expect-error private method
+    vi.spyOn(manager, 'stopActiveVirtualSession').mockRejectedValue(
+      new Error('virtual device failed to stop'),
+    );
+    const error = new Error('Publisher is not initialized');
+    manager.publishStream.mockRejectedValueOnce(error);
+
+    await expect(manager.enable()).rejects.toBe(error);
+
+    expect(stopFilter).toHaveBeenCalled();
+  });
+
+  it('enable device - keeps a reused stream paused when publishing fails', async () => {
+    const pausing = new TestInputMediaDeviceManager(manager['call']);
+    Object.assign(pausing.state, { disableMode: 'disable-tracks' });
+    await pausing.enable();
+    await pausing.disable();
+    const stream = pausing.state.mediaStream!;
+    expect(stream.getTracks()[0].enabled).toBe(false);
+    pausing['call'].state.setCallingState(CallingState.JOINED);
+    const error = new Error('negotiation failed');
+    pausing.publishStream.mockRejectedValueOnce(error);
+
+    await expect(pausing.enable()).rejects.toBe(error);
+
+    expect(pausing.state.mediaStream).toBe(stream);
+    expect(stream.getTracks()[0].readyState).toBe('live');
+    expect(stream.getTracks()[0].enabled).toBe(false);
+    expect(pausing.state.status).toBe('disabled');
+  });
+
+  describe('syncPublishedStream', () => {
+    let isPublishing: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      isPublishing = vi.fn(() => false);
+      // @ts-expect-error partial data
+      manager['call'].publisher = { isPublishing };
+    });
+
+    it('publishes a stream enabled while reconnecting', async () => {
+      const call = manager['call'];
+      call.state.setCallingState(CallingState.RECONNECTING);
+      await manager.enable();
+      expect(manager.publishStream).not.toHaveBeenCalled();
+
+      call.state.setCallingState(CallingState.JOINED);
+      await manager.syncPublishedStream();
+      await manager.syncPublishedStream();
+
+      expect(manager.publishStream).toHaveBeenCalledTimes(1);
+      expect(manager.publishStream).toHaveBeenCalledWith(
+        manager.state.mediaStream,
+      );
+    });
+
+    it('does not publish again a stream the app stopped publishing', async () => {
+      await manager.enable();
+      vi.mocked(manager.publishStream).mockClear();
+
+      await manager.syncPublishedStream();
+
+      expect(manager.publishStream).not.toHaveBeenCalled();
+    });
+
+    it('does not publish a stream disabled again before the sync', async () => {
+      const call = manager['call'];
+      call.state.setCallingState(CallingState.RECONNECTING);
+      await manager.enable();
+      await manager.disable();
+
+      call.state.setCallingState(CallingState.JOINED);
+      await manager.syncPublishedStream();
+
+      expect(manager.publishStream).not.toHaveBeenCalled();
+    });
+
+    it('does not publish without the permission to', async () => {
+      const call = manager['call'];
+      call.state.setCallingState(CallingState.RECONNECTING);
+      await manager.enable();
+      vi.mocked(call.permissionsContext.canPublish).mockReturnValue(false);
+
+      call.state.setCallingState(CallingState.JOINED);
+      await manager.syncPublishedStream();
+
+      expect(manager.publishStream).not.toHaveBeenCalled();
+    });
+
+    it('does nothing while the call is not joined', async () => {
+      manager['call'].state.setCallingState(CallingState.RECONNECTING);
+      await manager.enable();
+
+      await manager.syncPublishedStream();
+
+      expect(manager.publishStream).not.toHaveBeenCalled();
+    });
+  });
+
+  it('clears a startup error when disabling an already disabled device', async () => {
+    await manager.disable();
+    const error = new Error('Camera failed to start');
+    manager.getStream.mockRejectedValueOnce(error);
+
+    await expect(manager.enable()).rejects.toThrow(error);
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.error).toBe(error);
+
+    await manager.disable();
+
+    expect(manager.state.error).toBeUndefined();
+  });
+
+  it('clears a pending startup error when the queued disable completes', async () => {
+    const { promise, reject } = promiseWithResolvers<MediaStream>();
+    const error = new Error('Camera failed to start');
+    manager.getStream.mockReturnValueOnce(promise);
+
+    const enabling = expect(manager.enable()).rejects.toThrow(error);
+    const disabling = manager.disable();
+    reject(error);
+    await Promise.all([enabling, disabling]);
+
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.error).toBeUndefined();
   });
 
   it('toggle device', async () => {
@@ -306,6 +482,103 @@ describe('Device Manager', () => {
     await expect(manager.select(deviceId)).rejects.toThrow(failure);
 
     expect(manager.state.selectedDevice).toBe(previousDevice);
+  });
+
+  it('re-enables the previous device when a switch fails', async () => {
+    await manager.enable();
+    const previousDevice = manager.state.selectedDevice;
+    const failure = new Error('NotReadableError');
+    manager.getStream.mockRejectedValueOnce(failure);
+
+    await expect(manager.select(mockVideoDevices[1].deviceId)).rejects.toThrow(
+      failure,
+    );
+
+    expect(manager.state.selectedDevice).toBe(previousDevice);
+    expect(manager.state.status).toBe('enabled');
+    expect(manager.state.optimisticStatus).toBe('enabled');
+    expect(manager.state.mediaStream).toBeDefined();
+  });
+
+  it('re-enables the previous device when the switch started while enabling', async () => {
+    const enabling = manager.enable();
+    manager.getStream.mockResolvedValueOnce(mockVideoStream());
+    manager.getStream.mockRejectedValueOnce(new Error('NotReadableError'));
+    const switching = manager.select(mockVideoDevices[1].deviceId);
+    await Promise.allSettled([enabling, switching]);
+
+    expect(manager.state.status).toBe('enabled');
+  });
+
+  it('stays disabled when the previous device also fails', async () => {
+    await manager.enable();
+    const failure = new Error('NotReadableError');
+    manager.getStream.mockRejectedValue(failure);
+
+    await expect(manager.select(mockVideoDevices[1].deviceId)).rejects.toThrow(
+      failure,
+    );
+
+    expect(manager.state.status).toBe('disabled');
+  });
+
+  // Call tells a released mic from a restart by the pending status while the
+  // stream is cleared (the iOS silent audio element is replaced on release)
+  describe('pending status while the stream is cleared', () => {
+    const recordClearedStreams = () => {
+      const statuses: InputDeviceStatus[] = [];
+      const subscription = manager.state.mediaStream$.subscribe((stream) => {
+        if (!stream) statuses.push(manager.state.optimisticStatus);
+      });
+      return { statuses, stop: () => subscription.unsubscribe() };
+    };
+
+    it('is disabled on a disable', async () => {
+      await manager.enable();
+      const { statuses, stop } = recordClearedStreams();
+
+      await manager.disable();
+
+      expect(statuses).toEqual(['disabled']);
+      stop();
+    });
+
+    it('stays enabled on a restart', async () => {
+      await manager.enable();
+      const { statuses, stop } = recordClearedStreams();
+
+      await manager['applySettingsToStream']();
+
+      expect(statuses).toEqual(['enabled']);
+      expect(manager.state.mediaStream).toBeDefined();
+      expect(manager.state.optimisticStatus).toBe('enabled');
+      stop();
+    });
+
+    it('ends disabled when the restarted stream fails to start', async () => {
+      await manager.enable();
+      manager.getStream.mockRejectedValueOnce(new Error('NotReadableError'));
+
+      await expect(manager['applySettingsToStream']()).rejects.toThrow();
+
+      expect(manager.state.mediaStream).toBeUndefined();
+      expect(manager.state.optimisticStatus).toBe('disabled');
+    });
+  });
+
+  it('does not re-enable a device that was disabled before the switch', async () => {
+    vi.spyOn(manager, 'enable');
+    await manager.select(mockVideoDevices[1].deviceId);
+    expect(manager.enable).not.toHaveBeenCalled();
+  });
+
+  it('does not re-enable when another status change is pending', async () => {
+    await manager.enable();
+    manager.getStream.mockRejectedValueOnce(new Error('NotReadableError'));
+    const switching = manager.select(mockVideoDevices[1].deviceId);
+    const disabling = manager.disable();
+    await Promise.allSettled([switching, disabling]);
+    expect(manager.state.status).toBe('disabled');
   });
 
   it('should stop the active session and clear selection on unregister', async () => {
@@ -701,6 +974,542 @@ describe('Device Manager', () => {
       expect(oldTrack.eventHandlers['mute']).toBeUndefined();
       expect(oldTrack.eventHandlers['unmute']).toBeUndefined();
       expect(oldTrack.eventHandlers['ended']).toBeUndefined();
+    });
+
+    describe('recovery after an interruption ends the track', () => {
+      const IPHONE_UA =
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+      const userAgent = Object.getOwnPropertyDescriptor(
+        window.navigator,
+        'userAgent',
+      );
+      const setUserAgent = (ua: string) => {
+        Object.defineProperty(window.navigator, 'userAgent', {
+          configurable: true,
+          get: () => ua,
+        });
+      };
+      const endTrack = async (track: MockTrack) => {
+        await (track.eventHandlers['ended'] as Function)();
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        setUserAgent(IPHONE_UA);
+        manager.resumeAfterInterruption = true;
+      });
+
+      afterEach(() => {
+        manager.dispose();
+        vi.useRealTimers();
+        if (userAgent) {
+          Object.defineProperty(window.navigator, 'userAgent', userAgent);
+        } else {
+          // @ts-expect-error drops the override, restoring the prototype getter
+          delete window.navigator.userAgent;
+        }
+      });
+
+      it('re-enables the device after a track ends while interrupted on iOS', async () => {
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        expect(manager.state.status).toBe('disabled');
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(manager.state.status).toBe('enabled');
+        expect(manager.getStream).toHaveBeenCalledTimes(2);
+      });
+
+      it('stays disabled unless resumeAfterInterruption is turned on', async () => {
+        manager.resumeAfterInterruption = false;
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      const setExtraOpts = (extraOpts: Record<string, unknown>) => {
+        setCurrentValue(manager['call'].state['settingsSubject'], {
+          extra_opts: extraOpts,
+        } as any);
+      };
+
+      it('resumes when neither the app nor the call settings set it', async () => {
+        manager.resumeAfterInterruption = undefined;
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(manager.state.status).toBe('enabled');
+      });
+
+      it('lets the call settings turn it off when the app has not set it', async () => {
+        manager.resumeAfterInterruption = undefined;
+        setExtraOpts({ video: { resume_after_interruption: false } });
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('ignores the call settings of the other device kind', async () => {
+        manager.resumeAfterInterruption = undefined;
+        setExtraOpts({ audio: { resume_after_interruption: false } });
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(manager.state.status).toBe('enabled');
+      });
+
+      it('lets the app turn it off against the call settings', async () => {
+        manager.resumeAfterInterruption = false;
+        setExtraOpts({ video: { resume_after_interruption: true } });
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+      });
+
+      it('leaves the choice to the call settings by default', () => {
+        const streamClient = new StreamClient('abc123');
+        const fresh = new TestInputMediaDeviceManager(
+          new Call({
+            id: '',
+            type: '',
+            streamClient,
+            videoApi: new VideoApi(new ApiClient(streamClient)),
+            clientEventReporter: new ClientEventReporter({ streamClient }),
+            clientState: new ClientState(),
+          }),
+        );
+        expect(fresh.resumeAfterInterruption).toBeUndefined();
+        fresh.dispose();
+      });
+
+      it('stays disabled when the track ends without an interruption', async () => {
+        await manager.enable();
+        await endTrack(currentTrack());
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+      });
+
+      it('stays disabled outside iOS', async () => {
+        setUserAgent(
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        );
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+      });
+
+      it('does not recover after an explicit disable', async () => {
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        await manager.disable();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('enables the device when the user toggles it during the wait', async () => {
+        const hidden = vi
+          .spyOn(document, 'hidden', 'get')
+          .mockReturnValue(true);
+        await manager.enable();
+        await endTrack(currentTrack());
+        await vi.advanceTimersByTimeAsync(1000);
+        hidden.mockReturnValue(false);
+
+        // a tap on the toggle button while the recovery waits
+        await manager.toggle();
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(manager.state.status).toBe('enabled');
+        hidden.mockRestore();
+      });
+
+      it('does not recover after the manager is disposed', async () => {
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        manager.dispose();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('stays disabled after 3 failed attempts', async () => {
+        await manager.enable();
+        const track = currentTrack();
+        await fireOn(track, 'mute');
+        await endTrack(track);
+        manager.getStream.mockRejectedValue(new Error('NotReadableError'));
+
+        await vi.advanceTimersByTimeAsync(20_000);
+
+        expect(manager.getStream).toHaveBeenCalledTimes(4);
+        expect(manager.state.status).toBe('disabled');
+        expect(manager.state.optimisticStatus).toBe('disabled');
+      });
+
+      it('waits for the page to become visible again', async () => {
+        const hidden = vi
+          .spyOn(document, 'hidden', 'get')
+          .mockReturnValue(true);
+        await manager.enable();
+        await endTrack(currentTrack());
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.state.status).toBe('disabled');
+
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(manager.state.status).toBe('enabled');
+        hidden.mockRestore();
+      });
+    });
+
+    describe('recovery of a track that stays muted after an interruption', () => {
+      const IPHONE_UA =
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+      const userAgent = Object.getOwnPropertyDescriptor(
+        window.navigator,
+        'userAgent',
+      );
+      const setUserAgent = (ua: string) => {
+        Object.defineProperty(window.navigator, 'userAgent', {
+          configurable: true,
+          get: () => ua,
+        });
+      };
+      const setMuted = (track: MockTrack, muted: boolean) => {
+        (track as { muted?: boolean }).muted = muted;
+      };
+      // the system mutes the track and doesn't unmute it after Siri
+      const muteBySystem = async (track: MockTrack) => {
+        setMuted(track, true);
+        await fireOn(track, 'mute');
+      };
+
+      let interruptionListeners: Set<(interrupted: boolean) => void>;
+      const endInterruption = () =>
+        interruptionListeners.forEach((listener) => listener(false));
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        setUserAgent(IPHONE_UA);
+        manager.resumeAfterInterruption = true;
+        interruptionListeners = new Set();
+        vi.spyOn(sharedAudioContext, 'watchInterruptions').mockImplementation(
+          (listener) => {
+            interruptionListeners.add(listener);
+            return () => interruptionListeners.delete(listener);
+          },
+        );
+      });
+
+      afterEach(() => {
+        manager.dispose();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+        if (userAgent) {
+          Object.defineProperty(window.navigator, 'userAgent', userAgent);
+        } else {
+          // @ts-expect-error drops the override, restoring the prototype getter
+          delete window.navigator.userAgent;
+        }
+      });
+
+      it('restarts the stream once the interruption ends, keeping the device enabled', async () => {
+        await manager.enable();
+        const statuses: (string | undefined)[] = [];
+        const subscription = manager.state.status$.subscribe((s) =>
+          statuses.push(s),
+        );
+        const track = currentTrack();
+        await muteBySystem(track);
+        expect(isInterrupted()).toBe(true);
+
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(499);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(manager.getStream).toHaveBeenCalledTimes(2);
+        expect(currentTrack()).not.toBe(track);
+        expect(track.readyState).toBe('ended');
+        expect(manager.state.status).toBe('enabled');
+        expect(statuses).not.toContain('disabled');
+        expect(isInterrupted()).toBe(false);
+        expect(manager.publishStream).toHaveBeenCalledTimes(2);
+        subscription.unsubscribe();
+      });
+
+      it('leaves a track the system unmuted by itself', async () => {
+        await manager.enable();
+        const track = currentTrack();
+        await muteBySystem(track);
+        setMuted(track, false);
+        await fireOn(track, 'unmute');
+
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+        expect(currentTrack()).toBe(track);
+      });
+
+      it('restarts a track that starts muted', async () => {
+        // enabled during an interruption: the track is muted from the start
+        const stream = mockVideoStream();
+        setMuted(stream.getTracks()[0] as MockTrack, true);
+        manager.getStream.mockResolvedValueOnce(stream);
+        await manager.enable();
+        expect(isInterrupted()).toBe(true);
+
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(manager.getStream).toHaveBeenCalledTimes(2);
+        expect(manager.state.status).toBe('enabled');
+      });
+
+      it('does not restart during a new interruption', async () => {
+        await manager.enable();
+        await muteBySystem(currentTrack());
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(300);
+        // Siri starts again within the grace period
+        interruptionListeners.forEach((listener) => listener(true));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+        expect(manager.state.status).toBe('enabled');
+      });
+
+      it('restarts when the page becomes visible after the interruption ended', async () => {
+        await manager.enable();
+        await muteBySystem(currentTrack());
+        // the interruption ends while the page is in the background
+        const hidden = vi
+          .spyOn(document, 'hidden', 'get')
+          .mockReturnValue(true);
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(manager.getStream).toHaveBeenCalledTimes(2);
+        expect(manager.state.status).toBe('enabled');
+        hidden.mockRestore();
+      });
+
+      it('does not restart on return to the page without an end of an interruption', async () => {
+        await manager.enable();
+        await muteBySystem(currentTrack());
+        // e.g. another app holds the camera while the page is visible
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('stays muted unless resumeAfterInterruption is turned on', async () => {
+        manager.resumeAfterInterruption = false;
+        await manager.enable();
+        await muteBySystem(currentTrack());
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+        expect(isInterrupted()).toBe(true);
+      });
+
+      it('stays muted outside iOS', async () => {
+        setUserAgent(
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+        );
+        await manager.enable();
+        await muteBySystem(currentTrack());
+        endInterruption();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(manager.getStream).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('a microphone muted at the end of an interruption', () => {
+      const IPHONE_UA =
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+      const userAgent = Object.getOwnPropertyDescriptor(
+        window.navigator,
+        'userAgent',
+      );
+      const setUserAgent = (ua: string) => {
+        Object.defineProperty(window.navigator, 'userAgent', {
+          configurable: true,
+          get: () => ua,
+        });
+      };
+
+      let mic: TestInputMediaDeviceManager;
+      let release: ReturnType<typeof vi.fn>;
+      let acquire: ReturnType<typeof vi.spyOn>;
+      let interruptionListeners: Set<(interrupted: boolean) => void>;
+      const micTrack = () =>
+        mic.state.mediaStream?.getAudioTracks()[0] as MockTrack;
+      const setMicMuted = async (muted: boolean) => {
+        (micTrack() as { muted?: boolean }).muted = muted;
+        await fireOn(micTrack(), muted ? 'mute' : 'unmute');
+      };
+      // Siri mutes the microphone and is gone while it is still muted. Then
+      // another capture starting (e.g. the camera) makes WebKit unmute it.
+      const interruptAndUnmuteLate = async () => {
+        await setMicMuted(true);
+        interruptionListeners.forEach((listener) => listener(true));
+        interruptionListeners.forEach((listener) => listener(false));
+        await vi.advanceTimersByTimeAsync(300);
+        await setMicMuted(false);
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        setUserAgent(IPHONE_UA);
+        mic = new TestInputMediaDeviceManager(
+          manager['call'],
+          { enabled: false, storageKey: '' },
+          TrackType.AUDIO,
+        );
+        mic.resumeAfterInterruption = true;
+        mic.getStream.mockImplementation(() =>
+          Promise.resolve(mockAudioStream()),
+        );
+        mic.state.getDeviceIdFromStream.mockImplementation(
+          (stream: MediaStream) =>
+            stream.getAudioTracks()[0].getSettings().deviceId,
+        );
+        release = vi.fn();
+        acquire = vi
+          .spyOn(sharedAudioContext, 'acquire')
+          .mockReturnValue({ context: {} as AudioContext, release });
+        interruptionListeners = new Set();
+        vi.spyOn(sharedAudioContext, 'watchInterruptions').mockImplementation(
+          (listener) => {
+            interruptionListeners.add(listener);
+            return () => interruptionListeners.delete(listener);
+          },
+        );
+      });
+
+      afterEach(() => {
+        mic.dispose();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+        if (userAgent) {
+          Object.defineProperty(window.navigator, 'userAgent', userAgent);
+        } else {
+          // @ts-expect-error drops the override, restoring the prototype getter
+          delete window.navigator.userAgent;
+        }
+      });
+
+      it('replaces it even when it is unmuted before the check', async () => {
+        await mic.enable();
+        const track = micTrack();
+        await interruptAndUnmuteLate();
+        await vi.advanceTimersByTimeAsync(199);
+        expect(mic.getStream).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(mic.getStream).toHaveBeenCalledTimes(2);
+        expect(micTrack()).not.toBe(track);
+        expect(mic.state.status).toBe('enabled');
+      });
+
+      it('leaves a microphone unmuted by the end of the interruption', async () => {
+        await mic.enable();
+        await setMicMuted(true);
+        interruptionListeners.forEach((listener) => listener(true));
+        await setMicMuted(false);
+        interruptionListeners.forEach((listener) => listener(false));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mic.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the shared audio context while enabled, across a restart', async () => {
+        await mic.enable();
+        expect(acquire).toHaveBeenCalledTimes(1);
+        await interruptAndUnmuteLate();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(mic.getStream).toHaveBeenCalledTimes(2);
+        expect(release).not.toHaveBeenCalled();
+
+        await mic.disable();
+        expect(release).toHaveBeenCalledTimes(1);
+      });
+
+      it('does nothing unless resumeAfterInterruption is turned on', async () => {
+        mic.resumeAfterInterruption = false;
+        await mic.enable();
+        await interruptAndUnmuteLate();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mic.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('restarts once resumeAfterInterruption is turned on after the microphone', async () => {
+        mic.resumeAfterInterruption = false;
+        await mic.enable();
+        mic.resumeAfterInterruption = true;
+        await interruptAndUnmuteLate();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(mic.getStream).toHaveBeenCalledTimes(2);
+      });
+
+      it('watches again when re-enabled with its tracks kept', async () => {
+        Object.assign(mic.state, { disableMode: 'disable-tracks' });
+        await mic.enable();
+        await mic.disable();
+        await mic.enable();
+        expect(mic.getStream).toHaveBeenCalledTimes(1);
+        await interruptAndUnmuteLate();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(mic.getStream).toHaveBeenCalledTimes(2);
+      });
+
+      it('is off outside iOS', async () => {
+        setUserAgent(
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+        );
+        await mic.enable();
+        await interruptAndUnmuteLate();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(acquire).not.toHaveBeenCalled();
+        expect(mic.getStream).toHaveBeenCalledTimes(1);
+      });
+
+      it('is off for the camera', async () => {
+        await manager.enable();
+        expect(acquire).not.toHaveBeenCalled();
+      });
     });
 
     describe('WebKit refreshTrack on unmute (encoder stall workaround)', () => {

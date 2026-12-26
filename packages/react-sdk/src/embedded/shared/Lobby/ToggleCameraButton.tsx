@@ -1,17 +1,12 @@
 import { forwardRef } from 'react';
 
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
-import {
-  Icon,
-  MenuToggle,
-  MenuVisualType,
-  ToggleMenuButtonProps,
-} from '../../../components';
+import { useCameraState } from '@stream-io/video-react-bindings';
+import type { ToggleMenuButtonProps } from '../../../components';
+import { Icon, MenuToggle, MenuVisualType } from '../../../components';
 import { CameraMenuWithBlur } from '../BlurToggleButton/BlurToggleButton';
 
 const ToggleMenuButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleMenuButtonRender(props, ref) {
-    const { useCameraState } = useCallStateHooks();
     const { selectedDevice: selectedCamera, devices: cameras } =
       useCameraState();
 

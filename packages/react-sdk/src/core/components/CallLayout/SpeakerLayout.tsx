@@ -3,28 +3,21 @@ import clsx from 'clsx';
 import { hasScreenShare } from '@stream-io/video-client';
 import {
   useCall,
-  useCallStateHooks,
+  useParticipants,
   useSpeakerLayoutSortPreset,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 
-import {
-  DefaultParticipantViewUI,
-  ParticipantView,
-  ParticipantViewProps,
-} from '../ParticipantView';
+import type { ParticipantViewProps } from '../ParticipantView';
+import { DefaultParticipantViewUI, ParticipantView } from '../ParticipantView';
 import { IconButton } from '../../../components';
 import {
   useDragToScroll,
   useHorizontalScrollPosition,
   useVerticalScrollPosition,
 } from '../../../hooks';
-import {
-  ParticipantFilter,
-  ParticipantPredicate,
-  useFilteredParticipants,
-  useRawRemoteParticipants,
-} from './hooks';
+import type { ParticipantFilter, ParticipantPredicate } from './hooks';
+import { useFilteredParticipants, useRawRemoteParticipants } from './hooks';
 import { useCalculateHardLimit } from '../../hooks/useCalculateHardLimit';
 import { ParticipantsAudio } from '../Audio';
 
@@ -123,7 +116,6 @@ export const SpeakerLayout = ({
   enableDragToScroll = false,
 }: SpeakerLayoutProps) => {
   const call = useCall();
-  const { useParticipants } = useCallStateHooks();
   const allParticipants = useParticipants();
   const remoteParticipants = useRawRemoteParticipants();
   const [participantInSpotlight, ...otherParticipants] =

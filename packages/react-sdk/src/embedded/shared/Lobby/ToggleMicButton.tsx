@@ -1,19 +1,18 @@
 import { forwardRef } from 'react';
 
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useMicrophoneState } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
+import type { ToggleMenuButtonProps } from '../../../components';
 import {
   DeviceSelectorAudioInput,
   DeviceSelectorAudioOutput,
   Icon,
   MenuToggle,
   MenuVisualType,
-  ToggleMenuButtonProps,
 } from '../../../components';
 
 const ToggleMenuButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleMenuButtonRender(props, ref) {
-    const { useMicrophoneState } = useCallStateHooks();
     const { selectedDevice: selectedMic, devices: microphones } =
       useMicrophoneState();
 

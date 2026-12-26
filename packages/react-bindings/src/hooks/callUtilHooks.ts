@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useCall } from '../contexts';
 import { useIsCallRecordingInProgress } from './callStateHooks';
+import type {
+  Call,
+  Comparator,
+  StreamVideoParticipant,
+} from '@stream-io/video-client';
 import {
+  combineComparators,
   hasAudio,
   hasScreenShare,
   hasScreenShareAudio,
   hasVideo,
-  StreamVideoParticipant,
-  Call,
-  combineComparators,
   screenSharing,
   speakerLayoutSortPreset,
-  Comparator,
 } from '@stream-io/video-client';
 
 /**

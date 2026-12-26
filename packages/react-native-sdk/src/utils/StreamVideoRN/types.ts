@@ -1,8 +1,5 @@
-import {
-  type ClientPublishOptions,
-  StreamVideoClient,
-  type Call,
-} from '@stream-io/video-client';
+import type { StreamVideoClient } from '@stream-io/video-client';
+import type { Call, ClientPublishOptions } from '@stream-io/video-client';
 
 export type AndroidChannelConfig = {
   id: string;
@@ -30,7 +27,7 @@ export type NonRingingPushEvent =
  * connections.
  *
  * These hooks are that moment. They run for every ringing path: accepted from the
- * CallKit/Telecom UI, accepted inside the app, and outgoing.
+ * system call UI (CallKit/LiveCommunicationKit/Telecom), accepted inside the app, and outgoing.
  *
  * Register them with {@link StreamVideoRN.setRingingCallLifecycleHooks} at your app's
  * entry point, next to `setPushConfig`. A call accepted from a push notification
@@ -48,7 +45,7 @@ export type RingingCallLifecycleHooks = {
    * A failed join also ends the call, so the `Call` it failed on is finished with -
    * a later attempt happens on a new incoming call or a newly created one.
    *
-   * Keep it fast. On the CallKit accept path it runs inside iOS's accept deadline
+   * Keep it fast. On the system accept path (iOS) it runs inside iOS's accept deadline
    * (roughly 30s before the app is killed) and anything slower than five seconds is
    * treated as a failure. Deriving a key locally is fine; fetching one over the
    * network does not belong here.
@@ -95,10 +92,6 @@ export type StreamVideoConfig = {
    */
   push?: {
     /**
-     * @deprecated Expo is auto-detected; this value is ignored and the property will be removed in a future major version.
-     */
-    isExpo?: boolean;
-    /**
      * The publish options to be used when joining a call from a push notification.
      *
      * @internal
@@ -129,7 +122,9 @@ export type StreamVideoConfig = {
        */
       callsHistory?: boolean;
       /**
-       * Timeout to display an incoming call. When the call is displayed for more than the timeout, the call will be rejected.
+       * iOS: time in ms after which an incoming call that is still unanswered is ended
+       * natively as unanswered (shown as a missed call), including calls reported from
+       * VoIP pushes. Set to 0 to disable.
        * @default 60000 (1 minute)
        */
       displayCallTimeout?: number;
@@ -140,19 +135,26 @@ export type StreamVideoConfig = {
       enableOngoingCalls?: boolean;
       /**
        * When true, ringing pushes that arrive while the app is in the
-       * foreground are not shown by CallKit. The push is still delivered to
+       * foreground are not shown by the system call UI. The push is still delivered to
        * JS, so the app must show its own ringing UI. Background pushes are unaffected.
        * Requires iOS 26.4 or newer version of iOS.
        * @default false
        */
       skipIncomingPushInForeground?: boolean;
       /**
-       * Default audio endpoint for CallKit-managed calls on iOS.
+       * Default audio endpoint for callingx-managed calls on iOS.
        * `'earpiece'` routes voice-only / phone-style calls to the built-in receiver.
-       * Set via `setPushConfig` so it's in place before CallKit's `CXAnswerCallAction`.
+       * Set via `setPushConfig` so it's in place before the system answer action.
        * @default 'speaker'
        */
       defaultDeviceEndpointType?: 'speaker' | 'earpiece';
+      /**
+       * @experimental Use Apple LiveCommunicationKit (iOS 17.4+) instead of CallKit for the system call UI.
+       * Defaults to false. On iOS versions below 17.4 CallKit is used.
+       * Read once per app launch: a change takes effect on the next launch.
+       * @default false
+       */
+      useLiveCommunicationKit?: boolean;
     };
     android?: {
       /**
@@ -203,6 +205,13 @@ export type StreamVideoConfig = {
        */
       skipIncomingPushInForeground?: boolean;
       /**
+       * Enable calls history. When enabled, the call will be added to the system call log.
+       * Requires Android 16 QPR2 (API 36.1) or newer and a dialer that shows VoIP calls;
+       * no-op on older versions. Tapping a call log entry opens the app.
+       * @default false
+       */
+      callsHistory?: boolean;
+      /**
        * Default audio endpoint for Telecom-managed calls on Android.
        * @default 'speaker'
        */
@@ -243,10 +252,6 @@ export type StreamVideoConfig = {
        * The texts shown in the notification to keep call alive in the background
        */
       notificationTexts: KeepAliveAndroidNotificationTexts;
-      /**
-       * The task to run in the foreground service.
-       */
-      taskToRun: (call: Call) => Promise<void>;
     };
   };
 };

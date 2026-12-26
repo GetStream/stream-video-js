@@ -2,9 +2,9 @@ import { vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { CallingState, CallState } from '../../store';
 import { OwnCapability } from '../../gen/coordinator';
-import { Call } from '../../Call';
+import type { Call } from '../../Call';
 import { of, ReplaySubject } from 'rxjs';
-import { BrowserPermission } from '../BrowserPermission';
+import type { BrowserPermission } from '../BrowserPermission';
 import { Tracer } from '../../stats';
 
 export const mockVideoDevices = [
@@ -126,6 +126,9 @@ export const mockCall = (): Partial<Call> => {
     hasMediaEngine: true,
     publish: vi.fn(),
     stopPublish: vi.fn(),
+    permissionsContext: fromPartial({
+      canPublish: vi.fn(() => true),
+    }),
     streamClient: fromPartial({
       dispatchEvent: vi.fn(),
     }),
@@ -154,6 +157,7 @@ export const mockAudioStream = () => {
     label: mockAudioDevices[0].label,
     enabled: true,
     readyState: 'live',
+    clone: () => mockAudioStream().getAudioTracks()[0],
     stop: () => {
       track.readyState = 'ended';
     },
@@ -237,7 +241,7 @@ export const mockScreenShareStream = (includeAudio: boolean = true) => {
       enabled: true,
       readyState: 'live',
       stop: () => {
-        track.readyState = 'ended';
+        audioTrack.readyState = 'ended';
       },
       addEventListener: (
         event: string,
@@ -246,7 +250,7 @@ export const mockScreenShareStream = (includeAudio: boolean = true) => {
         audioTrack.eventHandlers[event] = handler;
       },
       removeEventListener(type: string) {
-        delete track.eventHandlers[type];
+        delete audioTrack.eventHandlers[type];
       },
     };
     tracks.push(audioTrack);
@@ -295,5 +299,6 @@ export const emitDeviceIds = (values: MediaDeviceInfo[]) => {
 export const mockBrowserPermission = {
   asObservable: () => of(true),
   asStateObservable: () => of('prompt'),
+  asIsBlockedObservable: () => of(false),
   getIsPromptingObservable: () => of(false),
 } as BrowserPermission;

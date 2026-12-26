@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import type { CallClosedCaption } from '@stream-io/video-react-sdk';
 import {
-  CallClosedCaption,
   CompositeButton,
   Icon,
   OwnCapability,
   useCall,
-  useCallStateHooks,
+  useCallClosedCaptions,
+  useCallSettings,
+  useHasPermissions,
+  useIsCallCaptioningInProgress,
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
@@ -13,8 +16,6 @@ import { useAppI18n } from '../hooks/useAppI18n';
 export const ToggleClosedCaptionsButton = () => {
   const call = useCall();
   const { t } = useAppI18n();
-  const { useCallSettings, useIsCallCaptioningInProgress, useHasPermissions } =
-    useCallStateHooks();
   const settings = useCallSettings();
   const isCaptioned = useIsCallCaptioningInProgress();
   const canStart = useHasPermissions(OwnCapability.START_CLOSED_CAPTIONS_CALL);
@@ -53,7 +54,6 @@ export const ToggleClosedCaptionsButton = () => {
 };
 
 export const ClosedCaptions = () => {
-  const { useCallClosedCaptions } = useCallStateHooks();
   const closedCaptions = useCallClosedCaptions();
   return (
     <div className="rd__closed-captions">
@@ -87,7 +87,7 @@ const ClosedCaptionList = (props: { queue: CallClosedCaption[] }) => {
   return queue.map(({ user, text, start_time }) => (
     <p className="rd__closed-captions__line" key={`${user.id}-${start_time}`}>
       <span className="rd__closed-captions__speaker">{user.name}:</span>
-      <span className="rd__closed-captions__text">{text}</span>
+      <span>{text}</span>
     </p>
   ));
 };

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { videoLoggerSystem } from '@stream-io/video-client';
-import { StreamVideoConfig } from '../StreamVideoRN/types';
+import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import { getCallingxLib } from './libs';
 import { onRingNotificationReceived } from './internal/android';
 
@@ -18,7 +18,7 @@ export function setupAndroidPushEvents(
   const callingx = getCallingxLib();
   callingx.addEventListener('ringCallPushReceived', (params) => {
     logger.debug(`ringCallPushReceived event call_cid: ${params?.call_cid}`);
-    onRingNotificationReceived(params, pushConfig).catch((error) => {
+    onRingNotificationReceived(params).catch((error) => {
       logger.error(`Error in onRingNotificationReceived: ${error}`);
     });
   });

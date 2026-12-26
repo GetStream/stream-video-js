@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import { useState } from 'react';
+import { useCall, useCallCallingState } from '@stream-io/video-react-bindings';
 import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import { CallControlsButton } from './CallControlsButton';
 import { IconWrapper, PhoneDown } from '../../../../icons';
 import { useTheme } from '../../../../contexts/ThemeContext';
+import { ButtonTestIds } from '../../../../constants/TestIds';
 
 /**
  * The props for the Reject Call button.
@@ -20,10 +21,6 @@ type RejectCallButtonProps = {
    * Note: If the `onPressHandler` is passed this handler will not be executed.
    */
   onRejectCallHandler?: (err?: Error) => void;
-  /**
-   * Sets the height, width and border-radius (half the value) of the button.
-   */
-  size?: React.ComponentProps<typeof CallControlsButton>['size'];
   /**
    * Optional: Reason for rejecting the call.
    * Pass a predefined or a custom reason.
@@ -52,7 +49,6 @@ export const RejectCallButton = ({
   disabled = false,
 }: RejectCallButtonProps) => {
   const call = useCall();
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const {
     theme: { rejectCallButton, semantics, components },
@@ -85,6 +81,7 @@ export const RejectCallButton = ({
       onPress={rejectCallHandler}
       color={semantics.buttonDestructiveBg}
       disabled={isLoading || disabled}
+      testID={ButtonTestIds.REJECT_CALL}
       style={rejectCallButton}
     >
       <IconWrapper>

@@ -1,8 +1,12 @@
-import { PropsWithChildren, useEffect } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect } from 'react';
+import type {
+  Comparator,
+  StreamVideoParticipant,
+} from '@stream-io/video-react-sdk';
 import {
   CancelCallButton,
   combineComparators,
-  Comparator,
   conditional,
   DefaultParticipantViewUI,
   dominantSpeaker,
@@ -16,11 +20,10 @@ import {
   screenSharing,
   speaking,
   SpeakingWhileMutedNotification,
-  StreamVideoParticipant,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCall,
-  useCallStateHooks,
+  useParticipants,
   VisibilityState,
 } from '@stream-io/video-react-sdk';
 
@@ -28,7 +31,6 @@ import './SpeakerView.scss';
 
 export const SpeakerView = () => {
   const call = useCall();
-  const { useParticipants } = useCallStateHooks();
   const [participantInSpotlight, ...otherParticipants] = useParticipants();
 
   // determine whether the call is a 1:1 call

@@ -1,7 +1,6 @@
-import React from 'react';
 import Svg, { Mask, Path } from 'react-native-svg';
 
-import { ColorValue } from 'react-native';
+import type { ColorValue } from 'react-native';
 
 type Props = {
   color: ColorValue;

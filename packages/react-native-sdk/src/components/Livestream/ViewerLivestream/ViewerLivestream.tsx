@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../../contexts';
 import {
@@ -10,15 +10,33 @@ import {
   LivestreamLayout as DefaultLivestreamLayout,
   type LivestreamLayoutProps,
 } from '../LivestreamLayout';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
+import {
+  useCall,
+  useCallCallingState,
+  useCallEndedAt,
+  useCallSettings,
+  useCallStartsAt,
+  useHasOngoingScreenShare,
+  useIsCallLive,
+  useOwnCapabilities,
+  useParticipants,
+  usePlaybackType,
+} from '@stream-io/video-react-bindings';
 import {
   FloatingParticipantView as DefaultFloatingParticipantView,
   type FloatingParticipantViewProps,
+  ParticipantVideoFallback,
+  type ParticipantVideoFallbackProps,
+  VideoRenderer,
+  type VideoRendererProps,
 } from '../../Participant';
-import { CallingState, hasVideo } from '@stream-io/video-client';
+import {
+  CallingState,
+  hasVideo,
+  videoLoggerSystem,
+} from '@stream-io/video-client';
 import { CallEndedView } from '../LivestreamPlayer/LivestreamEnded';
 import { ViewerLobby } from './ViewerLobby';
-import { getRNInCallManagerLibNoThrow } from '../../../modules/call-manager/PrevLibDetection';
 import {
   ViewerStatusPanel as DefaultViewerStatusPanel,
   type ViewerStatusPanelProps,
@@ -26,6 +44,7 @@ import {
 import { Z_INDEX } from '../../../constants';
 import { ViewerLivestreamOverlay } from './ViewerLivestreamOverlay';
 import type { Insets } from '../../../theme/types';
+import { HlsVideo } from '../HlsVideo';
 
 /**
  * Props for the ViewerLivestream component.
@@ -60,11 +79,19 @@ export type ViewerLivestreamProps = Omit<
      */
     joinBehavior?: 'asap' | 'live';
     /**
+     * Allows the viewer to watch the livestream over HLS instead of WebRTC.
+     *
+     * @default false
+     */
+    enableHlsPlayback?: boolean;
+    /**
      * Safe-area insets, applied per child rather than to this component's container:
      * the video fills the screen, so padding an enclosing view would letterbox it.
      */
     insets?: Insets;
   };
+
+const logger = videoLoggerSystem.getLogger('ViewerLivestream');
 
 /**
  * The ViewerLivestream component renders the UI for the Viewer's live stream.
@@ -77,22 +104,17 @@ export const ViewerLivestream = ({
   DurationBadge,
   onLeaveStreamHandler,
   joinBehavior,
+  enableHlsPlayback = false,
   insets,
 }: ViewerLivestreamProps) => {
   const call = useCall();
   const {
     theme: { viewerLivestream, primitives },
   } = useTheme();
-  const {
-    useHasOngoingScreenShare,
-    useParticipants,
-    useCallCallingState,
-    useCallEndedAt,
-    useIsCallLive,
-    useOwnCapabilities,
-  } = useCallStateHooks();
   const canJoinLive = useIsCallLive();
   const callingState = useCallCallingState();
+  const playbackType = usePlaybackType();
+  const isHls = playbackType.type === 'hls';
   const endedAt = useCallEndedAt();
   const hasOngoingScreenShare = useHasOngoingScreenShare();
   const [currentSpeaker] = useParticipants();
@@ -103,22 +125,14 @@ export const ViewerLivestream = ({
     currentSpeaker;
   const [hasLeft, setHasLeft] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
 
   const canJoinEarly = useCanJoinEarly();
   const canJoinBackstage =
     useOwnCapabilities()?.includes('join-backstage') ?? false;
 
   const [topViewHeight, setTopViewHeight] = React.useState<number>();
-
-  // Automatically route audio to speaker devices as relevant for watching videos.
-  useEffect(() => {
-    const prevInCallManager = getRNInCallManagerLibNoThrow();
-    if (!prevInCallManager) return;
-    prevInCallManager.start({ media: 'video' });
-    return () => {
-      prevInCallManager.stop();
-    };
-  }, []);
 
   useEffect(() => {
     if (callingState === CallingState.LEFT) {
@@ -133,9 +147,19 @@ export const ViewerLivestream = ({
       (join === 'asap' && canJoinAsap) || (join === 'live' && canJoinLive);
 
     if (call && callingState === CallingState.IDLE && canJoin && !hasLeft) {
-      call.join().catch((error) => {
-        console.error('Failed to join call', error);
-      });
+      logger.debug(
+        `Joining ${call.cid} (enableHlsPlayback: ${enableHlsPlayback})`,
+      );
+      call
+        .join({ enableHlsPlayback })
+        .then(() => {
+          logger.debug(
+            `Joined ${call.cid} over ${call.state.playbackType.type}`,
+          );
+        })
+        .catch((error) => {
+          console.error('Failed to join call', error);
+        });
     }
   }, [
     canJoinLive,
@@ -145,6 +169,7 @@ export const ViewerLivestream = ({
     joinBehavior,
     callingState,
     hasLeft,
+    enableHlsPlayback,
   ]);
 
   if (endedAt != null) {
@@ -158,7 +183,10 @@ export const ViewerLivestream = ({
   if (!canJoinLive || callingState !== CallingState.JOINED) {
     return (
       <View style={[styles.container, viewerLivestream.container]}>
-        <ViewerLobby isLive={canJoinLive} />
+        <ViewerLobby
+          isLive={canJoinLive}
+          enableHlsPlayback={enableHlsPlayback}
+        />
       </View>
     );
   }
@@ -172,7 +200,16 @@ export const ViewerLivestream = ({
       <View
         style={[styles.livestreamLayout, viewerLivestream.livestreamLayout]}
       >
-        {LivestreamLayout && <LivestreamLayout style={{ borderRadius: 0 }} />}
+        {isHls ? (
+          <HlsVideo paused={!isPlaying} muted={isMuted} />
+        ) : (
+          LivestreamLayout && (
+            <LivestreamLayout
+              style={viewerLivestream.videoLayout}
+              VideoRenderer={ViewerVideoRenderer}
+            />
+          )
+        )}
       </View>
       {ViewerLivestreamTopView && (
         <ViewerLivestreamTopView
@@ -185,27 +222,34 @@ export const ViewerLivestream = ({
           style={[styles.topView, { paddingTop: insets?.top }]}
         />
       )}
-      {FloatingParticipantView && floatingParticipant && topViewHeight && (
-        <FloatingParticipantView
-          participant={floatingParticipant}
-          draggableContainerStyle={[
-            StyleSheet.absoluteFill,
-            {
-              top: topViewHeight,
-              bottom: 0,
-            },
-          ]}
-        />
-      )}
+      {FloatingParticipantView &&
+        floatingParticipant &&
+        topViewHeight &&
+        !isHls && (
+          <FloatingParticipantView
+            participant={floatingParticipant}
+            draggableContainerStyle={[
+              StyleSheet.absoluteFill,
+              {
+                top: topViewHeight,
+                bottom: 0,
+              },
+            ]}
+          />
+        )}
       <ViewerLivestreamOverlay
         showControls={showControls}
         setShowControls={(value) => setShowControls(value)}
+        isPlaying={isPlaying}
+        setIsPlaying={setIsPlaying}
         bottomInset={insets?.bottom}
       />
       {ViewerStatusPanel && (
         <ViewerStatusPanel
           showControls={showControls}
           setShowControls={(value) => setShowControls(value)}
+          isMuted={isMuted}
+          setIsMuted={setIsMuted}
           style={[
             styles.viewerStatusPanel,
             viewerLivestream.viewerStatusPanel,
@@ -217,8 +261,30 @@ export const ViewerLivestream = ({
   );
 };
 
+const ViewerVideoRenderer = (props: VideoRendererProps) => {
+  const {
+    theme: {
+      viewerLivestream: { videoRenderer, videoFallback },
+    },
+  } = useTheme();
+
+  const ViewerVideoFallback = useCallback(
+    (fallbackProps: ParticipantVideoFallbackProps) => (
+      <ParticipantVideoFallback {...fallbackProps} style={videoFallback} />
+    ),
+    [videoFallback],
+  );
+
+  return (
+    <VideoRenderer
+      ParticipantVideoFallback={ViewerVideoFallback}
+      {...props}
+      style={videoRenderer}
+    />
+  );
+};
+
 const useCanJoinEarly = () => {
-  const { useCallStartsAt, useCallSettings } = useCallStateHooks();
   const startsAt = useCallStartsAt();
   const settings = useCallSettings();
   const joinAheadTimeSeconds =

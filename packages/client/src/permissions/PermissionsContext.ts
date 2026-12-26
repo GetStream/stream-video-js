@@ -1,4 +1,5 @@
-import { CallSettingsResponse, OwnCapability } from '../gen/coordinator';
+import type { CallSettingsResponse } from '../gen/coordinator';
+import { OwnCapability } from '../gen/coordinator';
 import { TrackType } from '../gen/video/sfu/models/models';
 import { ensureExhausted } from '../helpers/ensureExhausted';
 

@@ -2,7 +2,8 @@ import {
   CompositeButton,
   Icon,
   SfuModels,
-  useCallStateHooks,
+  useCallSettings,
+  useMicrophoneState,
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useCallback } from 'react';
@@ -10,7 +11,6 @@ import { useAppI18n } from '../hooks/useAppI18n';
 
 export const ToggleHiFiButton = () => {
   const { t } = useAppI18n();
-  const { useMicrophoneState, useCallSettings } = useCallStateHooks();
 
   const settings = useCallSettings();
   const allowHiFi = settings?.audio.hifi_audio_enabled ?? false;

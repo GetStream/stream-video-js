@@ -1,10 +1,7 @@
 import { useParams } from 'react-router';
 import { useEffect, useState } from 'react';
-import {
-  Call,
-  CallingState,
-  StreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import type { Call, StreamVideoClient } from '@stream-io/video-react-sdk';
+import { CallingState } from '@stream-io/video-react-sdk';
 import { getURLCredentials } from '../utils/getURLCredentials';
 import { DEFAULT_CALL_TYPE } from '../utils/constants';
 

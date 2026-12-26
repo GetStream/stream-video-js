@@ -26,7 +26,10 @@ const createCall = (kind: Kind = 'ring-option') => {
     apiKey: 'abc',
     // no network from these fixtures: the reporter would otherwise post call
     // telemetry after the test has finished and fail the run on a late log
-    options: { clientEventsReportingEnabled: false, logLevel: 'error' },
+    options: {
+      clientEventsReportingEnabled: false,
+      logOptions: { default: { level: 'error' } },
+    },
   });
   const call =
     kind === 'ring-option'
@@ -70,7 +73,7 @@ beforeEach(() => {
   (globalThis as any).streamRNVideoSDK = {
     ringingCallLifecycle: { beforeJoin, onJoinFailed, onLeave },
     callingX: { joinCall, endCall },
-    callManager: { setup: jest.fn(), start: jest.fn(), stop: jest.fn() },
+    callManager: { start: jest.fn(), stop: jest.fn() },
   };
 });
 

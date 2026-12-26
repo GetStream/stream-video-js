@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import {
-  StyleSheet,
+  Alert,
+  KeyboardAvoidingView,
   PermissionsAndroid,
   Platform,
   ScrollView,
-  KeyboardAvoidingView,
-  Alert,
+  StyleSheet,
 } from 'react-native';
 import { useCalls } from '@stream-io/video-react-native-sdk';
 import * as Notifications from 'expo-notifications';
@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { NavigationHeader } from '../components/NavigationHeader';
 import CreateMeetingCall from '../components/CreateMeetingCall';
 import CreateRingingCall from '../components/CreateRingingCall';
+import JoinLivestream from '../components/JoinLivestream';
 
 export default function CreateCallScreen() {
   useEffect(() => {
@@ -44,11 +45,6 @@ export default function CreateCallScreen() {
     }
   }, [calls]);
 
-  useEffect(() => {
-    if (calls.length === 1) {
-    }
-  }, [calls]);
-
   return (
     <KeyboardAvoidingView
       style={styles.flexedContainer}
@@ -58,6 +54,7 @@ export default function CreateCallScreen() {
       <ScrollView style={styles.createCallContainer}>
         <CreateMeetingCall />
         <CreateRingingCall />
+        <JoinLivestream />
       </ScrollView>
     </KeyboardAvoidingView>
   );

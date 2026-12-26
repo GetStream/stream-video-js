@@ -1,4 +1,5 @@
-import { ComponentType, useEffect, useState } from 'react';
+import type { ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   DefaultParticipantViewUI,
@@ -6,7 +7,8 @@ import {
   IconButton,
   ParticipantView,
   useCall,
-  useCallStateHooks,
+  useLocalParticipant,
+  useParticipants,
   useVerticalScrollPosition,
   Video,
 } from '@stream-io/video-react-sdk';
@@ -16,7 +18,6 @@ export const CallParticipantsScreenView = (props: {
 }) => {
   const { ParticipantViewUI } = props;
   const call = useCall();
-  const { useLocalParticipant, useParticipants } = useCallStateHooks();
   const localParticipant = useLocalParticipant();
   const allParticipants = useParticipants();
   const firstScreenSharingParticipant = allParticipants.find((p) =>
@@ -60,7 +61,6 @@ export const CallParticipantsScreenView = (props: {
             </span>
             <div className="str-video__call-participants-screen-view__wrapper">
               <Video
-                className="str-video__screen-share"
                 participant={firstScreenSharingParticipant}
                 trackType="screenShareTrack"
                 autoPlay

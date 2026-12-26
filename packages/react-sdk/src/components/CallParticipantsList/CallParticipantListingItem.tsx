@@ -1,15 +1,13 @@
 import clsx from 'clsx';
-import { ComponentProps, ComponentType, forwardRef, memo } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
+import { forwardRef, memo } from 'react';
 import { useConnectedUser } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
-import {
-  hasAudio,
-  hasVideo,
-  isPinned,
-  StreamVideoParticipant,
-} from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
+import { hasAudio, hasVideo, isPinned } from '@stream-io/video-client';
 import { IconButton } from '../Button';
-import { MenuToggle, ToggleMenuButtonProps } from '../Menu';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle } from '../Menu';
 import { WithTooltip } from '../Tooltip';
 import { Avatar } from '../Avatar';
 import { ParticipantActionsContextMenu } from '../../core/components/ParticipantView/ParticipantActionsContextMenu';
@@ -131,6 +129,7 @@ const DefaultDisplayName = ({ participant }: DisplayNameProps) => {
 
 const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
   function ToggleButtonRender(props, ref) {
+    const { t } = useI18n();
     return (
       <IconButton
         className="str-video__participant-listing-item__menu-button"
@@ -139,6 +138,7 @@ const ToggleButton = forwardRef<HTMLButtonElement, ToggleMenuButtonProps>(
         variant="secondary"
         ref={ref}
         icon="ellipsis"
+        aria-label={t('participantView.moreOptions.title', 'More options')}
       />
     );
   },

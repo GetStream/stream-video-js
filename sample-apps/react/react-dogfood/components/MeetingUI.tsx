@@ -4,13 +4,14 @@ import {
   LoadingIndicator,
   noopComparator,
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
   useModeration,
 } from '@stream-io/video-react-sdk';
 import Gleap from 'gleap';
 import { useRouter } from 'next/router';
-import { JSX, useCallback, useEffect, useState } from 'react';
-import { StreamChat } from 'stream-chat';
+import type { JSX } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { StreamChat } from 'stream-chat';
 
 import {
   useIsE2EEEnvironment,
@@ -25,16 +26,18 @@ import {
 import { ActiveCall } from './ActiveCall';
 import { DefaultAppHeader } from './DefaultAppHeader';
 import { Feedback } from './Feedback/Feedback';
-import { Lobby, UserMode } from './Lobby';
-import { getRandomName, sanitizeUserId } from '../lib/names';
+import type { UserMode } from './Lobby';
+import { Lobby } from './Lobby';
+import { getRandomName, sanitizeUserId, toDisplayName } from '../lib/names';
+import type { RemoteFilePublisher } from './RemoteFilePublisher';
 import {
   publishRemoteFile,
-  RemoteFilePublisher,
   RemoteFilePublisherContext,
 } from './RemoteFilePublisher';
 import { applyDisplayName } from '../helpers/client';
 import { applyQueryConfigParams } from '../lib/queryConfigParams';
 import { useAppI18n } from '../hooks/useAppI18n';
+import { useSavedDisplayName } from '../hooks/useSavedDisplayName';
 import { useSettings } from '../context/SettingsContext';
 import type { LooseTranslateFunction } from '@stream-io/video-react-sdk';
 
@@ -64,7 +67,6 @@ export const MeetingUI = ({ chatClient, mode }: MeetingUIProps) => {
   const router = useRouter();
   const call = useCall();
   const { t } = useAppI18n();
-  const { useCallCallingState } = useCallStateHooks();
   const callState = useCallCallingState();
   useModeration();
   const isRestricted = useIsRestrictedEnvironment();
@@ -72,6 +74,7 @@ export const MeetingUI = ({ chatClient, mode }: MeetingUIProps) => {
   const e2ee = useLobbyE2EE();
   const [remoteFilePublisherAPI, setRemoteFilePublisherAPI] =
     useState<RemoteFilePublisher>();
+  const { saveDisplayName } = useSavedDisplayName();
 
   const onJoin = useCallback(
     async (options: { fastJoin?: boolean; displayName?: string } = {}) => {
@@ -85,13 +88,19 @@ export const MeetingUI = ({ chatClient, mode }: MeetingUIProps) => {
           });
         if (call.state.callingState !== CallingState.JOINED) {
           if (typeof options.displayName === 'string') {
-            const name = options.displayName || getRandomName();
+            const typedName = toDisplayName(options.displayName);
+            const name = typedName ?? getRandomName();
             const id = chatClient?.user?.id ?? sanitizeUserId(name);
-            const email = chatClient?.user?.email;
+            const email = chatClient?.user?.custom?.email;
             await applyDisplayName(name);
             await chatClient
-              ?.partialUpdateUser({ id, set: { name, email } })
+              ?.updateUsersPartial({ users: [{ id, set: { name, email } }] })
               .catch((err) => console.error(`Failed to update user`, err));
+            if (typedName) {
+              await saveDisplayName(typedName).catch((err) =>
+                console.error(`Failed to save the display name`, err),
+              );
+            }
           }
 
           if (videoFile) {
@@ -110,7 +119,15 @@ export const MeetingUI = ({ chatClient, mode }: MeetingUIProps) => {
         setShow('error-join');
       }
     },
-    [call, router, chatClient, isRestricted, allowEncryption, e2ee],
+    [
+      call,
+      router,
+      chatClient,
+      isRestricted,
+      allowEncryption,
+      e2ee,
+      saveDisplayName,
+    ],
   );
 
   const onLeave = useCallback(
@@ -132,6 +149,12 @@ export const MeetingUI = ({ chatClient, mode }: MeetingUIProps) => {
       onLeave({ withFeedback: false }).catch(console.error);
     }
   }, [callState, onLeave]);
+
+  useEffect(() => {
+    if (show === 'loading' && callState === CallingState.JOINED) {
+      setShow('active-call');
+    }
+  }, [show, callState]);
 
   useEffect(() => {
     if (!call) return;
@@ -258,8 +281,8 @@ const ErrorPage = ({
   return (
     <div className="rd__error">
       <div className="rd__error__container">
-        <h1 className="rd__error__header">{heading}</h1>
-        <div className="rd__error__content">
+        <h1>{heading}</h1>
+        <div>
           {error?.stack && (
             <div className="rd__error__message">
               <pre>{error.stack}</pre>
@@ -306,7 +329,6 @@ const ErrorPage = ({
 };
 
 export const LoadingScreen = () => {
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
   const message =
     callingState === CallingState.RECONNECTING

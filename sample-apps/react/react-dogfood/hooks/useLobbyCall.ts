@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
+import type {
   Call,
-  CallingState,
   CallRequest,
-  EncryptionManager,
   StreamVideoClient,
+} from '@stream-io/video-react-sdk';
+import {
+  Browsers,
+  CallingState,
+  EncryptionManager,
 } from '@stream-io/video-react-sdk';
 
 import {
@@ -69,6 +72,7 @@ export const useLobbyCall = ({
     ) {
       prev.leave().catch((e) => console.error('Failed to leave call', e));
     }
+    next.dynascaleManager?.setUseWebAudio(Browsers.isWebKit());
     activeCallRef.current = next;
     window.call = next;
     setCall(next);

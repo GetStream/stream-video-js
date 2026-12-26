@@ -1,15 +1,15 @@
-import React from 'react';
+import type React from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 import {
   Pressable,
   type PressableProps,
-  StyleProp,
   StyleSheet,
   Text,
   View,
-  ViewStyle,
+  type ViewProps,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { type BaseButtonSizes, type BaseButtonVariants } from '../../theme';
+import type { BaseButtonSizes, BaseButtonVariants } from '../../theme';
 
 interface ButtonProps {
   /**
@@ -46,7 +46,7 @@ interface ButtonProps {
    * Invoked on mount and layout changes with
    * {nativeEvent: { layout: {x, y, width, height}}}.
    */
-  onLayout?: View['props']['onLayout'];
+  onLayout?: ViewProps['onLayout'];
 }
 
 export const Button = (props: React.PropsWithChildren<ButtonProps>) => {

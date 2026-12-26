@@ -1,8 +1,12 @@
-import { StreamVideoClient, videoLoggerSystem } from '@stream-io/video-client';
-import { Platform } from 'react-native';
+import type { StreamVideoClient } from '@stream-io/video-client';
+import { videoLoggerSystem } from '@stream-io/video-client';
+import { AppState, Platform } from 'react-native';
 import type { StreamVideoConfig } from '../StreamVideoRN/types';
-import { getFirebaseMessagingLib } from './libs';
-import { setPushLogoutCallback } from '../internal/pushLogoutCallback';
+import { getCallingxLibIfAvailable } from './libs';
+import {
+  getPushLogoutCount,
+  setPushLogoutCallback,
+} from '../internal/pushLogoutCallback';
 
 type PushConfig = NonNullable<StreamVideoConfig['push']>;
 
@@ -14,11 +18,23 @@ export async function initAndroidPushToken(
   pushConfig: PushConfig,
   setUnsubscribeListener: (unsubscribe: () => void) => void,
 ) {
-  if (Platform.OS !== 'android' || !pushConfig.android?.pushProviderName) {
+  const callingx = getCallingxLibIfAvailable();
+  if (
+    Platform.OS !== 'android' ||
+    !pushConfig.android?.pushProviderName ||
+    !callingx
+  ) {
     return;
   }
   const logger = videoLoggerSystem.getLogger('initAndroidPushToken');
+  // After onPushLogout(), don't register the device again until the next connect.
+  const logoutCountAtInit = getPushLogoutCount();
+  const isLoggedOut = () => getPushLogoutCount() !== logoutCountAtInit;
   const setDeviceToken = async (token: string) => {
+    if (isLoggedOut()) {
+      logger.debug('Skipped sending firebase token after push logout');
+      return;
+    }
     const userId = client.streamClient._user?.id ?? '';
     if (client.streamClient.anonymous) {
       logger.debug('Skipped sending firebase token for anonymous user');
@@ -33,7 +49,7 @@ export async function initAndroidPushToken(
       );
       return;
     }
-    lastFirebaseToken = { token, userId };
+
     setPushLogoutCallback(async () => {
       lastFirebaseToken = { token: '', userId: '' };
       try {
@@ -42,37 +58,62 @@ export async function initAndroidPushToken(
       } catch (err) {
         logger.warn('Failed to remove firebase token from stream', err);
       }
-    });
+    }, `android:${userId}:${token}`);
+
     const push_provider_name = pushConfig.android?.pushProviderName;
     logger.debug(`sending firebase token: ${token} for userId: ${userId}`);
+    const logoutCountAtStart = getPushLogoutCount();
     await client.addDevice({
       id: token,
       push_provider: 'firebase',
       push_provider_name,
     });
+    // Remembered only once registered, so a failed registration is retried on the next check.
+    // Not remembered when a logout ran meanwhile: it removed the device, so the next login of the
+    // same user must register the token again.
+    if (logoutCountAtStart === getPushLogoutCount()) {
+      lastFirebaseToken = { token, userId };
+    }
   };
 
-  const messaging = getFirebaseMessagingLib();
-  logger.debug(`setting firebase token listeners`);
-  const unsubscribe = messaging().onTokenRefresh((refreshedToken) =>
-    setDeviceToken(refreshedToken),
-  );
-  setUnsubscribeListener(unsubscribe);
-  const token = await messaging().getToken();
-  await setDeviceToken(token);
-}
+  let isSyncingToken = false;
+  const syncCurrentToken = async () => {
+    if (isSyncingToken) return;
+    isSyncingToken = true;
+    try {
+      const token = await callingx.getFcmToken();
+      if (!token) {
+        logger.warn(
+          'callingx.getFcmToken() returned an empty token; skipping addDevice call',
+        );
+        return;
+      }
+      await setDeviceToken(token);
+    } finally {
+      isSyncingToken = false;
+    }
+  };
 
-let firebaseDataHandlerDeprecationLogged = false;
-/**
- * @deprecated Ring notifications are now handled by the SDK internally. This method is a no-op;
- * you can safely remove `firebaseDataHandler(...)` wiring from your Firebase messaging handlers.
- */
-export const firebaseDataHandler = async (data?: any) => {
-  void data;
-  if (!firebaseDataHandlerDeprecationLogged) {
-    firebaseDataHandlerDeprecationLogged = true;
-    console.warn(
-      '[@stream-io/video-react-native-sdk] `firebaseDataHandler` is deprecated. Ring notifications are now handled by the SDK internally — you can remove calls to it from your Firebase messaging handlers.',
-    );
-  }
-};
+  const subscription = callingx.addEventListener(
+    'fcmTokenRefresh',
+    ({ token }) => {
+      logger.debug(`received fcm token refresh event: ${token}`);
+      setDeviceToken(token).catch((error) => {
+        logger.warn('Failed to send rotated firebase token to stream', error);
+      });
+    },
+  );
+
+  const appStateSubscription = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') return;
+    syncCurrentToken().catch((error) => {
+      logger.warn('Failed to sync firebase token on app foreground', error);
+    });
+  });
+  setUnsubscribeListener(() => {
+    subscription.remove();
+    appStateSubscription.remove();
+  });
+  logger.debug('sending initial firebase token');
+  await syncCurrentToken();
+}

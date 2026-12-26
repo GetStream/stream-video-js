@@ -1,5 +1,5 @@
 {
-  "extends": "@stream-io/typescript-config/app-web.json",
+  "extends": "@stream-io/js-config/tsconfig/app-web.json",
   "include": ["src"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

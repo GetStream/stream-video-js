@@ -1,20 +1,18 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
+  Alert,
   Button,
+  Image,
+  Pressable,
   StyleSheet,
   Text,
-  Alert,
-  Pressable,
-  Image,
   View,
 } from 'react-native';
 import { randomId } from '../utils/randomId';
 import { users } from '../data/users';
 import { useAppContext } from '../context/AppContext';
-import {
-  MemberRequest,
-  useStreamVideoClient,
-} from '@stream-io/video-react-native-sdk';
+import type { MemberRequest } from '@stream-io/video-react-native-sdk';
+import { useStreamVideoClient } from '@stream-io/video-react-native-sdk';
 
 export default function CreateRingingCall() {
   const [ringingUsers, setRingingUsers] = useState<string[]>([]);

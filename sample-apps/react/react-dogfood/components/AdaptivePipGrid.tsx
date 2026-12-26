@@ -6,8 +6,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallTypes,
   DefaultParticipantViewUI,
   defaultSortPreset,
@@ -15,9 +15,9 @@ import {
   Icon,
   IconButton,
   paginatedLayoutSortPreset,
-  ParticipantView,
   type ParticipantFilter,
   type ParticipantPredicate,
+  ParticipantView,
   type ParticipantViewProps,
   type StreamVideoParticipant,
   useCall,
@@ -233,7 +233,7 @@ export const AdaptivePipGrid = (props: AdaptivePipGridProps) => {
         (screenSharingParticipant.isLocalParticipant ? (
           <div className="str-video__pip-screen-share-local">
             <Icon icon="screen-share-off" />
-            <span className="str-video__pip-screen-share-local__title">
+            <span>
               {t(
                 'common.presentingYourScreen.text',
                 'You are presenting your screen',

@@ -1,33 +1,27 @@
+import type { Context, PropsWithChildren } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Context,
-  PropsWithChildren,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { flushSync } from 'react-dom';
-import { useCall, useCallStateHooks } from '@stream-io/video-react-bindings';
-import { Call, disposeOfMediaStream } from '@stream-io/video-client';
-import {
+  useCall,
+  useCallStatsReport,
+  useCameraState,
+} from '@stream-io/video-react-bindings';
+import type { Call } from '@stream-io/video-client';
+import { disposeOfMediaStream } from '@stream-io/video-client';
+import type {
   BackgroundBlurLevel,
   BackgroundEffectOptions,
-  createRenderer,
-  isMediaPipePlatformSupported,
-  isPlatformSupported,
-  loadMediaPipe,
-  loadTFLite,
+  BackgroundProcessor,
   PerformanceStats,
-  Renderer,
-  TFLite,
-  VirtualBackground,
 } from '@stream-io/video-filters-web';
-import clsx from 'clsx';
+import {
+  createVirtualBackground,
+  isMediaPipePlatformSupported,
+  loadMediaPipe,
+} from '@stream-io/video-filters-web';
 import type {
+  BackgroundFiltersContextValue,
   BackgroundFiltersPerformance,
   BackgroundFiltersProps,
-  BackgroundFiltersContextValue,
   PerformanceDegradationReason,
 } from './types';
 
@@ -56,30 +50,20 @@ const EMPTY_BACKGROUND_IMAGES: string[] = [];
  * Represents the available background filter processing engines.
  */
 enum FilterEngine {
-  TF,
-  MEDIA_PIPE,
-  NONE,
+  // values are reported in the `backgroundFilters.enable` trace, keep them stable
+  MEDIA_PIPE = 1,
+  NONE = 2,
 }
 
 /**
- * Determines which filter engine is available.
- * MEDIA_PIPE is the default unless legacy filters are requested or MediaPipe is unsupported.
+ * Determines whether the MediaPipe filter engine is available.
  *
- * Returns NONE if neither is supported.
+ * Returns NONE if it isn't supported.
  */
 const determineEngine = async (
-  useLegacyFilter: boolean | undefined,
   forceSafariSupport: boolean | undefined,
   forceMobileSupport: boolean | undefined,
 ): Promise<FilterEngine> => {
-  if (useLegacyFilter) {
-    const isTfPlatformSupported = await isPlatformSupported({
-      forceSafariSupport,
-      forceMobileSupport,
-    });
-    return isTfPlatformSupported ? FilterEngine.TF : FilterEngine.NONE;
-  }
-
   const isMediaPipeSupported = await isMediaPipePlatformSupported({
     forceSafariSupport,
     forceMobileSupport,
@@ -95,7 +79,6 @@ const determineEngine = async (
  * `MediaStreamTrack.stats` (currently Chromium-only).
  */
 const useTrackFramesPerSecond = (call: Call | undefined) => {
-  const { useCameraState } = useCallStateHooks();
   const { rootMediaStream } = useCameraState();
   const [fps, setFps] = useState<number | undefined>(undefined);
   const trackId = rootMediaStream?.getVideoTracks()[0]?.id;
@@ -177,9 +160,7 @@ export const BackgroundFiltersProvider = (
     backgroundFilter: bgFilterFromProps = undefined,
     backgroundImage: bgImageFromProps = undefined,
     backgroundBlurLevel: bgBlurLevelFromProps = undefined,
-    tfFilePath,
     modelFilePath,
-    useLegacyFilter,
     basePath,
     onError,
     forceSafariSupport,
@@ -188,7 +169,6 @@ export const BackgroundFiltersProvider = (
   } = props;
 
   const call = useCall();
-  const { useCallStatsReport } = useCallStateHooks();
   const callStatsReport = useCallStatsReport();
 
   const [backgroundFilter, setBackgroundFilter] = useState(bgFilterFromProps);
@@ -197,7 +177,8 @@ export const BackgroundFiltersProvider = (
     useState(bgBlurLevelFromProps);
 
   const [showLowFpsWarning, setShowLowFpsWarning] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  // Whether the camera's filter registration has settled (succeeded or failed).
+  const [isRegistrationSettled, setIsRegistrationSettled] = useState(false);
 
   const rootFps = useTrackFramesPerSecond(call);
   const cameraFrameRate = callStatsReport?.publisherStats?.camera?.frameRate;
@@ -315,31 +296,20 @@ export const BackgroundFiltersProvider = (
   const [engine, setEngine] = useState<FilterEngine>(FilterEngine.NONE);
   const [isSupported, setIsSupported] = useState(false);
   useEffect(() => {
-    determineEngine(
-      useLegacyFilter,
-      forceSafariSupport,
-      forceMobileSupport,
-    ).then((determinedEngine) => {
-      setEngine(determinedEngine);
-      setIsSupported(determinedEngine !== FilterEngine.NONE);
-    });
-  }, [forceMobileSupport, forceSafariSupport, useLegacyFilter]);
-
-  const [tfLite, setTfLite] = useState<TFLite>();
-  useEffect(() => {
-    if (engine !== FilterEngine.TF) return;
-
-    loadTFLite({ basePath, modelFilePath, tfFilePath })
-      .then(setTfLite)
-      .catch((err) => console.error('Failed to load TFLite', err));
-  }, [basePath, engine, modelFilePath, tfFilePath]);
+    determineEngine(forceSafariSupport, forceMobileSupport).then(
+      (determinedEngine) => {
+        setEngine(determinedEngine);
+        setIsSupported(determinedEngine !== FilterEngine.NONE);
+      },
+    );
+  }, [forceMobileSupport, forceSafariSupport]);
 
   const [mediaPipe, setMediaPipe] = useState<ArrayBuffer>();
   useEffect(() => {
     if (engine !== FilterEngine.MEDIA_PIPE) return;
 
     loadMediaPipe({
-      basePath: basePath,
+      basePath,
       modelPath: modelFilePath,
     })
       .then(setMediaPipe)
@@ -357,7 +327,11 @@ export const BackgroundFiltersProvider = (
     [disableBackgroundFilter, onError],
   );
 
-  const isReady = useLegacyFilter ? !!tfLite : !!mediaPipe;
+  const isReady = !!mediaPipe;
+  // Derived during render, so it is already `true` in the render where a
+  // filter gets applied, and the update can't be batched away.
+  const isLoading =
+    isReady && !!call && !!backgroundFilter && !isRegistrationSettled;
 
   const contextValue = useMemo<BackgroundFiltersContextValue>(
     () => ({
@@ -372,7 +346,6 @@ export const BackgroundFiltersProvider = (
       applyBackgroundBlurFilter,
       applyBackgroundImageFilter,
       backgroundImages,
-      tfFilePath,
       modelFilePath,
       basePath,
       onError: handleError,
@@ -390,7 +363,6 @@ export const BackgroundFiltersProvider = (
       applyBackgroundBlurFilter,
       applyBackgroundImageFilter,
       backgroundImages,
-      tfFilePath,
       modelFilePath,
       basePath,
       handleError,
@@ -403,10 +375,8 @@ export const BackgroundFiltersProvider = (
       {isReady && (
         <BackgroundFilters
           api={contextValue}
-          tfLite={tfLite}
-          engine={engine}
           onStats={handleStats}
-          setIsLoading={setIsLoading}
+          setIsRegistrationSettled={setIsRegistrationSettled}
         />
       )}
     </ContextProvider.Provider>
@@ -415,14 +385,12 @@ export const BackgroundFiltersProvider = (
 
 const BackgroundFilters = (props: {
   api: BackgroundFiltersContextValue;
-  tfLite?: TFLite;
-  engine: FilterEngine;
   onStats: (stats: PerformanceStats) => void;
-  setIsLoading: (loading: boolean) => void;
+  setIsRegistrationSettled: (settled: boolean) => void;
 }) => {
   const call = useCall();
-  const { engine, api, tfLite, onStats, setIsLoading } = props;
-  const { children, start } = useRenderer(api, tfLite, call, engine);
+  const { api, onStats, setIsRegistrationSettled } = props;
+  const start = useRenderer(api, call);
   const { onError, backgroundFilter } = api;
   const handleErrorRef = useRef<((error: any) => void) | undefined>(undefined);
   handleErrorRef.current = onError;
@@ -437,7 +405,7 @@ const BackgroundFilters = (props: {
   useEffect(() => {
     if (!call || !filterActive) return;
 
-    setIsLoading(true);
+    let active = true;
     const { unregister, registered } = call.camera.registerFilter((ms) => {
       return start(
         ms,
@@ -446,22 +414,22 @@ const BackgroundFilters = (props: {
       );
     });
     registered.finally(() => {
-      setIsLoading(false);
+      if (active) setIsRegistrationSettled(true);
     });
 
     return () => {
+      active = false;
+      setIsRegistrationSettled(false);
       unregister().catch((err) => console.warn(`Can't unregister filter`, err));
     };
-  }, [call, start, filterActive, setIsLoading]);
+  }, [call, start, filterActive, setIsRegistrationSettled]);
 
-  return children;
+  return null;
 };
 
 const useRenderer = (
   api: BackgroundFiltersContextValue,
-  tfLite: TFLite | undefined,
   call: Call | undefined,
-  engine: FilterEngine,
 ) => {
   const {
     backgroundFilter,
@@ -480,26 +448,16 @@ const useRenderer = (
     segmentationOptions,
   };
 
-  const processorRef = useRef<VirtualBackground | undefined>(undefined);
+  const processorRef = useRef<BackgroundProcessor | undefined>(undefined);
 
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const bgImageRef = useRef<HTMLImageElement>(null);
-  const [videoSize, setVideoSize] = useState<{ width: number; height: number }>(
-    {
-      width: 1920,
-      height: 1080,
-    },
-  );
-
-  const startMediaPipe = useCallback(
+  const start = useCallback(
     (
       ms: MediaStream,
       onError?: (error: any) => void,
       onStats?: (stats: PerformanceStats) => void,
     ) => {
       let outputStream: MediaStream | undefined;
-      let processor: VirtualBackground | undefined;
+      let processor: BackgroundProcessor | undefined;
 
       const output = new Promise<MediaStream>((resolve, reject) => {
         const options = optionsRef.current;
@@ -520,15 +478,7 @@ const useRenderer = (
           modelFilePath,
         });
 
-        const trackSettings = track.getSettings();
-        flushSync(() =>
-          setVideoSize({
-            width: trackSettings.width ?? 0,
-            height: trackSettings.height ?? 0,
-          }),
-        );
-
-        processor = new VirtualBackground(
+        processor = createVirtualBackground(
           track,
           { ...options, basePath, modelPath: modelFilePath },
           { onError, onStats },
@@ -556,96 +506,6 @@ const useRenderer = (
     [call?.tracer, modelFilePath, basePath],
   );
 
-  const startTf = useCallback(
-    (ms: MediaStream, onError?: (error: any) => void) => {
-      let outputStream: MediaStream | undefined;
-      let renderer: Renderer | undefined;
-
-      const output = new Promise<MediaStream>((resolve, reject) => {
-        if (!backgroundFilter) {
-          reject(new Error('No filter specified'));
-          return;
-        }
-
-        const videoEl = videoRef.current;
-        const canvasEl = canvasRef.current;
-        const bgImageEl = bgImageRef.current;
-
-        const [track] = ms.getVideoTracks();
-        if (!track) {
-          reject(new Error('No video tracks in input media stream'));
-          return;
-        }
-
-        if (!videoEl || !canvasEl || (backgroundImage && !bgImageEl)) {
-          reject(new Error('Renderer started before elements are ready'));
-          return;
-        }
-
-        videoEl.srcObject = ms;
-        videoEl.play().then(
-          () => {
-            const trackSettings = track.getSettings();
-            flushSync(() =>
-              setVideoSize({
-                width: trackSettings.width ?? 0,
-                height: trackSettings.height ?? 0,
-              }),
-            );
-            call?.tracer.trace('backgroundFilters.enable', {
-              backgroundFilter,
-              backgroundBlurLevel,
-              backgroundImage,
-              engine: FilterEngine.TF,
-            });
-
-            if (!tfLite) {
-              reject(new Error('TensorFlow Lite not loaded'));
-              return;
-            }
-
-            renderer = createRenderer(
-              tfLite,
-              videoEl,
-              canvasEl,
-              {
-                backgroundFilter,
-                backgroundBlurLevel,
-                backgroundImage: bgImageEl ?? undefined,
-              },
-              onError,
-            );
-            outputStream = canvasEl.captureStream();
-
-            resolve(outputStream);
-          },
-          () => {
-            reject(new Error('Could not play the source video stream'));
-          },
-        );
-      });
-
-      return {
-        output,
-        stop: () => {
-          call?.tracer.trace('backgroundFilters.disable', null);
-          renderer?.dispose();
-          if (videoRef.current) videoRef.current.srcObject = null;
-          if (outputStream) disposeOfMediaStream(outputStream);
-        },
-      };
-    },
-    [
-      call?.tracer,
-      tfLite,
-      backgroundFilter,
-      backgroundBlurLevel,
-      backgroundImage,
-    ],
-  );
-
-  const start = engine === FilterEngine.TF ? startTf : startMediaPipe;
-
   useEffect(() => {
     if (!backgroundFilter) return;
 
@@ -666,37 +526,5 @@ const useRenderer = (
     segmentationOptions,
   ]);
 
-  const children = (
-    <div className="str-video__background-filters">
-      <video
-        className={clsx(
-          'str-video__background-filters__video',
-          videoSize.height > videoSize.width &&
-            'str-video__background-filters__video--tall',
-        )}
-        ref={videoRef}
-        playsInline
-        muted
-        controls={false}
-        {...videoSize}
-      />
-      {backgroundImage && (
-        <img
-          className="str-video__background-filters__background-image"
-          alt="Background"
-          ref={bgImageRef}
-          crossOrigin="anonymous"
-          src={backgroundImage}
-          {...videoSize}
-        />
-      )}
-      <canvas
-        className="str-video__background-filters__target-canvas"
-        {...videoSize}
-        ref={canvasRef}
-      />
-    </div>
-  );
-
-  return { start, children };
+  return start;
 };

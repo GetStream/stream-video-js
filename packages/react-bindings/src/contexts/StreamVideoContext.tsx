@@ -1,5 +1,6 @@
-import { createContext, PropsWithChildren, useContext } from 'react';
-import { StreamVideoClient } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext } from 'react';
+import type { StreamVideoClient } from '@stream-io/video-client';
 
 const StreamVideoContext = createContext<StreamVideoClient | undefined>(
   undefined,

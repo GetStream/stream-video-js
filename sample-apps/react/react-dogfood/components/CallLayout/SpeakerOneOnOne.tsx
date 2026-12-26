@@ -1,10 +1,13 @@
-import { ComponentType, useRef } from 'react';
+import type { ComponentType } from 'react';
+import { useRef } from 'react';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
 import {
   DefaultParticipantViewUI,
   ParticipantView,
   SpeakerLayout,
-  StreamVideoParticipant,
-  useCallStateHooks,
+  useHasOngoingScreenShare,
+  useParticipants,
+  useRemoteParticipants,
 } from '@stream-io/video-react-sdk';
 import { motion } from 'framer-motion';
 
@@ -13,7 +16,6 @@ const CustomParticipantViewUISpotlight = ({
 }: {
   ParticipantViewUI?: ComponentType;
 }) => {
-  const { useParticipants, useHasOngoingScreenShare } = useCallStateHooks();
   const [participantInSpotlight, otherParticipant] = useParticipants();
   const constraintsElementRef = useRef<HTMLDivElement | null>(null);
   const hasOngoingScreenShare = useHasOngoingScreenShare();
@@ -56,7 +58,6 @@ export const SpeakerOneOnOne = ({
 }: {
   ParticipantViewUI?: ComponentType;
 }) => {
-  const { useRemoteParticipants } = useCallStateHooks();
   const otherParticipants = useRemoteParticipants();
   const isOneOnOneCall = otherParticipants.length === 1;
 

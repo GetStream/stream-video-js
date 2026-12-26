@@ -1,13 +1,8 @@
 import { Notification } from './Notification';
-import { OwnCapability } from '@stream-io/video-client';
-import {
-  PropsWithChildren,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { useCallStateHooks } from '@stream-io/video-react-bindings';
+import type { OwnCapability } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useHasPermissions } from '@stream-io/video-react-bindings';
 
 export type PermissionNotificationProps = PropsWithChildren<{
   /**
@@ -55,7 +50,6 @@ export const PermissionNotification = (props: PermissionNotificationProps) => {
     visibilityTimeout = 3500,
     children,
   } = props;
-  const { useHasPermissions } = useCallStateHooks();
   const hasPermission = useHasPermissions(permission);
   const prevHasPermission = useRef(hasPermission);
   const [showNotification, setShowNotification] = useState<

@@ -1,0 +1,17 @@
+name: 'RN E2E Setup'
+description: 'Node, the yarn workspace and the dogfood bundle (which runs the e2e fastlane lanes)'
+runs:
+  using: 'composite'
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24.x
+        cache: 'yarn'
+    - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: 3.3.14
+        working-directory: sample-apps/react-native/dogfood
+        bundler-cache: true
+    - name: Install dependencies
+      shell: bash
+      run: yarn install --immutable

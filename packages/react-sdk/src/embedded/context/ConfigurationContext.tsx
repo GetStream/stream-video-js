@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import type { LayoutOption } from '../types';
 
 export interface EmbeddedConfiguration {

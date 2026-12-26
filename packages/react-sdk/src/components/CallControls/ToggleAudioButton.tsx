@@ -1,23 +1,23 @@
 import { OwnCapability, SfuModels } from '@stream-io/video-client';
 import {
   Restricted,
-  useCallStateHooks,
   type UseInputMediaDeviceOptions,
+  useLocalParticipant,
+  useMicrophoneState,
+  useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
 import { Badge } from '../Badge';
-import { CompositeButton, CompositeButtonProps } from '../Button';
+import type { CompositeButtonProps } from '../Button';
+import { CompositeButton } from '../Button';
 import { DeviceSelectorAudioInput } from '../DeviceSettings';
 import { PermissionNotification } from '../Notification';
-import { useRequestPermission } from '../../hooks';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
-import {
-  createCallControlHandler,
-  PropsWithErrorHandler,
-} from '../../utilities/callControlHandler';
+import type { PropsWithErrorHandler } from '../../utilities/callControlHandler';
+import { createCallControlHandler } from '../../utilities/callControlHandler';
 
 export type ToggleAudioPreviewButtonProps = PropsWithErrorHandler<
   Pick<
@@ -39,10 +39,10 @@ export const ToggleAudioPreviewButton = (
     ...restCompositeButtonProps
   } = props;
   const { t } = useI18n();
-  const { useMicrophoneState, useLocalParticipant } = useCallStateHooks();
   const {
     microphone,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     optionsAwareIsMute,
     isTogglePending,
@@ -79,12 +79,19 @@ export const ToggleAudioPreviewButton = (
       <CompositeButton
         active={optionsAwareIsMute}
         caption={caption}
+        aria-label={
+          caption ||
+          t(
+            'callControls.toggleAudioButton.muteMicrophone.ariaLabel',
+            'Mute microphone',
+          )
+        }
         className={clsx(
           !hasBrowserPermission && 'str-video__device-unavailable',
         )}
         variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
         disabled={
-          !hasBrowserPermission || (!optimisticUpdates && isTogglePending)
+          isBrowserPermissionBlocked || (!optimisticUpdates && isTogglePending)
         }
         data-testid={
           optionsAwareIsMute
@@ -135,10 +142,10 @@ export const ToggleAudioPublishingButton = (
   const { hasPermission, requestPermission, isAwaitingPermission } =
     useRequestPermission('send-audio');
 
-  const { useMicrophoneState, useLocalParticipant } = useCallStateHooks();
   const {
     microphone,
     hasBrowserPermission,
+    isBrowserPermissionBlocked,
     isPromptingPermission,
     isTogglePending,
     optionsAwareIsMute,
@@ -202,9 +209,16 @@ export const ToggleAudioPublishingButton = (
           <CompositeButton
             active={optionsAwareIsMute}
             caption={caption}
+            aria-label={
+              caption ||
+              t(
+                'callControls.toggleAudioButton.muteMicrophone.ariaLabel',
+                'Mute microphone',
+              )
+            }
             variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
             disabled={
-              !hasBrowserPermission ||
+              isBrowserPermissionBlocked ||
               !hasPermission ||
               // disable button while the toggle action is pending when not using optimistic updates
               (!optimisticUpdates && isTogglePending)

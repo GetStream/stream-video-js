@@ -4,8 +4,9 @@ import {
   Notification,
   StreamCall,
   useCall,
+  useCallMembers,
   useCalls,
-  useCallStateHooks,
+  useCallSession,
   useConnectedUser,
 } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
@@ -32,7 +33,6 @@ function RingingCallUI() {
   const { t } = useAppI18n();
   const router = useRouter();
   const call = useCall();
-  const { useCallMembers, useCallSession } = useCallStateHooks();
   const session = useCallSession();
   const connectedUser = useConnectedUser();
   const otherMembers = useCallMembers().filter(

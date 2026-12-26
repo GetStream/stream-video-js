@@ -1,13 +1,16 @@
 import { isSvcCodec } from './codecs';
-import {
-  AudioBitrateProfile,
+import type {
   PublishOption,
   VideoDimension,
   VideoLayer,
+} from '../gen/video/sfu/models/models';
+import {
+  AudioBitrateProfile,
+  TrackType,
   VideoQuality,
 } from '../gen/video/sfu/models/models';
 import { isAudioTrackType } from './helpers/tracks';
-import { TrackPublishOptions } from './types';
+import type { TrackPublishOptions } from './types';
 
 export type OptimalVideoLayer = RTCRtpEncodingParameters & {
   width: number;
@@ -115,12 +118,10 @@ export const computeVideoLayers = (
   } = publishOption;
   const { width = videoDimension.width, height = videoDimension.height } =
     videoTrack.getSettings();
-  const maxBitrate = getComputedMaxBitrate(
-    videoDimension,
-    width,
-    height,
-    bitrate,
-  );
+  const isScreenShare = publishOption.trackType === TrackType.SCREEN_SHARE;
+  const maxBitrate = isScreenShare
+    ? bitrate
+    : getComputedMaxBitrate(videoDimension, width, height, bitrate);
   let downscaleFactor = 1;
   let bitrateFactor = 1;
   const svcCodec = isSvcCodec(codec?.name);

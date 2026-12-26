@@ -1,23 +1,25 @@
 import type { INoiseCancellation } from '@stream-io/audio-filters-web';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
   BackgroundFiltersProvider,
-  Call,
   NoiseCancellationProvider,
   StreamCall,
-  useCallStateHooks,
+  useCallCustomData,
 } from '@stream-io/video-react-sdk';
 import Head from 'next/head';
-import { ComponentProps, useEffect, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { MeetingUI } from './MeetingUI';
 import { RingingCallNotification } from './Ringing/RingingCallNotification';
 import { TourProvider } from '../context/TourContext';
 import { getSegmentationModelUrl } from '../hooks';
+import { useSettings } from '../context/SettingsContext';
+import { getNoiseCancellationOptions } from '../helpers/noiseCancellation';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 const HeadComponent = ({ callId }: { callId: string }) => {
-  const { useCallCustomData } = useCallStateHooks();
   const customData = useCallCustomData();
 
   return (
@@ -39,14 +41,17 @@ const HeadComponent = ({ callId }: { callId: string }) => {
 export const CallScope = ({
   call,
   chatClient,
-  useLegacyFilters,
   segmentationModel,
 }: {
   call: Call;
   chatClient: ComponentProps<typeof MeetingUI>['chatClient'];
-  useLegacyFilters: boolean;
   segmentationModel: Parameters<typeof getSegmentationModelUrl>[0];
 }) => {
+  const { settings } = useSettings();
+  // Read once: changing the setting mid-call applies on the next join.
+  const [noiseCancellationModel] = useState(
+    () => settings.noiseCancellationModel,
+  );
   const [noiseCancellation, setNoiseCancellation] =
     useState<INoiseCancellation>();
   const ncLoader = useRef<Promise<void>>(undefined);
@@ -54,12 +59,20 @@ export const CallScope = ({
     const load = (ncLoader.current || Promise.resolve())
       .then(() => import('@stream-io/audio-filters-web'))
       .then(({ NoiseCancellation }) => {
-        setNoiseCancellation(new NoiseCancellation());
+        console.info(
+          '[dogfood] noise cancellation model:',
+          noiseCancellationModel,
+        );
+        setNoiseCancellation(
+          new NoiseCancellation(
+            getNoiseCancellationOptions(noiseCancellationModel),
+          ),
+        );
       });
     return () => {
       ncLoader.current = load.then(() => setNoiseCancellation(undefined));
     };
-  }, []);
+  }, [noiseCancellationModel]);
 
   return (
     <StreamCall call={call}>
@@ -68,7 +81,6 @@ export const CallScope = ({
       <TourProvider>
         <BackgroundFiltersProvider
           forceSafariSupport
-          useLegacyFilter={useLegacyFilters}
           modelFilePath={getSegmentationModelUrl(segmentationModel)}
           backgroundImages={[
             `${basePath}/backgrounds/amsterdam-1.jpg`,

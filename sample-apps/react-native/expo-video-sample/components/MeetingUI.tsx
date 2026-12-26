@@ -1,20 +1,19 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
+  BackgroundFiltersProvider,
   CallContent,
   CallingState,
   Lobby,
   NoiseCancellationProvider,
-  BackgroundFiltersProvider,
   useCall,
-  useCallStateHooks,
+  useCallCallingState,
 } from '@stream-io/video-react-native-sdk';
 import { AuthProgressLoader } from './AuthProgressLoader';
 import { CallControlsComponent } from './CallControlsComponent';
 import { CallId } from './CallId';
 
 export const MeetingUI = () => {
-  const { useCallCallingState } = useCallStateHooks();
   const callingState = useCallCallingState();
 
   const call = useCall();

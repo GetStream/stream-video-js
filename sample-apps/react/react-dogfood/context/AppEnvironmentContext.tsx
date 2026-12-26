@@ -1,5 +1,6 @@
 import { useConnectedUser } from '@stream-io/video-react-sdk';
-import { createContext, PropsWithChildren, useContext } from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext } from 'react';
 import type { AppEnvironment } from '../lib/environmentConfig';
 
 const environmentOverride =
