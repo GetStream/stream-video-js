@@ -42,6 +42,7 @@ const NOISE_CANCELLATION_MODEL_LABELS: Record<NoiseCancellationModel, string> =
     'fastenhancer-tiny': 'FastEnhancer Tiny',
     'fastenhancer-base': 'FastEnhancer Base',
     'fastenhancer-small': 'FastEnhancer Small',
+    mol: 'Stream (mol)',
   };
 
 type ToggleSettingsTabModalProps = {
