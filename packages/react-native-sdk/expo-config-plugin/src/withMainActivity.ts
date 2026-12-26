@@ -5,6 +5,7 @@ import {
 } from '@expo/config-plugins/build/android/codeMod';
 import { type ConfigProps } from './common/types';
 import addNewLinesToMainActivity from './common/addNewLinesToMainActivity';
+import { isPackageUsedByApp } from './withAndroidMessagingService';
 
 const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
   configuration,
@@ -12,6 +13,15 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
 ) => {
   return withMainActivity(configuration, (config) => {
     const isMainActivityJava = config.modResults.language === 'java';
+    // callingx is an optional dependency. The code that ends the call when the user closes the
+    // PiP window imports callingx classes, so add it only when the app has callingx installed.
+    // Otherwise MainActivity.kt would not compile.
+    const useCallingx =
+      !isMainActivityJava &&
+      isPackageUsedByApp(
+        '@stream-io/react-native-callingx',
+        config.modRequest.projectRoot,
+      );
 
     config.modResults.contents = addImports(
       config.modResults.contents,
@@ -21,12 +31,21 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
         'android.content.res.Configuration',
         'androidx.lifecycle.Lifecycle',
         'com.oney.WebRTCModule.WebRTCModuleOptions',
+        // Kotlin MainActivity with callingx installed: used to end the active call when the user closes the PiP window
+        ...(useCallingx
+          ? [
+              'android.content.Intent',
+              'io.getstream.rn.callingx.CallingxModuleImpl',
+              'io.getstream.rn.callingx.repo.CallRepositoryFactory',
+            ]
+          : []),
       ],
       isMainActivityJava,
     );
     config.modResults.contents = addOnPictureInPictureModeChanged(
       config.modResults.contents,
       isMainActivityJava,
+      useCallingx,
     );
     if (props?.androidPictureInPicture) {
       config.modResults.contents = addOnUserLeaveHint(
@@ -52,7 +71,11 @@ const withStreamVideoReactNativeSDKMainActivity: ConfigPlugin<ConfigProps> = (
   });
 };
 
-function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
+function addOnPictureInPictureModeChanged(
+  contents: string,
+  isJava: boolean,
+  useCallingx: boolean,
+) {
   if (
     !contents.includes(
       'StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)',
@@ -77,6 +100,25 @@ function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
       }`;
     } else {
       // Kotlin
+      // When the user closes the PiP window, end the active callingx call the same way the
+      // notification's hang-up button does: the SDK then leaves the call.
+      // With callingx, we don't call finishAndRemoveTask(), so the app stays in Recents.
+      const onClose = useCallingx
+        ? `val activeCall = CallRepositoryFactory.getExisting()?.calls?.value?.values?.firstOrNull { it.isActive }
+            activeCall?.id?.let { callId ->
+                sendBroadcast(
+                    Intent(CallingxModuleImpl.CALL_END_ACTION)
+                        .setPackage(packageName)
+                        .putExtra(CallingxModuleImpl.EXTRA_CALL_ID, callId)
+                        .putExtra(CallingxModuleImpl.EXTRA_SOURCE, "sys")
+                        .putExtra(CallingxModuleImpl.EXTRA_DISCONNECT_CAUSE, "local")
+                )
+            }`
+        : `// Without callingx, keep the old behaviour: finish the activity, which ends the call,
+            // and remove the app from Recents. As before, don't tell the SDK about the PiP change.
+            // We will remove this soon.
+            finishAndRemoveTask()
+            return`;
       statementToInsert = `         
       override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
@@ -85,10 +127,9 @@ function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
         }
         if (lifecycle.currentState === Lifecycle.State.CREATED) {
             // when user clicks on Close button of PIP
-            finishAndRemoveTask()
-        } else {
-            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+            ${onClose}
         }
+        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
       }`;
     }
 
