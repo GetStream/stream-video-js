@@ -19,7 +19,36 @@ export type CreateJwtTokenRequest = {
   environment?: string;
   /** @deprecated */
   api_key?: string;
+  /** Token validity, in seconds from now. */
+  exp?: string;
+  call_cids?: string | string[];
   [key: string]: string | string[] | undefined;
+};
+
+/**
+ * By default, we support repeated query params:
+ * - ?call_cids=cid:1&call_cids=cid:2
+ * but, we also support other formats:
+ * - comma separated ?call_cids=cid:1,cid:2
+ * - json encoded ?call_cids=["cid:1","cid:2"]
+ */
+const parseCallCids = (value: string | string[]): string[] => {
+  if (Array.isArray(value)) return value;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return value.split(',').map((cid) => cid.trim());
+  }
+
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((cid): cid is string => typeof cid === 'string')
+  ) {
+    throw new Error(`'call_cids' must be a list of call cids.`);
+  }
+  return parsed;
 };
 
 const createJwtToken = async (
@@ -33,9 +62,16 @@ const createJwtToken = async (
   const {
     user_id: userId = sanitizeUserId(getRandomName()),
     api_key: apiKeyFromRequest,
-    ...params
+    environment: environmentFromRequest,
+    exp,
+    call_cids: callCids,
   } = req.query as CreateJwtTokenRequest;
-  let environment = params.environment;
+
+  if (typeof userId !== 'string' || !userId.trim()) {
+    return error(res, `'user_id' must be a non-empty string.`);
+  }
+
+  let environment = environmentFromRequest;
 
   // support for the deprecated `api_key` param during the transition phase
   if (apiKeyFromRequest && !environment) {
@@ -45,32 +81,25 @@ const createJwtToken = async (
     else if (apiKeyFromRequest === '2g3htdemzwhg') environment = 'demo-flutter';
   }
 
-  if (!params.exp) {
-    params.exp = String(maxTokenValidityInSeconds);
+  const validityInSeconds = exp ? Number(exp) : maxTokenValidityInSeconds;
+  if (!Number.isInteger(validityInSeconds) || validityInSeconds <= 0) {
+    return error(res, `'exp' must be a positive number of seconds.`);
   }
 
-  // by default, we support repeated query params:
-  // - ?call_cids=cid:1&call_cids=cid:2
-  // but, we also support other formats:
-  // - comma separated ?call_cids=cid:1,cid:2
-  // - json encoded ?call_cids=["cid:1","cid:2"]
-  if (typeof params.call_cids === 'string') {
-    try {
-      // support `?call_cids=["cid:1","cid:2"]` query param
-      params.call_cids = JSON.parse(params.call_cids);
-    } catch {
-      // support ?call_cids=cid:1,cid:2 query param
-      params.call_cids = (params.call_cids as string)
-        .split(',')
-        .map((cid) => cid.trim());
-    }
+  // Only the params listed here end up in the token.
+  const params: Record<string, string | string[]> = {
+    exp: String(Math.min(validityInSeconds, maxTokenValidityInSeconds)),
+  };
+  if (callCids) {
+    params.call_cids = parseCallCids(callCids);
   }
+
   const appConfig = getEnvironmentConfig(environment || 'demo');
   const token = await createToken(
     userId,
     appConfig.apiKey,
     appConfig.secret,
-    params as Record<string, string | string[]>,
+    params,
   );
   res.status(200).json({
     userId,
