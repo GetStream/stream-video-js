@@ -75,6 +75,9 @@ class StreamVideoReactNativeModule(reactContext: ReactApplicationContext) :
                     ::emitPiPChange,
                 )
             }
+            StreamVideoReactNative.addPipClosedListener {
+                if (mEventEmitterCallback != null) emitOnPiPClosed()
+            }
         }
 
         reactApplicationContext.registerReceiver(

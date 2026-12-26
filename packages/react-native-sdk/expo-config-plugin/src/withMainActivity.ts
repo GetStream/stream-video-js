@@ -66,10 +66,9 @@ function addOnPictureInPictureModeChanged(contents: string) {
         }
         if (lifecycle.currentState === Lifecycle.State.CREATED) {
             // when user clicks on Close button of PIP
-            finishAndRemoveTask()
-        } else {
-            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+            StreamVideoReactNative.onPictureInPictureClosed()
         }
+        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
       }`;
 
     contents = addNewLinesToMainActivity(

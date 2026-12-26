@@ -83,6 +83,20 @@ describe('withStreamVideoReactNativeSDKMainActivity', () => {
     });
   });
 
+  it('ends the call and keeps the app open when PiP is closed', () => {
+    const config = {
+      name: 'test-app',
+      slug: 'test-app',
+      modResults: { language: 'kt', contents: ExpoModulesMainActivity },
+    } as CustomExpoConfig;
+    const { contents } = (withMainActivity(config, {}) as CustomExpoConfig)
+      .modResults;
+    expect(contents).toContain(
+      'StreamVideoReactNative.onPictureInPictureClosed()',
+    );
+    expect(contents).not.toContain('finishAndRemoveTask');
+  });
+
   it('should throw a descriptive error for a Java MainActivity', () => {
     const config: CustomExpoConfig = {
       name: 'test-app',
