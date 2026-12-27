@@ -41,6 +41,9 @@ export class EncryptionManager
   private readonly transform: 'script' | 'insertable';
   private disposed = false;
   private piped?: WeakSet<RTCRtpSender | RTCRtpReceiver>;
+  /** Names a receiver to the worker, which cannot hold the receiver itself. */
+  private readonly receiverIds = new WeakMap<RTCRtpReceiver, number>();
+  private nextReceiverId = 0;
 
   private readonly userId: string;
   private readonly worker: Worker;
@@ -244,7 +247,41 @@ export class EncryptionManager
     trackType?: string,
   ): void => {
     this.assertUsable();
-    this.pipe(receiver, { operation: 'decode', userId, trackType });
+    this.pipe(receiver, {
+      operation: 'decode',
+      userId,
+      trackType,
+      receiverId: this.getReceiverId(receiver),
+    });
+  };
+
+  /**
+   * Called by the Subscriber before {@link decrypt}, and again when its SFU
+   * connection is replaced.
+   *
+   * @param receiver - The receiver the marked frames arrive on.
+   * @param marker - The SFU's marker, or `undefined` if it marks nothing.
+   * @internal
+   */
+  setSfuFrameMarker = (
+    receiver: RTCRtpReceiver,
+    marker: Uint8Array | undefined,
+  ): void => {
+    this.assertUsable();
+    this.worker.postMessage({
+      type: 'cmd.set_sfu_frame_marker',
+      receiverId: this.getReceiverId(receiver),
+      marker,
+    });
+  };
+
+  private getReceiverId = (receiver: RTCRtpReceiver): number => {
+    let id = this.receiverIds.get(receiver);
+    if (id === undefined) {
+      id = this.nextReceiverId++;
+      this.receiverIds.set(receiver, id);
+    }
+    return id;
   };
 
   /** Pipe through the worker's transform, tracking targets to avoid double-piping. */
@@ -255,6 +292,7 @@ export class EncryptionManager
       userId: string;
       codec?: string;
       trackType?: string;
+      receiverId?: number;
     },
   ): void => {
     if (this.transform === 'script') {

@@ -35,6 +35,7 @@ import { decodeStats, startPerfReport, stopPerfReport } from './perf';
 import { EncodeNotifier, reportError } from './notifications';
 import { encodeTransform } from './encode';
 import { decodeTransform } from './decode';
+import { setSfuFrameMarker } from './sfuFrames';
 import type { EncodedFrame } from './types';
 
 /**
@@ -47,8 +48,11 @@ const selectTransform = (
   userId: string,
   codec: string | undefined,
   trackType: string | undefined,
+  receiverId: number | undefined,
 ): TransformStream<EncodedFrame, EncodedFrame> => {
-  if (operation !== 'encode') return decodeTransform(userId, trackType);
+  if (operation !== 'encode') {
+    return decodeTransform(userId, trackType, receiverId);
+  }
   if (isSupportedCodec(codec)) return encodeTransform(userId, codec, trackType);
   new EncodeNotifier(userId, trackType).failed(
     `unsupported codec for E2EE: ${codec}`,
@@ -64,6 +68,7 @@ const setupTransform = ({
   userId,
   codec,
   trackType,
+  receiverId,
 }: {
   readable: ReadableStream;
   writable: WritableStream;
@@ -71,8 +76,15 @@ const setupTransform = ({
   userId: string;
   codec?: string;
   trackType?: string;
+  receiverId?: number;
 }) => {
-  const transform = selectTransform(operation, userId, codec, trackType);
+  const transform = selectTransform(
+    operation,
+    userId,
+    codec,
+    trackType,
+    receiverId,
+  );
   readable
     .pipeThrough(transform)
     .pipeTo(writable)
@@ -116,6 +128,9 @@ addEventListener('message', ({ data }) => {
       case 'cmd.remove_all_keys':
         keyStore.removeAllKeys(data.userId);
         decodeStats.removeUser(data.userId);
+        break;
+      case 'cmd.set_sfu_frame_marker':
+        setSfuFrameMarker(data.receiverId, data.marker);
         break;
       case 'cmd.enable_performance_reporting':
         if (data.enabled) startPerfReport();

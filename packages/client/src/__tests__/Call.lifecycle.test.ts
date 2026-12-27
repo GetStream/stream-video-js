@@ -16,10 +16,12 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import type { GetCallResponse, JoinCallResponse } from '../gen/coordinator';
 import {
+  ClientCapability,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
-import { SfuEvent } from '../gen/video/sfu/event/events';
+import { type JoinRequest, SfuEvent } from '../gen/video/sfu/event/events';
+import type { E2EEManager } from '../rtc/e2ee/E2EEManager';
 import type { DispatchableMessage } from '../rtc/Dispatcher';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { createInboundAudioStallDetector } from '../helpers/inboundAudioStallDetector';
@@ -761,6 +763,63 @@ describe('Call lifecycle wiring', () => {
     expect(newSubscriber.dispose).not.toHaveBeenCalled();
     expect(call['subscriber']).toBe(newSubscriber);
     await call.leave();
+  });
+
+  describe('SFU frame marker capability', () => {
+    const { SFU_FRAME_MARKER, SUBSCRIBER_VIDEO_PAUSE } = ClientCapability;
+    const basic: E2EEManager = { encrypt: vi.fn(), decrypt: vi.fn() };
+    const supporting: E2EEManager = { ...basic, setSfuFrameMarker: vi.fn() };
+
+    /** Joins up to the SFU join request, and returns what it declares. */
+    const joinedCapabilities = async () => {
+      vi.spyOn(call, 'setup').mockResolvedValue(undefined);
+      vi.spyOn(rtc, 'getGenericSdp').mockResolvedValue('sdp');
+      vi.spyOn(call, 'doJoinRequest').mockResolvedValue(
+        fromPartial({
+          credentials: { server: { edge_name: 'sfu-1' }, ice_servers: [] },
+          stats_options: {},
+        }),
+      );
+      const joinSfu = vi
+        .fn<(request: JoinRequest) => Promise<never>>()
+        .mockRejectedValue(new Error('Stop here'));
+      vi.spyOn(sfu, 'StreamSfuClient').mockImplementation(function () {
+        return fromPartial<sfu.StreamSfuClient>({
+          sessionId: 'test-session',
+          join: joinSfu,
+          close: vi.fn(),
+          leaveAndClose: vi.fn().mockResolvedValue(undefined),
+        });
+      });
+      await expect(call.join({ maxJoinRetries: 1 })).rejects.toThrow(
+        'Stop here',
+      );
+      return joinSfu.mock.calls[0][0].capabilities;
+    };
+
+    it('is sent with a manager that can remove the marker', async () => {
+      call.setE2EEManager(supporting);
+      expect(await joinedCapabilities()).toEqual([
+        SUBSCRIBER_VIDEO_PAUSE,
+        SFU_FRAME_MARKER,
+      ]);
+    });
+
+    it('is not sent without E2EE', async () => {
+      expect(await joinedCapabilities()).toEqual([SUBSCRIBER_VIDEO_PAUSE]);
+    });
+
+    it('is not sent with a custom manager that has only the required members, even if the app enables it', async () => {
+      call.setE2EEManager(basic);
+      call.enableClientCapabilities(SFU_FRAME_MARKER);
+      expect(await joinedCapabilities()).toEqual([SUBSCRIBER_VIDEO_PAUSE]);
+    });
+
+    it('is not sent when the app disables it', async () => {
+      call.setE2EEManager(supporting);
+      call.disableClientCapabilities(SFU_FRAME_MARKER);
+      expect(await joinedCapabilities()).toEqual([SUBSCRIBER_VIDEO_PAUSE]);
+    });
   });
 
   /** A joinable call with mocked peers and an RN call manager installed. */
