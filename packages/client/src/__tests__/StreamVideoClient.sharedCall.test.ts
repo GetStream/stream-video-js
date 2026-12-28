@@ -111,6 +111,39 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.call('default', 'shared')).toBe(call);
     });
 
+    it('returns a separate object with reuseInstance: false', async () => {
+      const shared = client.call('default', 'shared');
+      const separate = client.call('default', 'shared', {
+        reuseInstance: false,
+      });
+      expect(separate).not.toBe(shared);
+      // the shared one stays the call of the client
+      expect(client.call('default', 'shared')).toBe(shared);
+      expect(client.call('default', 'shared', { reuseInstance: true })).toBe(
+        shared,
+      );
+
+      respondWith(getCallResponse(callResponse('shared')));
+      await separate.get();
+      await shared.get();
+      // both are loaded, only the shared one is listed
+      expect(separate.state.createdBy).toBeDefined();
+      expect(client.state.calls).toEqual([shared]);
+      expect(client.call('default', 'shared')).toBe(shared);
+    });
+
+    it('a separate object never becomes the shared one', async () => {
+      respondWith(getCallResponse(callResponse('shared')));
+      const separate = client.call('default', 'shared', {
+        reuseInstance: false,
+      });
+      await separate.get();
+
+      expect(client.state.getAllCalls()).toHaveLength(0);
+      expect(client.state.calls).toHaveLength(0);
+      expect(client.call('default', 'shared')).not.toBe(separate);
+    });
+
     it('returns different objects for different calls', () => {
       const call = client.call('default', 'one');
       expect(client.call('default', 'two')).not.toBe(call);
@@ -138,6 +171,54 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(emissions).toEqual([0]);
     });
 
+    it('publishes in creation order and refreshes without reordering', () => {
+      const a = client.call('default', 'a');
+      const b = client.call('default', 'b');
+      const emissions: string[][] = [];
+      const sub = client.state.calls$.subscribe((calls) =>
+        emissions.push(calls.map((call) => call.id)),
+      );
+      client.state.registerCall(b);
+      expect(client.state.findCall(a.type, a.id)).toBeUndefined();
+      client.state.registerCall(a);
+      const snapshot = client.state.calls;
+      client.state.registerCall(b);
+      expect(client.state.calls).toBe(snapshot);
+      client.state.updateCall(b);
+      expect(client.state.calls).not.toBe(snapshot);
+      sub.unsubscribe();
+      expect(emissions).toEqual([[], ['b'], ['a', 'b'], ['a', 'b']]);
+    });
+
+    it('keeps the snapshot stable for unregistered changes and stale instances', () => {
+      const current = client.call('default', 'shared');
+      client.state.registerCall(current);
+      const snapshot = client.state.calls;
+      const other = client.call('default', 'other');
+      client.state.updateCall(other);
+      client.state.removeCall(other);
+      client.state.registerCall(other);
+      expect(client.state.calls).toBe(snapshot);
+      expect(client.state.getCall(other.cid)).toBeUndefined();
+    });
+
+    it('does not deliver a stale snapshot after a nested registration', () => {
+      const a = client.call('default', 'a');
+      const b = client.call('default', 'b');
+      const first = client.state.calls$.subscribe((calls) => {
+        if (calls.length === 1) client.state.registerCall(b);
+      });
+      const snapshots: Call[][] = [];
+      const second = client.state.calls$.subscribe((calls) =>
+        snapshots.push(calls),
+      );
+      client.state.registerCall(a);
+      first.unsubscribe();
+      second.unsubscribe();
+      expect(snapshots).toEqual([[], [a, b]]);
+      expect(snapshots[1]).toBe(client.state.calls);
+    });
+
     it('returns the same object once it is loaded, and lists it once', async () => {
       respondWith(getCallResponse(callResponse('shared')));
       const call = client.call('default', 'shared');
@@ -150,40 +231,34 @@ describe('StreamVideoClient - one Call object per call in use', () => {
   });
 
   describe('leave()', () => {
-    it('makes the next client.call() return a new object', async () => {
+    it('unregisters the call and keeps it cached', async () => {
       respondWith(getCallResponse(callResponse('shared')));
       const call = client.call('default', 'shared');
       await call.get();
       await call.leave();
 
       const next = client.call('default', 'shared');
-      expect(next).not.toBe(call);
-      expect(next.state.callingState).toBe(CallingState.IDLE);
+      expect(next).toBe(call);
       expect(call.state.callingState).toBe(CallingState.LEFT);
       expect(client.state.calls).toHaveLength(0);
     });
 
-    it('does so as soon as it is called, while the call is still being left', async () => {
+    it('retains ownership throughout leave and queues a new get', async () => {
+      respondWith(getCallResponse(callResponse('shared')));
       const call = client.call('default', 'shared');
-
-      // hold the join/leave queue of the call, so that leave() stays in flight
-      let releaseGate!: () => void;
-      const gate = new Promise<void>((resolve) => (releaseGate = resolve));
+      await call.get();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
       withoutConcurrency(call['joinLeaveConcurrencyTag'], () => gate);
       const leaving = call.leave();
-
       const next = client.call('default', 'shared');
-      expect(next).not.toBe(call);
-      // the call that is being left has not reached LEFT yet
+      expect(next).toBe(call);
+      expect(client.state.calls).toEqual([call]);
+      const loading = next.get();
+      release();
+      await Promise.all([leaving, loading]);
+      expect(client.state.calls).toEqual([call]);
       expect(call.state.callingState).toBe(CallingState.IDLE);
-      expect(next.state.callingState).toBe(CallingState.IDLE);
-
-      releaseGate();
-      await leaving;
-      expect(call.state.callingState).toBe(CallingState.LEFT);
-      // the new call isn't touched by the leave of the old one
-      expect(next.state.callingState).toBe(CallingState.IDLE);
-      expect(client.call('default', 'shared')).toBe(next);
     });
 
     it('still throws on a call that was already left', async () => {
@@ -217,8 +292,8 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       call.get();
       await call.leave();
       expect(call.state.callingState).toBe(CallingState.LEFT);
-      expect(client.call('default', 'shared')).not.toBe(call);
-      await client.call('default', 'shared').leave();
+      expect(client.call('default', 'shared')).toBe(call);
+      expect(client.state.calls).toHaveLength(0);
 
       // ...get() comes last: the call is in use
       call.get();
@@ -228,15 +303,25 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.call('default', 'shared')).toBe(call);
     });
 
-    it('keeps the new object the call in use when the left one is used again', async () => {
+    it('prevents a disposed call from reclaiming its CID', async () => {
       respondWith(getCallResponse(callResponse('shared')));
       const left = client.call('default', 'shared');
       await left.get();
       await left.leave();
+      await left.dispose();
 
       const current = client.call('default', 'shared');
-      await left.get();
+      await current.get();
+      const snapshot = client.state.calls;
+      await expect(left.get()).rejects.toThrow('disposed');
+      await expect(left.getOrCreate()).rejects.toThrow('disposed');
+      await expect(left.join()).rejects.toThrow('disposed');
+      await left.dispose();
+      client.state.updateCall(left);
+      client.state.removeCall(left);
+      expect(client.state.calls).toBe(snapshot);
 
+      expect(client.state.calls[0]).toBe(current);
       expect(client.call('default', 'shared')).toBe(current);
     });
 
@@ -253,15 +338,91 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(call.microphone.state.optimisticStatus).toBeUndefined();
     });
 
-    it('releases every event handler of the call', async () => {
+    it('keeps an independent call watching until disposal', async () => {
       const listenersBefore = countListeners(client);
       respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared');
+      const call = client.call('default', 'shared', { reuseInstance: false });
       await call.get();
       expect(countListeners(client)).toBeGreaterThan(listenersBefore);
 
       await call.leave();
+      client.streamClient.dispatchEvent(callUpdated(call));
+      expect(call.state.recording).toBe(true);
+      expect(countListeners(client)).toBe(listenersBefore + 1);
+
+      await call.dispose();
+      expect(call.watching).toBe(false);
       expect(countListeners(client)).toBe(listenersBefore);
+    });
+  });
+
+  describe('dispose()', () => {
+    it('leaves once and publishes a single removal even with concurrent disposal', async () => {
+      respondWith(getCallResponse(callResponse('shared')));
+      const call = client.call('default', 'shared');
+      await call.get();
+      const leave = vi.spyOn(call, 'leave');
+      const sizes: number[] = [];
+      const sub = client.state.calls$.subscribe((calls) =>
+        sizes.push(calls.length),
+      );
+      await Promise.all([call.dispose(), call.dispose()]);
+      await call.dispose();
+      sub.unsubscribe();
+      expect(leave).toHaveBeenCalledOnce();
+      expect(sizes).toEqual([1, 0]);
+      expect(client.state.getAllCalls()).toEqual([]);
+      expect(client.call(call.type, call.id)).not.toBe(call);
+    });
+
+    it('disposes a watched call after leave without leaving or emitting again', async () => {
+      const before = countListeners(client);
+      respondWith(getCallResponse(callResponse('shared')));
+      const call = client.call('default', 'shared');
+      await call.get();
+      await call.leave();
+      const snapshot = client.state.calls;
+      await call.dispose();
+      expect(client.state.calls).toBe(snapshot);
+      expect(client.state.getAllCalls()).toHaveLength(0);
+      expect(countListeners(client)).toBe(before);
+      client.streamClient.dispatchEvent(callUpdated(call));
+      expect(call.state.recording).toBe(false);
+    });
+
+    it('waits for an in-flight leave and does not start another', async () => {
+      const call = client.call('default', 'shared');
+      const leave = vi.spyOn(call, 'leave');
+      const leaving = call.leave();
+      await Promise.all([leaving, call.dispose()]);
+      expect(leave).toHaveBeenCalledOnce();
+      expect(client.state.getAllCalls()).toHaveLength(0);
+    });
+
+    it('frees the id even if the leave fails, and permits retry', async () => {
+      const call = client.call('default', 'shared');
+      vi.spyOn(call, 'leave').mockRejectedValueOnce(new Error('failed'));
+      await expect(call.dispose()).rejects.toThrow('failed');
+      expect(client.state.getAllCalls()).toHaveLength(0);
+      await call.dispose();
+      expect(call.state.callingState).toBe(CallingState.LEFT);
+    });
+
+    it('frees the id as soon as it is called, before the leave finishes', async () => {
+      respondWith(getCallResponse(callResponse('shared')));
+      const call = client.call('default', 'shared');
+      await call.get();
+
+      // e.g. an effect cleanup, which can't await
+      const disposing = call.dispose();
+      const next = client.call('default', 'shared');
+      expect(next).not.toBe(call);
+      await next.get();
+      await disposing;
+
+      expect(call.state.callingState).toBe(CallingState.LEFT);
+      expect(next.state.callingState).toBe(CallingState.IDLE);
+      expect(client.state.calls).toEqual([next]);
     });
   });
 
@@ -290,7 +451,9 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       ).toBe(call);
     });
 
-    it('call.ring rings the call the client lists', async () => {
+    it('publishes a ringing lobby without moving it ahead of another call', async () => {
+      const other = client.call('default', 'other');
+      client.state.registerCall(other);
       respondWith(getCallResponse(CallRingPayload.call));
       const lobby = client.call(
         CallRingPayload.call.type,
@@ -298,16 +461,23 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       );
       ringingCalls.push(lobby);
       await lobby.get();
-      expect(client.state.calls).toEqual([lobby]);
+      expect(client.state.calls).toEqual([other, lobby]);
 
+      const ringing: boolean[] = [];
+      const sub = client.state.calls$.subscribe(() =>
+        ringing.push(lobby.ringing),
+      );
       await dispatch(CallRingPayload);
+      sub.unsubscribe();
 
-      expect(client.state.calls).toEqual([lobby]);
+      expect(ringing[0]).toBe(false);
+      expect(ringing).toContain(true);
+      expect(client.state.calls).toEqual([other, lobby]);
       expect(lobby.ringing).toBe(true);
       expect(lobby.state.callingState).toBe(CallingState.RINGING);
     });
 
-    it('call.ring gets a call of its own when the app only holds the call', async () => {
+    it('call.ring reuses an unloaded call', async () => {
       respondWith(getCallResponse(CallRingPayload.call));
       // created and not loaded: the client doesn't list it
       const held = client.call(
@@ -319,12 +489,9 @@ describe('StreamVideoClient - one Call object per call in use', () => {
 
       const [ringing] = client.state.calls;
       ringingCalls.push(ringing);
-      expect(ringing).not.toBe(held);
+      expect(ringing).toBe(held);
       expect(ringing.state.callingState).toBe(CallingState.RINGING);
-      // the call the app holds is untouched
-      expect(held.ringing).toBe(false);
-      expect(held.state.callingState).toBe(CallingState.IDLE);
-      // the ringing call is the call in use from now on
+      expect(held.ringing).toBe(true);
       expect(client.call(held.type, held.id)).toBe(ringing);
     });
 
@@ -342,7 +509,7 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.state.calls).toEqual([fromPush]);
     });
 
-    it('a ring after the previous one was declined gets a new object', async () => {
+    it('a new ring reactivates a declined call', async () => {
       respondWith(getCallResponse(CallRingPayload.call));
       await dispatch(CallRingPayload);
       const [first] = client.state.calls;
@@ -354,44 +521,47 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       const [second] = client.state.calls;
       ringingCalls.push(second);
 
-      expect(second).not.toBe(first);
+      expect(second).toBe(first);
       expect(second.state.callingState).toBe(CallingState.RINGING);
-      expect(first.state.callingState).toBe(CallingState.LEFT);
     });
   });
 
   describe('busy reject', () => {
-    it('rejects a ring without leaving a call the app only holds', async () => {
-      client = await createClient({ rejectCallWhenBusy: true });
-      const request = respondWith(getCallResponse(CallRingPayload.call));
+    it.each([false, true])(
+      'rejects a busy ring without leaving the lobby (loaded: %s)',
+      async (loaded) => {
+        client = await createClient({ rejectCallWhenBusy: true });
+        const request = respondWith(getCallResponse(CallRingPayload.call));
 
-      // the user is busy with another ringing call
-      const busy = client.call('default', 'busy');
-      ringingCalls.push(busy);
-      busy['ringingSubject'].next(true);
-      busy.state.setCallingState(CallingState.RINGING);
-      client.state.registerCall(busy);
+        // the user is busy with another ringing call
+        const busy = client.call('default', 'busy');
+        ringingCalls.push(busy);
+        busy['ringingSubject'].next(true);
+        busy.state.setCallingState(CallingState.RINGING);
+        client.state.registerCall(busy);
 
-      // the app holds the call that rings now, e.g. in an open lobby
-      const lobby = client.call(
-        CallRingPayload.call.type,
-        CallRingPayload.call.id,
-      );
-      const leave = vi.spyOn(lobby, 'leave');
+        // the app holds the call that rings now, e.g. in an open lobby
+        const lobby = client.call(
+          CallRingPayload.call.type,
+          CallRingPayload.call.id,
+        );
+        if (loaded) await lobby.get();
+        const leave = vi.spyOn(lobby, 'leave');
 
-      await dispatch(CallRingPayload);
+        await dispatch(CallRingPayload);
 
-      expect(leave).not.toHaveBeenCalled();
-      expect(lobby.state.callingState).toBe(CallingState.IDLE);
-      expect(client.call(lobby.type, lobby.id)).toBe(lobby);
-      const rejects = request.mock.calls.filter(([, url]) =>
-        String(url).endsWith(`/${lobby.id}/reject`),
-      );
-      expect(rejects).toHaveLength(1);
-      expect(rejects[0][2]).toMatchObject({ reason: 'busy' });
-      // the rejected ring leaves no trace on the call the app holds
-      expect(lobby.ringId).toBeUndefined();
-    });
+        expect(leave).not.toHaveBeenCalled();
+        expect(lobby.state.callingState).toBe(CallingState.IDLE);
+        expect(client.call(lobby.type, lobby.id)).toBe(lobby);
+        const rejects = request.mock.calls.filter(([, url]) =>
+          String(url).endsWith(`/${lobby.id}/reject`),
+        );
+        expect(rejects).toHaveLength(1);
+        expect(rejects[0][2]).toMatchObject({ reason: 'busy' });
+        // the rejected ring leaves no trace on the call the app holds
+        expect(lobby.ringId).toBeUndefined();
+      },
+    );
   });
 
   describe('onRingingCall() - a ring that arrives as a push notification', () => {
@@ -415,36 +585,45 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(await client.onRingingCall(call.cid)).toBe(call);
     });
 
-    it('gets a call of its own when the app holds the call without ringing', async () => {
-      respondWith(getCallResponse(CallRingPayload.call));
-      const lobby = client.call(
-        CallRingPayload.call.type,
-        CallRingPayload.call.id,
-      );
-      await lobby.get();
-      expect(client.state.calls).toEqual([lobby]);
+    it.each([true, false])(
+      'refreshes the lobby before ringing without publishing an empty list (WS connected: %s)',
+      async (connected) => {
+        const { type, id } = CallRingPayload.call;
+        const lobby = client.call(type, id);
+        respondWith(
+          getCallResponse({
+            ...CallRingPayload.call,
+            session: {
+              ...CallRingPayload.call.session!,
+              ended_at: new Date().toISOString(),
+            },
+          }),
+        );
+        await lobby.get();
+        expect(lobby.state.session?.ended_at).toBeTruthy();
+        vi.spyOn(client.streamClient, '_hasConnectionID').mockReturnValue(
+          connected,
+        );
+        const snapshots: boolean[][] = [];
+        const sub = client.state.calls$.subscribe((calls) =>
+          snapshots.push(calls.map((c) => c.ringing)),
+        );
+        respondWith(getCallResponse(CallRingPayload.call));
+        const call = await client.onRingingCall(lobby.cid);
+        ringingCalls.push(call);
+        sub.unsubscribe();
+        expect(call).toBe(lobby);
+        expect(call.state.callingState).toBe(CallingState.RINGING);
+        // with a WS connection, get() publishes the list once before the ring
+        expect(snapshots).toEqual(
+          connected ? [[false], [false], [true]] : [[false], [true]],
+        );
+        await call.leave({ reject: false });
+        expect(lobby.state.callingState).toBe(CallingState.LEFT);
+      },
+    );
 
-      const call = await client.onRingingCall(lobby.cid);
-      ringingCalls.push(call);
-
-      expect(call).not.toBe(lobby);
-      expect(call.state.callingState).toBe(CallingState.RINGING);
-      // as before: the ringing call takes the place of the other in the list
-      expect(client.state.calls).toEqual([call]);
-      // the call the app holds is untouched
-      expect(lobby.ringing).toBe(false);
-      expect(lobby.state.callingState).toBe(CallingState.IDLE);
-      // the ringing call is the call in use from now on
-      expect(client.call(lobby.type, lobby.id)).toBe(call);
-      expect(await client.onRingingCall(lobby.cid)).toBe(call);
-
-      // leaving the lobby doesn't touch the ringing call
-      await lobby.leave();
-      expect(client.state.calls).toEqual([call]);
-      expect(client.call(lobby.type, lobby.id)).toBe(call);
-    });
-
-    it('gets a call of its own when a call.created event listed the call', async () => {
+    it('reuses the instance listed by call.created', async () => {
       respondWith(getCallResponse(CallRingPayload.call));
       await dispatch({
         ...CallCreatedPayload,
@@ -458,7 +637,7 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       const call = await client.onRingingCall(created.cid);
       ringingCalls.push(call);
 
-      expect(call).not.toBe(created);
+      expect(call).toBe(created);
       expect(call.state.callingState).toBe(CallingState.RINGING);
       expect(client.state.calls).toEqual([call]);
 
@@ -467,28 +646,7 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.state.calls).toEqual([call]);
     });
 
-    it('does not touch the call the user is already in', async () => {
-      respondWith(getCallResponse(CallRingPayload.call));
-      const joined = client.call(
-        CallRingPayload.call.type,
-        CallRingPayload.call.id,
-      );
-      joined.state.setCallingState(CallingState.JOINED);
-      const leave = vi.spyOn(joined, 'leave');
-
-      const call = await client.onRingingCall(joined.cid);
-      ringingCalls.push(call);
-
-      expect(call).not.toBe(joined);
-      expect(call.state.callingState).toBe(CallingState.RINGING);
-      expect(joined.ringing).toBe(false);
-      expect(joined.state.callingState).toBe(CallingState.JOINED);
-      expect(leave).not.toHaveBeenCalled();
-      // not part of a real session: nothing to leave
-      joined.state.setCallingState(CallingState.IDLE);
-    });
-
-    it('gives the place back when the ringing call could not be loaded', async () => {
+    it('keeps an unloaded call when push refresh fails', async () => {
       const lobby = client.call(
         CallRingPayload.call.type,
         CallRingPayload.call.id,
@@ -502,7 +660,19 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.call(lobby.type, lobby.id)).toBe(lobby);
     });
 
-    it('starts over on the next push when the call could not be loaded', async () => {
+    it('keeps a registered lobby after a failed push', async () => {
+      const { type, id } = CallRingPayload.call;
+      const lobby = client.call(type, id);
+      client.state.registerCall(lobby);
+      vi.spyOn(client.streamClient, 'doAxiosRequest').mockRejectedValueOnce(
+        new Error('offline'),
+      );
+      await expect(client.onRingingCall(lobby.cid)).rejects.toThrow('offline');
+      expect(client.state.findCall(type, id)).toBe(lobby);
+      expect(client.state.calls).toEqual([lobby]);
+    });
+
+    it('retries a failed push on the same idle instance', async () => {
       vi.spyOn(client.streamClient, 'doAxiosRequest').mockRejectedValueOnce(
         new Error('offline'),
       );
@@ -510,47 +680,29 @@ describe('StreamVideoClient - one Call object per call in use', () => {
         client.onRingingCall(CallRingPayload.call_cid),
       ).rejects.toThrow('offline');
 
+      const idle = client.state.getCall(CallRingPayload.call_cid);
+      expect(idle?.ringing).toBe(false);
       respondWith(getCallResponse(CallRingPayload.call));
       const call = await client.onRingingCall(CallRingPayload.call_cid);
       ringingCalls.push(call);
+      expect(call).toBe(idle);
       expect(call.state.callingState).toBe(CallingState.RINGING);
       expect(call.state.createdBy?.id).toBe(CallRingPayload.call.created_by.id);
     });
   });
 
   describe('watching a call after it was left', () => {
-    it('holds for the call once asked for, also when it is requested again without it', async () => {
-      respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
-      expect(client.call('default', 'shared')).toBe(call);
-      await call.get();
-      await call.leave();
-
-      client.streamClient.dispatchEvent(callUpdated(call));
-      expect(call.state.recording).toBe(true);
-    });
-
-    it('stops updating a left call when no watch was asked for', async () => {
+    it('keeps only the state listener after leave', async () => {
+      const listenersBefore = countListeners(client);
       respondWith(getCallResponse(callResponse('shared')));
       const call = client.call('default', 'shared');
       await call.get();
       await call.leave();
 
-      client.streamClient.dispatchEvent(callUpdated(call));
-      expect(call.state.recording).toBe(false);
-    });
-
-    it('keeps updating a left call when a watch was asked for', async () => {
-      const listenersBefore = countListeners(client);
-      respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
-      await call.get();
-      await call.leave();
-
       expect(call.state.callingState).toBe(CallingState.LEFT);
-      // it is neither listed, nor the call in use
+      // it remains cached without being listed
       expect(client.state.calls).toHaveLength(0);
-      expect(client.call('default', 'shared')).not.toBe(call);
+      expect(client.call('default', 'shared')).toBe(call);
 
       client.streamClient.dispatchEvent(callUpdated(call));
       expect(call.state.recording).toBe(true);
@@ -558,40 +710,9 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(countListeners(client)).toBe(listenersBefore + 1);
     });
 
-    it('stopWatching() stops the updates of a left call', async () => {
-      const listenersBefore = countListeners(client);
-      respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
-      await call.get();
-      await call.leave();
-      call.stopWatching();
-
-      client.streamClient.dispatchEvent(callUpdated(call));
-      expect(call.state.recording).toBe(false);
-      expect(countListeners(client)).toBe(listenersBefore);
-    });
-
-    it('stopWatching() on a call in use takes the request back', async () => {
-      respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
-      await call.get();
-      call.stopWatching();
-
-      // still in use: it keeps receiving updates
-      client.streamClient.dispatchEvent(callUpdated(call));
-      expect(call.state.recording).toBe(true);
-
-      await call.leave();
-      client.streamClient.dispatchEvent({
-        ...callUpdated(call),
-        call: { ...callResponse(call.id), recording: false },
-      } as StreamVideoEvent);
-      expect(call.state.recording).toBe(true);
-    });
-
     it('a watched call that is used again is the call in use again', async () => {
       respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
+      const call = client.call('default', 'shared');
       await call.get();
       await call.leave();
       const listenersWhileLeft = countListeners(client);
@@ -611,7 +732,7 @@ describe('StreamVideoClient - one Call object per call in use', () => {
 
     it('re-watches a left call after a reconnect, and catches it up', async () => {
       respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
+      const call = client.call('default', 'shared');
       await call.get();
       await call.leave();
 
@@ -634,11 +755,12 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.state.calls).toHaveLength(0);
     });
 
-    it('does not re-watch a left call without a watch request', async () => {
+    it('does not re-watch a disposed call', async () => {
       respondWith(getCallResponse(callResponse('shared')));
       const call = client.call('default', 'shared');
       await call.get();
       await call.leave();
+      await call.dispose();
 
       const request = respondWith(queryCallsResponse());
       client.streamClient.dispatchEvent({
@@ -690,17 +812,24 @@ describe('StreamVideoClient - one Call object per call in use', () => {
       expect(client.state.calls).toHaveLength(0);
     });
 
-    it('a call that is only listed is not the call in use, until it is used', async () => {
+    it('caches unwatched results without subscribing or listing them', async () => {
       respondWith(queryCallsResponse(callResponse('shared')));
-      const { calls } = await client.queryCalls();
-      const [row] = calls;
+      const before = countListeners(client);
+      const {
+        calls: [row],
+      } = await client.queryCalls({ watch: false });
+      const second = await client.queryCalls();
 
-      expect(client.call('default', 'shared')).not.toBe(row);
-      await client.call('default', 'shared').leave();
-
-      respondWith(getCallResponse(callResponse('shared')));
-      await row.get();
+      expect(second.calls[0]).toBe(row);
       expect(client.call('default', 'shared')).toBe(row);
+      expect(row.watching).toBe(false);
+      expect(client.state.calls).toHaveLength(0);
+      expect(countListeners(client)).toBe(before);
+
+      const watched = await client.queryCalls({ watch: true });
+      expect(watched.calls[0]).toBe(row);
+      expect(row.watching).toBe(true);
+      expect(client.state.calls).toEqual([row]);
     });
 
     it('does not apply the device config to a call that is in use', async () => {
@@ -771,20 +900,22 @@ describe('StreamVideoClient - one Call object per call in use', () => {
 
       client.streamClient.dispatchEvent(callUpdated(row));
       expect(row.state.recording).toBe(true);
-      // the next call screen gets a new call
-      expect(client.call('default', 'shared')).not.toBe(row);
+      expect(client.call('default', 'shared')).toBe(row);
     });
 
-    it('a call queried without watch stops updating after it is left', async () => {
+    it('get() starts watching an unwatched query result until disposal', async () => {
       respondWith(queryCallsResponse(callResponse('shared')));
       const { calls } = await client.queryCalls();
       const [row] = calls;
       respondWith(getCallResponse(callResponse('shared')));
+      expect(row.watching).toBe(false);
       await row.get();
       await row.leave();
 
       client.streamClient.dispatchEvent(callUpdated(row));
-      expect(row.state.recording).toBe(false);
+      expect(row.state.recording).toBe(true);
+      await row.dispose();
+      expect(row.watching).toBe(false);
     });
   });
 
@@ -823,7 +954,7 @@ describe('StreamVideoClient - one Call object per call in use', () => {
     it('stops watching the calls that were watched after a leave', async () => {
       const listenersBefore = countListeners(client);
       respondWith(getCallResponse(callResponse('shared')));
-      const call = client.call('default', 'shared', { watchAfterLeave: true });
+      const call = client.call('default', 'shared');
       await call.get();
       await call.leave();
 

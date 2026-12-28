@@ -125,7 +125,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
   });
 
   describe('a screen that loads the call in an effect and leaves it in the cleanup', () => {
-    it('React StrictMode: the second run of the effect gets its own call', async () => {
+    it('React StrictMode: the second effect reloads the same call', async () => {
       backend();
       // effect
       const first = client.call('default', 'room');
@@ -137,8 +137,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       await second.get();
       await Promise.all([firstLoad, firstLeave]);
 
-      expect(second).not.toBe(first);
-      expect(first.state.callingState).toBe(CallingState.LEFT);
+      expect(second).toBe(first);
       expect(second.state.callingState).toBe(CallingState.IDLE);
       expect(second.state.createdBy?.id).toBe(
         CallRingPayload.call.created_by.id,
@@ -147,7 +146,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       expect(client.call('default', 'room')).toBe(second);
     });
 
-    it('opening the same call again right away gets a call that is not being left', async () => {
+    it('opening the same call right away waits for teardown', async () => {
       backend();
       const first = client.call('default', 'room');
       await first.get();
@@ -161,12 +160,15 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       const second = client.call('default', 'room');
       const states: CallingState[] = [];
       second.state.callingState$.subscribe((state) => states.push(state));
-      await second.get();
+      const loading = second.get();
       finishLeave();
-      await leaving;
-
-      // the new screen never sees the call as left
-      expect(states).toEqual([CallingState.IDLE]);
+      await Promise.all([leaving, loading]);
+      expect(second).toBe(first);
+      expect(states).toEqual([
+        CallingState.IDLE,
+        CallingState.LEFT,
+        CallingState.IDLE,
+      ]);
       expect(client.state.calls).toEqual([second]);
     });
 
@@ -181,7 +183,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       const a2 = client.call('default', 'a');
       await a2.get();
 
-      expect(a2).not.toBe(a1);
+      expect(a2).toBe(a1);
       expect(client.state.calls).toEqual([a2]);
     });
   });
@@ -253,7 +255,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       expect(client.state.calls).toEqual([rowB]);
     });
 
-    it('opening the call again gets a new call, the row keeps its own', async () => {
+    it('opening a watched row again reuses its instance', async () => {
       backend({ a: callResponse('a') });
       const { calls: rows } = await client.queryCalls({ watch: true });
       const [row] = rows;
@@ -262,9 +264,8 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       const screen = client.call('default', 'a');
       await screen.get();
 
-      expect(screen).not.toBe(row);
+      expect(screen).toBe(row);
       expect(screen.state.callingState).toBe(CallingState.IDLE);
-      expect(row.state.callingState).toBe(CallingState.LEFT);
 
       // both follow the backend
       emit('call.updated', row, { recording: true });
@@ -298,7 +299,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       expect(client.state.calls).toEqual(first.calls);
     });
 
-    it('a list that is not watched does not get in the way of the call screen', async () => {
+    it('the call screen reuses an unwatched query result', async () => {
       backend({ a: callResponse('a') });
       const { calls: rows } = await client.queryCalls();
       const listenersWithRows = countListeners(client);
@@ -307,16 +308,16 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       await screen.get();
       await screen.leave();
 
-      expect(screen).not.toBe(rows[0]);
-      expect(rows[0].state.callingState).toBe(CallingState.IDLE);
-      expect(countListeners(client)).toBe(listenersWithRows);
+      expect(screen).toBe(rows[0]);
+      expect(rows[0].state.callingState).toBe(CallingState.LEFT);
+      expect(countListeners(client)).toBe(listenersWithRows + 1);
     });
   });
 
   describe('a livestream viewer', () => {
     it('learns that the host is live again after it was taken out of the call', async () => {
       backend({ live: callResponse('live', { backstage: false }) });
-      const call = client.call('default', 'live', { watchAfterLeave: true });
+      const call = client.call('default', 'live');
       await call.get();
       expect(call.state.backstage).toBe(false);
 
@@ -337,27 +338,15 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       expect(client.state.calls).toEqual([call]);
     });
 
-    it('without asking for it, a call that was left does not learn it', async () => {
-      backend({ live: callResponse('live', { backstage: true }) });
+    it('disposing a left call stops live updates', async () => {
+      const listenersBefore = countListeners(client);
+      backend();
       const call = client.call('default', 'live');
       await call.get();
       await call.leave({ message: 'live ended' });
 
-      emit('call.live_started', call, { backstage: false });
-
-      expect(call.state.backstage).toBe(true);
-    });
-
-    it('closing the screen ends it: stopWatching(), then leave() unless already left', async () => {
-      const listenersBefore = countListeners(client);
-      backend();
-      const call = client.call('default', 'live', { watchAfterLeave: true });
-      await call.get();
-      await call.leave({ message: 'live ended' });
-
       // the cleanup of the screen
-      call.stopWatching();
-      if (call.state.callingState !== CallingState.LEFT) await call.leave();
+      await call.dispose();
 
       emit('call.live_started', call, { recording: true });
       expect(call.state.recording).toBe(false);
@@ -367,12 +356,11 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
     it('closing the screen while still in the call ends it too', async () => {
       const listenersBefore = countListeners(client);
       backend();
-      const call = client.call('default', 'live', { watchAfterLeave: true });
+      const call = client.call('default', 'live');
       await call.get();
 
       // the cleanup of the screen
-      call.stopWatching();
-      if (call.state.callingState !== CallingState.LEFT) await call.leave();
+      await call.dispose();
 
       emit('call.updated', call, { recording: true });
       expect(call.state.recording).toBe(false);
@@ -398,7 +386,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       expect(await client.onRingingCall(ringCid)).toBe(fromPush);
     });
 
-    it('declining sends the reject, and the next ring gets a call of its own', async () => {
+    it('declining sends the reject, and the next ring reuses the same call', async () => {
       const request = backend({ [ringId]: CallRingPayload.call });
       const first = await client.onRingingCall(ringCid);
       ringingCalls.push(first);
@@ -414,34 +402,11 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
 
       const second = await client.onRingingCall(ringCid);
       ringingCalls.push(second);
-      expect(second).not.toBe(first);
+      expect(second).toBe(first);
       expect(second.state.callingState).toBe(CallingState.RINGING);
-      expect(first.state.callingState).toBe(CallingState.LEFT);
     });
 
-    it('a ring that arrives while the previous one is still being left gets a call of its own', async () => {
-      backend({ [ringId]: CallRingPayload.call });
-      await dispatch(CallRingPayload);
-      const [first] = client.state.calls;
-      ringingCalls.push(first);
-
-      let finishLeave!: () => void;
-      const gate = new Promise<void>((resolve) => (finishLeave = resolve));
-      withoutConcurrency(first['joinLeaveConcurrencyTag'], () => gate);
-      const leaving = first.leave({ reject: false });
-
-      const second = await client.onRingingCall(ringCid);
-      ringingCalls.push(second);
-      finishLeave();
-      await leaving;
-
-      expect(second).not.toBe(first);
-      expect(second.state.callingState).toBe(CallingState.RINGING);
-      expect(second.ringing).toBe(true);
-      expect(client.state.calls).toEqual([second]);
-    });
-
-    it('a ringing call that ends is left, and the next ring gets a call of its own', async () => {
+    it('a ringing call that ends is left, and the next ring reuses the same call', async () => {
       backend({ [ringId]: CallRingPayload.call });
       await dispatch(CallRingPayload);
       const [first] = client.state.calls;
@@ -461,7 +426,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       await dispatch(CallRingPayload);
       const [second] = client.state.calls;
       ringingCalls.push(second);
-      expect(second).not.toBe(first);
+      expect(second).toBe(first);
       expect(second.state.callingState).toBe(CallingState.RINGING);
     });
 
@@ -496,9 +461,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       const held = client.call('default', 'held');
       const loaded = client.call('default', 'loaded');
       await loaded.get();
-      const watched = client.call('default', 'watched', {
-        watchAfterLeave: true,
-      });
+      const watched = client.call('default', 'watched');
       await watched.get();
       await watched.leave();
 
@@ -544,7 +507,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
       expect(client.call('default', 'room')).toBe(call);
 
       await call.leave();
-      expect(client.state.getCall(call.cid)).toBeUndefined();
+      expect(client.state.getCall(call.cid)).toBe(call);
 
       // the call the app holds, used again
       await call.get();
@@ -553,7 +516,7 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
   });
 
   describe('many calls', () => {
-    it('leaves nothing behind once they are all left', async () => {
+    it('keeps one listener per left call until disposal', async () => {
       backend();
       const listenersBefore = countListeners(client);
       const calls = Array.from({ length: 200 }, (_, i) =>
@@ -564,9 +527,12 @@ describe('StreamVideoClient - shared call, usage scenarios', () => {
 
       await Promise.all(calls.map((call) => call.leave()));
 
-      expect(client.state.getAllCalls()).toHaveLength(0);
+      expect(client.state.getAllCalls()).toHaveLength(200);
       expect(client.state.calls).toHaveLength(0);
+      expect(countListeners(client)).toBe(listenersBefore + calls.length);
+      await Promise.all(calls.map((call) => call.dispose()));
       expect(countListeners(client)).toBe(listenersBefore);
+      expect(client.state.getAllCalls()).toHaveLength(0);
     });
 
     it('asking for the same call many times makes one call', () => {

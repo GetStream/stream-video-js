@@ -286,9 +286,9 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     expect(client.state.calls).toEqual([joinedCall]);
 
     await joinedCall.leave({ reject: false });
-    // left: not in the list of calls, and not the call in use anymore
+    // left calls remain cached outside the reactive list
     expect(client.state.calls).toHaveLength(0);
-    expect(client.call(joinedCall.type, joinedCall.id)).not.toBe(joinedCall);
+    expect(client.call(joinedCall.type, joinedCall.id)).toBe(joinedCall);
 
     client.streamClient.dispatchEvent({
       type: 'call.updated',
@@ -338,14 +338,15 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     releaseGate();
     await leavePromise;
 
-    // the left call must stay dead: not re-registered, not re-initialized,
-    // and all of its event handlers released
+    // Only the state listener survives leave.
     expect(client.state.calls).toHaveLength(0);
     expect(call.state.callingState).toBe(CallingState.LEFT);
+    expect(countListeners(client)).toBe(listenersBeforeRing + 1);
+    await call.dispose();
     expect(countListeners(client)).toBe(listenersBeforeRing);
   });
 
-  it('creates a fresh instance when the previous one has left', async () => {
+  it('reactivates a previously left instance on a watched query', async () => {
     const call = await setupRingingCall();
     const post = vi
       .spyOn(client.streamClient, 'doAxiosRequest')
@@ -360,7 +361,7 @@ describe('StreamVideoClient re-watching calls on reconnect', () => {
     const result = await client.queryCalls({ watch: true });
     expect(post).toHaveBeenCalled();
     expect(result.calls).toHaveLength(1);
-    expect(result.calls[0]).not.toBe(call);
+    expect(result.calls[0]).toBe(call);
     expect(client.state.calls[0]).toBe(result.calls[0]);
     expect(result.calls[0].watching).toBe(true);
   });

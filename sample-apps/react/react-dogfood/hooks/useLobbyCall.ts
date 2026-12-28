@@ -78,7 +78,7 @@ export const useLobbyCall = ({
 
   useEffect(() => {
     if (!client) return;
-    const initial = client.call(callType, callId);
+    const initial = client.call(callType, callId, { reuseInstance: true });
     swapCall(initial);
     // "restricted" is a special call type that only allows the `call_member`
     // role to join the call.

@@ -364,7 +364,7 @@ describe('Call lifecycle wiring', () => {
       .mockImplementation(() =>
         responseAt('acceptance', fromPartial({ duration: '0ms' })),
       );
-    const registerCall = vi.spyOn(call.clientState, 'registerOrUpdateCall');
+    const registerCall = vi.spyOn(call.clientState, 'registerCall');
     const request = vi
       .spyOn(call.streamClient, 'doAxiosRequest')
       .mockImplementation(() =>
@@ -488,7 +488,8 @@ describe('Call lifecycle wiring', () => {
       call['sfuClient'] = oldSfu;
       call['subscriber'] = oldSubscriber;
       call['publisher'] = oldPublisher;
-      call.clientState.registerOrUpdateCall(call);
+      call.clientState.addCall(call);
+      call.clientState.registerCall(call);
       const task = call['reconnect'](
         WebsocketReconnectStrategy[strategy],
         'test',
@@ -638,6 +639,7 @@ describe('Call lifecycle wiring', () => {
       const configure = vi
         .spyOn(internalCall, 'applyDeviceConfig')
         .mockResolvedValue(undefined);
+      call.clientState.addCall(call);
       await call.leave();
       const task = call.get(); // deliberate reuse must still work
       await vi.waitFor(() => expect(request).toHaveBeenCalled());

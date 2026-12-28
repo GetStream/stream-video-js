@@ -83,17 +83,20 @@ describe('StreamVideoClient - coordinator API', () => {
   });
 
   it('query calls keeps devices disabled by default', async () => {
-    const response: QueryCallsResponse = {
-      duration: '1ms',
-      calls: [
-        {
-          call: CallCreatedPayload.call,
-          members: CallCreatedPayload.members,
-          own_capabilities: [],
-        },
-      ],
+    // the device config is applied once per call: use a new call per query
+    const respondWithCall = (id: string) => {
+      const response: QueryCallsResponse = {
+        duration: '1ms',
+        calls: [
+          {
+            call: { ...CallCreatedPayload.call, id, cid: `default:${id}` },
+            members: CallCreatedPayload.members,
+            own_capabilities: [],
+          },
+        ],
+      };
+      respondWith(response);
     };
-    respondWith(response);
     const applyCamera = vi
       .spyOn(CameraManager.prototype, 'apply')
       .mockResolvedValue();
@@ -101,8 +104,11 @@ describe('StreamVideoClient - coordinator API', () => {
       .spyOn(MicrophoneManager.prototype, 'apply')
       .mockResolvedValue();
 
+    respondWithCall('no-options');
     await client.queryCalls();
+    respondWithCall('empty-options');
     await client.queryCalls({}, {});
+    respondWithCall('enabled-devices');
     await client.queryCalls({}, { withDisabledDevices: false });
 
     expect(
