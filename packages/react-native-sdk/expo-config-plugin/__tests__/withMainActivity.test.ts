@@ -83,6 +83,31 @@ describe('withStreamVideoReactNativeSDKAppDelegate', () => {
     });
   });
 
+  it.each([
+    { language: 'java', contents: ExpoModulesMainActivity },
+    { language: 'kt', contents: 'class MainActivity : ReactActivity() {\n}' },
+  ])(
+    'tells the SDK that the PiP window was closed instead of removing the app ($language)',
+    (modResults) => {
+      const config: CustomExpoConfig = {
+        name: 'test-app',
+        slug: 'test-app',
+        modResults,
+      };
+
+      const { contents } = (
+        withMainActivity(config, {
+          androidPictureInPicture: true,
+        }) as CustomExpoConfig
+      ).modResults;
+
+      expect(contents).toContain(
+        'StreamVideoReactNative.onPictureInPictureClosed()',
+      );
+      expect(contents).not.toContain('finishAndRemoveTask');
+    },
+  );
+
   it('should throw error for malformed manifest and unsupported language', () => {
     // Prepare a mock config
     const config: CustomExpoConfig = {

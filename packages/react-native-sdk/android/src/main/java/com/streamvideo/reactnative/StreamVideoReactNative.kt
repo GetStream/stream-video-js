@@ -13,6 +13,10 @@ object StreamVideoReactNative {
     // Use CopyOnWriteArrayList for thread safety
     private val pipListeners = CopyOnWriteArrayList<(isInPip: Boolean, newConfig: Configuration) -> Unit>()
 
+    // set by the native module, which can send the event to JS
+    @Volatile
+    internal var onPipClosed: (() -> Unit)? = null
+
     @JvmField
     var canAutoEnterPictureInPictureMode = false
 
@@ -32,6 +36,7 @@ object StreamVideoReactNative {
     @JvmStatic
     fun clearPipListeners() {
         pipListeners.clear()
+        onPipClosed = null
     }
 
     @JvmStatic
@@ -41,6 +46,12 @@ object StreamVideoReactNative {
         pipListeners.forEach { listener ->
             listener(isInPictureInPictureMode, newConfig)
         }
+    }
+
+    /** Call this when the user closes the Picture-in-Picture window. The SDK then leaves the active call. */
+    @JvmStatic
+    fun onPictureInPictureClosed() {
+        onPipClosed?.invoke()
     }
 
     /**

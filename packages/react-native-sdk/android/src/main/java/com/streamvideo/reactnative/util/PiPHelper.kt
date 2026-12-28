@@ -20,6 +20,7 @@ import com.streamvideo.reactnative.StreamVideoReactNative
 object PiPHelper {
     private const val NAME = "StreamVideoReactNative"
     private const val PIP_CHANGE_EVENT =  NAME + "_PIP_CHANGE_EVENT"
+    private const val PIP_CLOSED_EVENT = NAME + "_PIP_CLOSED_EVENT"
 
     fun onPiPChange(
         reactApplicationContext: ReactApplicationContext,
@@ -60,6 +61,12 @@ object PiPHelper {
                 }
             }
         }
+    }
+
+    fun onPiPClosed(reactApplicationContext: ReactApplicationContext) {
+        reactApplicationContext.getJSModule(
+            RCTDeviceEventEmitter::class.java
+        ).emit(PIP_CLOSED_EVENT, null)
     }
 
     fun canAutoEnterPipMode(reactApplicationContext: ReactApplicationContext, value: Boolean) {

@@ -70,10 +70,9 @@ function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
           }
           if (lifecycleOwner.getLifecycle().getCurrentState() == Lifecycle.State.CREATED) {
               // When user clicks on Close button of PIP
-              finishAndRemoveTask();
-          } else {
-              StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+              StreamVideoReactNative.onPictureInPictureClosed();
           }
+          StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
       }`;
     } else {
       // Kotlin
@@ -85,10 +84,9 @@ function addOnPictureInPictureModeChanged(contents: string, isJava: boolean) {
         }
         if (lifecycle.currentState === Lifecycle.State.CREATED) {
             // when user clicks on Close button of PIP
-            finishAndRemoveTask()
-        } else {
-            StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+            StreamVideoReactNative.onPictureInPictureClosed()
         }
+        StreamVideoReactNative.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
       }`;
     }
 

@@ -81,6 +81,9 @@ class StreamVideoReactNativeModule(reactContext: ReactApplicationContext) :
             StreamVideoReactNative.addPipListener { isInPictureInPictureMode, newConfig ->
                 PiPHelper.onPiPChange(reactApplicationContext, isInPictureInPictureMode, newConfig)
             }
+            StreamVideoReactNative.onPipClosed = {
+                PiPHelper.onPiPClosed(reactApplicationContext)
+            }
         }
 
         reactApplicationContext.registerReceiver(

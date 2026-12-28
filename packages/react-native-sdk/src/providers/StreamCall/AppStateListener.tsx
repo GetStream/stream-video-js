@@ -9,9 +9,14 @@ import {
 } from 'react-native';
 import { shouldDisableIOSLocalVideoOnBackgroundRef } from '../../utils/internal/shouldDisableIOSLocalVideoOnBackground';
 import { disablePiPMode$, isInPiPMode$ } from '../../utils/internal/rxSubjects';
-import { RxUtils, videoLoggerSystem } from '@stream-io/video-client';
+import {
+  CallingState,
+  RxUtils,
+  videoLoggerSystem,
+} from '@stream-io/video-client';
 
 const PIP_CHANGE_EVENT = 'StreamVideoReactNative_PIP_CHANGE_EVENT';
+const PIP_CLOSED_EVENT = 'StreamVideoReactNative_PIP_CLOSED_EVENT';
 const ANDROID_APP_STATE_CHANGED_EVENT =
   'StreamVideoAppLifecycle_APP_STATE_CHANGED';
 
@@ -19,7 +24,7 @@ const isAndroid8OrAbove = Platform.OS === 'android' && Platform.Version >= 26;
 
 // Does 2 functionalities:
 // 1. Resume/Disable video stream tracks when app goes to background/foreground - To save on CPU resources
-// 2. Handle PiP mode in Android
+// 2. Handle PiP mode in Android, including leaving the call when the PiP window is closed
 export const AppStateListener = () => {
   const call = useCall();
   const appState = useRef<AppStateStatus>(AppState.currentState);
@@ -66,6 +71,42 @@ export const AppStateListener = () => {
       subscriptionPiPChange.remove();
     };
   }, []);
+
+  // leave the call when the user closes the PiP window
+  useEffect(() => {
+    if (!isAndroid8OrAbove) {
+      return;
+    }
+
+    const eventEmitter = new NativeEventEmitter(
+      NativeModules.StreamVideoReactNative,
+    );
+
+    const subscriptionPiPClosed = eventEmitter.addListener(
+      PIP_CLOSED_EVENT,
+      () => {
+        const callingState = call?.state.callingState;
+        // leave only a call in progress, not one that is still ringing
+        if (
+          !call ||
+          callingState === CallingState.IDLE ||
+          callingState === CallingState.RINGING ||
+          callingState === CallingState.LEFT
+        ) {
+          return;
+        }
+        call.leave().catch((e) => {
+          videoLoggerSystem
+            .getLogger('AppStateListener')
+            .warn('Failed to leave the call after PiP was closed', e);
+        });
+      },
+    );
+
+    return () => {
+      subscriptionPiPClosed.remove();
+    };
+  }, [call]);
 
   useEffect(() => {
     const logger = videoLoggerSystem.getLogger('AppStateListener');
