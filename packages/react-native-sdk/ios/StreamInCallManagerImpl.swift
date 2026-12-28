@@ -287,6 +287,8 @@ private enum AudioDeviceId {
     /// Each trigger only says "check again": `start()`, `stop()` and the core's
     /// `audioSessionOwnershipDidChange()`, so the order they arrive in does not matter.
     /// - requested, no claim: claim (`startCall`); refused while a system call holds the session → wait.
+    /// - requested, claim, no owner: re-claim (`startCall`). A system call took the session over
+    ///   while this call stayed joined, then released it (ended, or its answer failed).
     /// - requested, claim: nothing (keeping the session active is `sessionKeeper`'s job).
     /// - not requested, claim: tear down (`stopCall`).
     /// - not requested, activation only: release it if safe, else wait.
@@ -294,6 +296,8 @@ private enum AudioDeviceId {
         if sessionRequested {
             if !weClaimedSession {
                 startCall(trigger: trigger)
+            } else if StreamAudioSession.shared.currentOwner == nil {
+                startCall(trigger: trigger, reclaim: true)
             }
             return
         }
@@ -309,7 +313,10 @@ private enum AudioDeviceId {
     /// while a system call holds an active session: `weClaimedSession` stays `false` and a later
     /// `reconcile` tries again. A claim on any trigger but `start` is one that waited: reported as
     /// `startDelayed`.
-    private func startCall(trigger: String) {
+    /// - Parameter reclaim: the call already claimed the session and lost it to a system call's
+    ///   takeover (reported as `sessionReclaimed`). Its inputs are claimed again; its output pick is
+    ///   not restored (the takeover dropped it), so the route returns to the call's default.
+    private func startCall(trigger: String, reclaim: Bool = false) {
         let inputs = StreamAudioSessionInputs(
             role: callAudioRole,
             defaultDevice: defaultAudioDevice,
@@ -329,7 +336,10 @@ private enum AudioDeviceId {
         case .configurationFailed(let error):
             configurationError = error
         }
-        if trigger != "start" {
+        if reclaim {
+            log("\(trigger): re-claimed the session after a system call's takeover")
+            sendAudioSessionDiagnostic("sessionReclaimed", extra: ["trigger": trigger])
+        } else if trigger != "start" {
             log("\(trigger): delayed start claimed the session")
             sendAudioSessionDiagnostic("startDelayed", extra: ["trigger": trigger])
         }

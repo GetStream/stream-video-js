@@ -72,6 +72,8 @@ final class AudioSessionKeeper {
             let check = DispatchWorkItem { [weak self] in
                 self?.checkTimeout()
             }
+            // A re-claim after a system call's takeover starts the call again.
+            timeoutCheck?.cancel()
             timeoutCheck = check
             queue.asyncAfter(deadline: .now() + Self.timeout, execute: check)
         }

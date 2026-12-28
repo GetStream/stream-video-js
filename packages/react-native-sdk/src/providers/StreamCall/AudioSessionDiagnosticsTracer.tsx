@@ -397,8 +397,13 @@ export const AudioSessionDiagnosticsTracer = () => {
             event.sessionOwner === 'system'
           ) {
             scheduleCheck('audioSessionActivated', 1000);
-          } else if (event.event === 'sessionReactivated') {
-            scheduleCheck('sessionReactivated', 1000);
+          } else if (
+            event.event === 'sessionReactivated' ||
+            // a regular call's claim that came after its join check
+            event.event === 'startDelayed' ||
+            event.event === 'sessionReclaimed'
+          ) {
+            scheduleCheck(event.event, 1000);
           }
         },
       );

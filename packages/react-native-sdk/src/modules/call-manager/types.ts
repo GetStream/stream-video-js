@@ -76,8 +76,9 @@ export type IOSAudioSessionState = {
  * re-activates the audio session of a regular call, when a CallKit/LCK call's
  * session becomes active (`sessionActivated`), when a regular call's start or
  * release went through only after a CallKit/LCK call handed the session over
- * (`startDelayed` / `releaseDelayed`), or when an audio device module call
- * fails. Failures would otherwise only be visible in the native device
+ * (`startDelayed` / `releaseDelayed`), when a regular call took its session
+ * back after a CallKit/LCK call's takeover (`sessionReclaimed`), or when an
+ * audio device module call fails. Failures would otherwise only be visible in the native device
  * logs.
  */
 export type IOSAudioSessionDiagnosticEvent = Partial<IOSAudioSessionState> & {
@@ -90,6 +91,7 @@ export type IOSAudioSessionDiagnosticEvent = Partial<IOSAudioSessionState> & {
     | 'startError'
     | 'startDelayed'
     | 'releaseDelayed'
+    | 'sessionReclaimed'
     | 'startNoAudioDeviceModule'
     | 'engineEnableApplied'
     | 'engineEnableError'
@@ -106,7 +108,8 @@ export type IOSAudioSessionDiagnosticEvent = Partial<IOSAudioSessionState> & {
   result?: number;
   /**
    * `sessionReactivate*`: the signal that ran the re-activation.
-   * `startDelayed` / `releaseDelayed`: the signal it went through on.
+   * `startDelayed` / `releaseDelayed` / `sessionReclaimed`: the signal it went
+   * through on.
    */
   trigger?: string;
   /** `sessionReactivateError` only: failed re-activations in a row. */

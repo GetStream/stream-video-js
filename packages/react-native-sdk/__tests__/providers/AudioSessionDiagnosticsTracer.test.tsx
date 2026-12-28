@@ -868,6 +868,26 @@ describe('AudioSessionDiagnosticsTracer', () => {
     },
   );
 
+  it.each(['startDelayed', 'sessionReclaimed'])(
+    "checks the engine after a regular call's %s claim",
+    async (event) => {
+      const call = await renderJoined();
+      adm.getEngineState.mockClear();
+      adm.getEngineState.mockResolvedValue(deadEngine);
+
+      diagnosticListener({
+        ...sessionState,
+        event,
+        trigger: 'ownershipChanged',
+      });
+      await advance(1000);
+      expect(adm.recoverEngineIfNeeded).toHaveBeenCalledTimes(1);
+      expect(recoveryTraces(call).map((t) => [t.trigger, t.attempt])).toEqual([
+        [event, 1],
+      ]);
+    },
+  );
+
   it("does not check again on a regular call's own activation", async () => {
     await renderJoined();
     adm.getEngineState.mockClear();
