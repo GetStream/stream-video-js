@@ -80,6 +80,10 @@ import stream_video_react_native
             CallingxImpl.uuidStorage = UUIDStorage()
         }
         CallingxImpl.uuidStorage?.liveCallUUIDsProvider = { CallingxImpl.existingBackend()?.liveCallUUIDs() ?? [] }
+        // A call removed before its session was activated (or while interrupted) gets no
+        // didDeactivate: release its claim, or a regular call it took over keeps its wake lock and
+        // activation. An active session is left to didDeactivate.
+        CallingxImpl.uuidStorage?.onLastCallRemoved = { StreamAudioSession.shared.systemCallsDidEnd() }
     }
     
     deinit {

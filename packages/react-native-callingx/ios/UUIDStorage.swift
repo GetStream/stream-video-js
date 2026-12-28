@@ -11,6 +11,11 @@ import Foundation
     /// Invoked outside `queue` so it never runs while our lock is held.
     @nonobjc public var liveCallUUIDsProvider: (() -> Set<UUID>)?
 
+    /// Called when `removeCid` removes the last tracked call (ended, failed answer or start, answer
+    /// timeout). Not by `removeAllObjects` (provider reset, handled by the backend). Invoked outside
+    /// `queue` so it never runs while our lock is held.
+    @nonobjc public var onLastCallRemoved: (() -> Void)?
+
     // MARK: - Conversation liveness queries
 
     public func hasRegisteredCall() -> Bool {
@@ -105,15 +110,20 @@ import Foundation
     }
 
     public func removeCid(_ cid: String) {
-        queue.sync {
+        let removedLast = queue.sync { () -> Bool in
             if let call = callsByCid[cid] {
                 let uuidString = call.uuid.uuidString.lowercased()
                 callsByUUID.removeValue(forKey: uuidString)
                 callsByCid.removeValue(forKey: cid)
                 CallingxLog.uuid.debugPublic("removeCid: removed cid \(cid) with UUID \(uuidString)")
+                return callsByCid.isEmpty
             } else {
                 CallingxLog.uuid.debugPublic("removeCid: no UUID found for cid \(cid)")
+                return false
             }
+        }
+        if removedLast {
+            onLastCallRemoved?()
         }
     }
 

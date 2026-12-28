@@ -75,6 +75,7 @@ public enum StreamAudioSessionOwner: String {
 /// | `sessionDidActivate`   | after its own activation             | `didActivate`                   |
 /// | `sessionDidDeactivate` | (not used: WebRTC owns interruptions)| `didDeactivate`                 |
 /// | `callDidEnd`           | `stop()`                             | provider reset                  |
+/// | `systemCallsDidEnd`    | (not used)                           | last system call removed        |
 ///
 /// Shared for both paths: ownership, configuration, output pick, engine gate, wake lock and the
 /// interruption observer. Owner-specific: activation. The SDK path activates through
@@ -213,7 +214,7 @@ public final class StreamAudioSession {
     /// activates a system call's session.
     /// - `.sdk`: claimed unless a system call holds an active session. A `.system(active: false)`
     ///   left behind by a system call that ended without ever being activated (no `didDeactivate`
-    ///   follows) is treated as stale and replaced.
+    ///   follows) is treated as stale and replaced, in case `systemCallsDidEnd` did not release it.
     /// - `.system`: always claimed (start/answer action, before `fulfill`).
     @discardableResult
     public func callWillStart(
@@ -269,6 +270,13 @@ public final class StreamAudioSession {
             _ = withState { $0.setAudioInterrupted(false) }
 
         case .system:
+            // A late didActivate, after the system claim was released (`systemCallsDidEnd`,
+            // provider reset) or replaced by a regular call, must not take the session back. Its
+            // didDeactivate is then ignored too, so WebRTC's activation count stays balanced.
+            guard withState({ $0.owner }) == .system else {
+                log("\(trigger): ignored, no system call owns the session")
+                return
+            }
             let restorePick = withState { state -> Bool in
                 _ = state.setAudioInterrupted(false)
                 return state.setPickRestorePending(false)
@@ -279,7 +287,7 @@ public final class StreamAudioSession {
             RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
             // After WebRTC counts the activation (`canReleaseSDKActivation` relies on it), before
             // the gate opens (the willEnable hook needs the session active).
-            transition(to: .system(active: true), trigger: trigger)
+            transition(to: .system(active: true), ifOwnedBy: .system, trigger: trigger)
             setWakeLock(true, trigger: trigger)
             if restorePick {
                 // After the configuration above, so that write cannot clear the restored route.
@@ -361,8 +369,8 @@ public final class StreamAudioSession {
                 return
             }
             // Also with no owner left: a takeover by a system call that never activated, released by
-            // a provider reset, leaves the regular call's wake lock on (the system path only
-            // releases the lock it took on didActivate).
+            // `systemCallsDidEnd` or a provider reset before this stop, leaves the regular call's
+            // wake lock on (the system path only releases the lock it took on didActivate).
             setWakeLock(false, trigger: trigger)
 
         case .system:
@@ -380,6 +388,25 @@ public final class StreamAudioSession {
             // can go ahead now.
             currentDelegate()?.audioSessionOwnershipDidChange()
         }
+    }
+
+    /// The last system call is gone (callingx's storage emptied: ended, failed answer or start,
+    /// answer timeout). Releases a system claim that is not active: the system never activated it,
+    /// or an interruption deactivated it. No `didDeactivate` follows either. An active session is
+    /// left to `didDeactivate`, which normally follows the end.
+    /// Never blocks: callingx calls it from its own queues (e.g. inside `pendingActionsQueue.sync`,
+    /// which the engine-event handler also syncs on from the worker thread).
+    public func systemCallsDidEnd() {
+        let trigger = "systemCallsDidEnd"
+        let released = transition(to: .none, trigger: trigger) { $0 == .system(active: false) }.moved
+        guard released else { return }
+        // Stored only: the session is not active, so the live ADM (if any) is already gated. Async
+        // (see above); the queue is serial, so a later gate write still lands after it.
+        gateQueue.async { self.desiredAvailability = .none }
+        setWakeLock(false, trigger: trigger)
+        // A regular call's release held, or start refused, while the system held the session can
+        // go ahead now.
+        currentDelegate()?.audioSessionOwnershipDidChange()
     }
 
     // MARK: - Output route (device picker)

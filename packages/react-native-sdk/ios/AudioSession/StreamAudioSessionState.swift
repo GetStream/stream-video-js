@@ -9,9 +9,9 @@ extension StreamAudioSession {
         /// `callDidEnd(.sdk)`, or until a system call takes the session over. `active` once the SDK
         /// path activated the session; it is not cleared by interruptions, which WebRTC recovers itself.
         case sdk(active: Bool)
-        /// A CallKit / LCK call, from its start/answer action until `didDeactivate(callEnded: true)`
-        /// or a provider reset. `active` follows the system's `didActivate` / `didDeactivate`;
-        /// inactive covers both the time before the first `didActivate` and an interruption or hold.
+        /// A CallKit / LCK call, from its start/answer action until `didDeactivate(callEnded: true)`,
+        /// `systemCallsDidEnd` (inactive only) or a provider reset. `active` follows the system's
+        /// `didActivate` / `didDeactivate`; inactive covers both the time before the first `didActivate` and an interruption or hold.
         case system(active: Bool)
 
         var owner: StreamAudioSessionOwner? {

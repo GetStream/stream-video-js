@@ -1,7 +1,7 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
-  - Callingx (1.0.0-beta.4):
+  - Callingx (1.0.0-beta.5):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2500,7 +2500,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - stream-io-noise-cancellation-react-native (1.0.0-beta.3):
+  - stream-io-noise-cancellation-react-native (1.0.0-beta.4):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2525,7 +2525,7 @@ PODS:
     - stream-react-native-webrtc
     - StreamVideoNoiseCancellation
     - Yoga
-  - stream-io-video-filters-react-native (1.0.0-beta.4):
+  - stream-io-video-filters-react-native (1.0.0-beta.5):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2549,9 +2549,9 @@ PODS:
     - ReactNativeDependencies
     - stream-react-native-webrtc
     - Yoga
-  - stream-react-native-webrtc (156.0.0):
+  - stream-react-native-webrtc (156.0.2):
     - React-Core
-  - stream-video-react-native (2.0.0-beta.6):
+  - stream-video-react-native (2.0.0-beta.7):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2990,7 +2990,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 2a9d6e1d9873337543f08d9dbc007b288f4e113b
-  Callingx: a994718234164926f8e0f18b056ca21a3a1cb7d8
+  Callingx: 1bf6b633ce1a6473e985d1a97ea46185cad2a1f7
   DoubleConversion: e85e4faac763226bfd1cc4c6a98d8355149b27a5
   fast_float: 908e5ee35999f3d91af4b962ac951acac591866c
   FBLazyVector: 953381a667ad5f4119b929026e53c4f3aa0da7e7
@@ -3098,10 +3098,10 @@ SPEC CHECKSUMS:
   RNWorklets: ec2adca24e3ce8d80b14b976cfe7b8d22b9d7682
   SocketRocket: d57b1af80c029e12a75cd9b218287c67381e4593
   stream-chat-react-native: 875eeb9cc43b7ba87ba4773184f5803614182b12
-  stream-io-noise-cancellation-react-native: 44ce71d38502a4446240fe902115e9044ca2935e
-  stream-io-video-filters-react-native: 516a688fedf6a0e6803b11ddb982906bce973a66
-  stream-react-native-webrtc: 59a8bcdcc4e16da7ba437eb72d2b0c4818c45b9d
-  stream-video-react-native: 9db9e23ca1cb4f6340c84c9279d2a25d6ca9e838
+  stream-io-noise-cancellation-react-native: 8f102e782a6c40fcc257f97aea2f6db8c0e2c680
+  stream-io-video-filters-react-native: 0c38276844321b53357ff4d94b5ec28ef1cb4caa
+  stream-react-native-webrtc: 413153311b421275818cdef53177ee76a3cc4b83
+  stream-video-react-native: 9fe98a021f6fda4609a3be382250698e5eaa0dfb
   StreamVideoNoiseCancellation: 41f5a712aba288f9636b64b17ebfbdff52c61490
   Teleport: bc331d3a973b032ebee62a706e42bfce613f0200
   VisionCamera: 68d40255fa8866e815cbbb063730102d3da276fd
