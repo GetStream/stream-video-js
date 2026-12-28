@@ -1,12 +1,12 @@
-import {
+import type {
   StreamClientOptions,
-  StreamVideoClient,
   TokenOrProvider,
   User,
 } from '@stream-io/video-react-sdk';
+import { StreamVideoClient } from '@stream-io/video-react-sdk';
 import { isRecentDeviceSelectionEnabled } from '../hooks/useDeviceSelectionPreference';
 import type { AppEnvironment } from '../lib/environmentConfig';
-import {
+import type {
   CreateJwtTokenRequest,
   CreateJwtTokenResponse,
 } from '../pages/api/auth/create-token';

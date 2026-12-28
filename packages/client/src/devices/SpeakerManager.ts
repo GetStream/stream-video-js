@@ -1,5 +1,5 @@
 import { combineLatest, firstValueFrom, pairwise } from 'rxjs';
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import { isReactNative } from '../helpers/platforms';
 import { SpeakerState } from './SpeakerState';
 import {
@@ -7,11 +7,14 @@ import {
   getAudioBrowserPermission,
   getAudioOutputDevices,
 } from './devices';
-import { AudioSettingsRequest, CallSettingsResponse } from '../gen/coordinator';
+import type {
+  AudioSettingsRequest,
+  CallSettingsResponse,
+} from '../gen/coordinator';
+import type { DevicePersistenceOptions } from './devicePersistence';
 import {
   createSyntheticDevice,
   defaultDeviceId,
-  DevicePersistenceOptions,
   readPreferences,
   toPreferenceList,
   writePreferences,

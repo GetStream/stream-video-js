@@ -4,11 +4,11 @@ import {
   OwnCapability,
   Restricted,
   useCall,
-  useConnectedUser,
-  useCallCustomData,
   useCallCallingState,
-  useLocalParticipant,
+  useCallCustomData,
+  useConnectedUser,
   useHasPermissions,
+  useLocalParticipant,
 } from '@stream-io/video-react-sdk';
 import { useCallback, useEffect, useState } from 'react';
 import {

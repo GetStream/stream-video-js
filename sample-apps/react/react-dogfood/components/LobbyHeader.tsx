@@ -57,7 +57,7 @@ export const UserInfo = () => {
 };
 
 const ToggleMenuButton = forwardRef<HTMLDivElement>(
-  function ToggleMenuButtonRender(props, ref) {
+  function ToggleMenuButtonRender(_props, ref) {
     const { data: theSession } = useSession();
     if (!theSession || !theSession.user) return null;
     return (

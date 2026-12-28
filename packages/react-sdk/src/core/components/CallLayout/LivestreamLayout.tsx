@@ -1,20 +1,15 @@
 import clsx from 'clsx';
-import {
-  ComponentType,
-  ReactElement,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react';
+import type { ComponentType, ReactElement } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   useCall,
-  useParticipants,
-  useHasOngoingScreenShare,
-  useParticipantCount,
-  useCallStartsAt,
-  useSpeakerState,
-  useIsCallLive,
   useCallSession,
+  useCallStartsAt,
+  useHasOngoingScreenShare,
+  useIsCallLive,
+  useParticipantCount,
+  useParticipants,
+  useSpeakerState,
 } from '@stream-io/video-react-bindings';
 import {
   convertTimestampToDate,
@@ -353,6 +348,11 @@ const ParticipantOverlay = (props: {
                   isSpeakerMuted &&
                     'str-video__livestream-layout__mute-button--muted',
                 )}
+                aria-label={
+                  isSpeakerMuted
+                    ? t('livestream.unmute.ariaLabel', 'Unmute')
+                    : t('livestream.mute.ariaLabel', 'Mute')
+                }
                 onClick={() => speaker.setVolume(isSpeakerMuted ? 1 : 0)}
               />
             )}
@@ -366,6 +366,10 @@ const ParticipantOverlay = (props: {
                   appearance="solid"
                   size="sm"
                   className="str-video__livestream-layout__go-fullscreen"
+                  aria-label={t(
+                    'livestream.toggleFullscreen.ariaLabel',
+                    'Toggle fullscreen',
+                  )}
                   onClick={toggleFullScreen}
                 />
               )}

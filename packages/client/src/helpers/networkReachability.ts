@@ -2,12 +2,15 @@ import type { StreamClient } from '../coordinator/connection/client';
 import type { StreamSfuClient } from '../StreamSfuClient';
 import type { Subscriber } from '../rtc';
 import type { Tracer } from '../stats';
-import { CallingState, CallState } from '../store';
+import type { CallState } from '../store';
+import { CallingState } from '../store';
 import { sleep } from '../coordinator/connection/utils';
-import { ScopedLogger, videoLoggerSystem } from '../logger';
+import type { ScopedLogger } from '../logger';
+import { videoLoggerSystem } from '../logger';
 import { countInboundPackets } from './inboundPackets';
 import { isBrowserOnline, scheduleOfflineRechecks } from './offlineRechecks';
-import { PromiseWithResolvers, promiseWithResolvers } from './promise';
+import type { PromiseWithResolvers } from './promise';
+import { promiseWithResolvers } from './promise';
 
 /**
  * What proved the network reachable: a round trip over the SFU signal

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  Call,
+  CallRequest,
+  StreamVideoClient,
+} from '@stream-io/video-react-sdk';
 import {
   Browsers,
-  Call,
   CallingState,
-  CallRequest,
   EncryptionManager,
-  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 
 import {

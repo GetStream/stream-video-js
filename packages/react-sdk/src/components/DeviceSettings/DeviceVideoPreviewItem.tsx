@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import clsx from 'clsx';
-import { DeviceListItem } from '../../hooks';
+import type { DeviceListItem } from '../../hooks';
 
 const DeviceVideoPreview = ({ deviceId }: { deviceId: string }) => {
   const videoRef = useRef<HTMLVideoElement>(null);

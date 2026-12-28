@@ -1,4 +1,4 @@
-import { Call, CallClosedCaption } from '@stream-io/video-client';
+import type { Call, CallClosedCaption } from '@stream-io/video-client';
 
 export class ClosedCaptionManager {
   status: 'on' | 'off' = 'off';

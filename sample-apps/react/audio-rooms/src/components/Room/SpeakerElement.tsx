@@ -1,9 +1,9 @@
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
 import {
   Audio,
   Avatar,
   hasAudio,
   OwnCapability,
-  StreamVideoParticipant,
   useCall,
   useCallCustomData,
   useHasPermissions,

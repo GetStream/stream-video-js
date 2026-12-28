@@ -85,9 +85,13 @@
   flex-direction: column;
   background-color: var(--str-video__background-core-elevation-1);
   border-radius: var(--str-video__radius-lg);
-  padding: var(--str-video__spacing-md);
+  padding-block: var(--str-video__spacing-md);
   height: 100%;
   width: 100%;
+
+  .rd__invite {
+    padding-inline: var(--str-video__spacing-md);
+  }
 }
 
 @include breakpoints.respond-above(sm) {

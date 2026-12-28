@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallControls,
   CallingState,
   SpeakerLayout,

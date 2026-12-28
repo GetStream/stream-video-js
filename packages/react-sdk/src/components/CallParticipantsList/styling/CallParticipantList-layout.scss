@@ -8,6 +8,7 @@ $scope-name: 'str-video__participant-list';
     display: flex;
     align-items: center;
     gap: var(--str-video__spacing-sm);
+    padding-inline: var(--str-video__spacing-md);
 
     .str-video__participant-list-header__title {
       flex: 1;
@@ -33,6 +34,7 @@ $scope-name: 'str-video__participant-list';
 
   .str-video__search-input__container {
     margin-top: var(--str-video__spacing-md);
+    margin-inline: var(--str-video__spacing-md);
   }
 
   .str-video__participant-list__content-header {
@@ -40,6 +42,7 @@ $scope-name: 'str-video__participant-list';
     align-items: center;
     gap: var(--str-video__spacing-xs);
     margin-top: var(--str-video__spacing-xs);
+    padding-inline: var(--str-video__spacing-md);
     justify-content: flex-end;
 
     .str-video__participant-list__content-header-title {
@@ -61,6 +64,7 @@ $scope-name: 'str-video__participant-list';
     flex-grow: 1;
     overflow-y: auto;
     margin-top: var(--str-video__spacing-xs);
+    padding-inline: var(--str-video__spacing-md);
   }
 
   .str-video__search-results--loading {

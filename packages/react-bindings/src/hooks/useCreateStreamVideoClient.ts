@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  StreamVideoClient,
   type StreamClientOptions,
+  StreamVideoClient,
   type TokenOrProvider,
   type User,
 } from '@stream-io/video-client';

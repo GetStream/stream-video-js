@@ -51,6 +51,10 @@
     opacity: 1;
   }
 
+  &.str-video__button:not(:disabled):focus-visible {
+    outline-offset: calc(var(--str-video__w200) * -1);
+  }
+
   .str-video__icon {
     width: var(--str-video__icon-size-sm);
     height: var(--str-video__icon-size-sm);

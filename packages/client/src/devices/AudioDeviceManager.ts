@@ -1,7 +1,7 @@
 import { DeviceManager } from './DeviceManager';
-import { AudioDeviceManagerState } from './AudioDeviceManagerState';
+import type { AudioDeviceManagerState } from './AudioDeviceManagerState';
 import { AudioBitrateProfile } from '../gen/video/sfu/models/models';
-import { TrackPublishOptions } from '../rtc';
+import type { TrackPublishOptions } from '../rtc';
 import { isReactNative } from '../helpers/platforms';
 
 /**

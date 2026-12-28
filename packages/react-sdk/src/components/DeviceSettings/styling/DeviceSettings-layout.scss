@@ -87,6 +87,8 @@
         var(--str-video__border-core-on-elevation);
       border-radius: var(--str-video__radius-max);
 
+      scroll-margin: var(--str-video__w200);
+
       &::before {
         content: '';
         inline-size: var(--str-video__size-8);
@@ -108,7 +110,7 @@
       &:focus-visible {
         outline: var(--str-video__w200) solid
           var(--str-video__border-utility-focused);
-        outline-offset: var(--str-video__w100);
+        outline-offset: 0;
       }
 
       &:disabled {

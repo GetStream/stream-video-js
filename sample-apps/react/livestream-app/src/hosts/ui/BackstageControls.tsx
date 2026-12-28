@@ -1,15 +1,15 @@
 import './BackstageControls.scss';
 import { useEffect, useState } from 'react';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CancelCallButton,
   LoadingIndicator,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCall,
   useCallIngress,
-  useIsCallLive,
   useIsCallHLSBroadcastingInProgress,
+  useIsCallLive,
 } from '@stream-io/video-react-sdk';
 
 export const BackstageControls = () => {

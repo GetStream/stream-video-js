@@ -1,12 +1,13 @@
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import {
-  View,
+  Image,
+  Modal,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  StyleSheet,
-  Modal,
-  Image,
+  View,
 } from 'react-native';
 import Star from '../assets/Star';
 import { useTheme } from '@stream-io/video-react-native-sdk';

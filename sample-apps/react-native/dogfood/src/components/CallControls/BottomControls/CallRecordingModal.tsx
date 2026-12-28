@@ -1,14 +1,15 @@
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
 import { RecordCall } from '../../../assets/RecordCall';
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 import {
   Modal,
-  View,
+  StyleSheet,
   Text,
   TouchableOpacity,
   TouchableWithoutFeedback,
-  StyleSheet,
+  View,
 } from 'react-native';
 
 interface CallRecordingModalProps {

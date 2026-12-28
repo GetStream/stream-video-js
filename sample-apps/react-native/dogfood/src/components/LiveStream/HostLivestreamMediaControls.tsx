@@ -1,10 +1,10 @@
 import {
   LivestreamAudioControlButton,
-  LivestreamVideoControlButton,
   LivestreamScreenShareToggleButton,
+  LivestreamVideoControlButton,
 } from '@stream-io/video-react-native-sdk';
-import React from 'react';
-import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { LiveStreamChatControlButton } from './LiveStreamChatControlButton';
 
 /**

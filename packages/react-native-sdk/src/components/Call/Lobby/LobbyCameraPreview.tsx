@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Platform, StyleSheet, ViewStyle } from 'react-native';
+import { useEffect, useState } from 'react';
+import type { ViewStyle } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import {
   permissions,
   RTCCameraPreviewView,
 } from '@stream-io/react-native-webrtc';
 import {
-  useCameraState,
   useCallSettings,
+  useCameraState,
 } from '@stream-io/video-react-bindings';
 import { ComponentTestIds } from '../../../constants/TestIds';
 

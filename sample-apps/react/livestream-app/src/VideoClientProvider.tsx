@@ -1,8 +1,9 @@
-import { PropsWithChildren, useEffect, useMemo, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { User } from '@stream-io/video-react-sdk';
 import {
   StreamVideo,
   useCreateStreamVideoClient,
-  User,
 } from '@stream-io/video-react-sdk';
 import { ErrorPanel } from './LoadingState';
 import { getUser } from './utils/getUser';

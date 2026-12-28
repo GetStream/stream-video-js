@@ -1,5 +1,5 @@
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   CancelCallButton,
   Icon,
@@ -21,10 +21,8 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { useVideoClient } from '../../../hooks/useVideoClient';
-import {
-  getServerSideCredentialsProps,
-  ServerSideCredentialsProps,
-} from '../../../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { IncomingVideoSettingsButton } from '../../../components/IncomingVideoSettings';
 import appTranslations from '../../../translations';
 import { publishRemoteFile } from '../../../components/RemoteFilePublisher';

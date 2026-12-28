@@ -1,12 +1,8 @@
-import {
-  Children,
-  forwardRef,
-  PropsWithChildren,
-  ReactElement,
-  useState,
-} from 'react';
+import type { PropsWithChildren, ReactElement } from 'react';
+import { Children, forwardRef, useState } from 'react';
 import clsx from 'clsx';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   CompositeButton,
   DeviceSelectorAudioInput,
@@ -18,13 +14,13 @@ import {
   IconButton,
   MenuToggle,
   MenuVisualType,
-  ToggleMenuButtonProps,
   useMenuContext,
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 
 import { CallStats } from '../CallStats';
-import { LayoutSelector, LayoutSelectorProps } from '../LayoutSelector';
+import type { LayoutSelectorProps } from '../LayoutSelector';
+import { LayoutSelector } from '../LayoutSelector';
 import { VideoEffectsSettings } from './VideoEffects';
 import { TranscriptionSettings } from './Transcriptions';
 import { LanguageMenu } from './LanguageMenu';
@@ -36,10 +32,8 @@ import { IncomingVideoSettingsDropdown } from '../IncomingVideoSettings';
 import { DeviceSelectionSettingsDropdown } from './DeviceSelection';
 import { OnOffSettingsDropdown } from './OnOffSettingsDropdown';
 import { useAppI18n } from '../../hooks/useAppI18n';
-import {
-  NOISE_CANCELLATION_MODELS,
-  NoiseCancellationModel,
-} from '../../helpers/noiseCancellation';
+import type { NoiseCancellationModel } from '../../helpers/noiseCancellation';
+import { NOISE_CANCELLATION_MODELS } from '../../helpers/noiseCancellation';
 
 const NOISE_CANCELLATION_MODEL_LABELS: Record<NoiseCancellationModel, string> =
   {

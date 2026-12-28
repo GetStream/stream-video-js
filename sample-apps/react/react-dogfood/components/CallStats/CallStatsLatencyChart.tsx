@@ -1,8 +1,7 @@
+import type { ChartData, ChartOptions } from 'chart.js';
 import {
   CategoryScale,
   Chart as ChartJS,
-  ChartData,
-  ChartOptions,
   LinearScale,
   LineElement,
   PointElement,

@@ -5,7 +5,7 @@ import {
   resolveOwnRingOutcome,
 } from '../resolveOwnRingOutcome';
 import { CallingState } from '../../store';
-import { CallSessionResponse } from '../../gen/coordinator';
+import type { CallSessionResponse } from '../../gen/coordinator';
 import { nowNs } from '../../helpers/time';
 
 const ME = 'm1';

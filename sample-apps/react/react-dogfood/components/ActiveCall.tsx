@@ -1,5 +1,5 @@
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   CallParticipantsList,
   CancelCallConfirmButton,
@@ -13,13 +13,13 @@ import {
   Restricted,
   ScreenShareButton,
   SpeakingWhileMutedNotification,
-  WithTooltip,
-  useParticipantCount,
   useIsCallCaptioningInProgress,
+  useParticipantCount,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
 import { useEffect, useState } from 'react';
-import { StreamChat } from 'stream-chat';
+import type { StreamChat } from 'stream-chat';
 import { useRouter } from 'next/router';
 
 import { ActiveCallHeader } from './ActiveCallHeader';

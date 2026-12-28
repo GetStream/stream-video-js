@@ -5,7 +5,7 @@ import {
   useOwnCapabilities,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAppI18n } from '../../hooks/useAppI18n';
 

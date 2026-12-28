@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StreamVideoClient } from '../StreamVideoClient';
 import { StreamClient } from '@stream-io/node-sdk';
-import {
+import type {
   StreamClientOptions,
   StreamVideoEvent,
 } from '../coordinator/connection/types';

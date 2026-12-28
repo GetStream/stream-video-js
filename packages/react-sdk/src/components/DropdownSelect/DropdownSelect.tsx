@@ -1,7 +1,6 @@
+import type { ReactElement, ReactNode } from 'react';
 import {
   createContext,
-  ReactElement,
-  ReactNode,
   useCallback,
   useContext,
   useMemo,
@@ -129,7 +128,7 @@ const Select = (props: {
         </label>
         <Icon
           className="str-video__dropdown-selected__chevron"
-          icon={isOpen ? 'chevron-up' : 'chevron-down'}
+          icon={isOpen ? 'caret-up' : 'caret-down'}
         />
       </div>
       <SelectContext.Provider value={selectContext}>

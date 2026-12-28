@@ -1,18 +1,18 @@
+import type { Call, CameraManager } from '@stream-io/video-react-sdk';
 import {
-  Call,
-  CameraManager,
   getAudioBrowserPermission,
   getAudioDevices,
   getVideoBrowserPermission,
   getVideoDevices,
   MicrophoneManager,
   useCall,
-  useObservableValue,
   useCameraState,
   useMicrophoneState,
+  useObservableValue,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
-import { ReactNode, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 
 type TestResult = {
   capturesAudio: boolean;

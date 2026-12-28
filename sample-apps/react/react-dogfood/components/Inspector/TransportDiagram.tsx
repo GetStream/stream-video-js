@@ -1,6 +1,6 @@
 import { useCall } from '@stream-io/video-react-sdk';
 import { ValuePoller } from './ValuePoller';
-import { PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 
 export function TransportDiagram(props: {
   direction: 'publisher' | 'subscriber';

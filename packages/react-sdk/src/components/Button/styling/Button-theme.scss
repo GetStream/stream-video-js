@@ -38,17 +38,16 @@
 
   background-color: transparent;
 
-  background-image:
-    linear-gradient(
-      to bottom,
-      var(--str-video__button-overlay, transparent),
-      var(--str-video__button-overlay, transparent)
-    ),
-    linear-gradient(
-      to bottom,
-      var(--str-video__button-selected, transparent),
-      var(--str-video__button-selected, transparent)
-    );
+  // one overlay at a time: a selected button keeps its selected overlay on hover
+  --str-video__button-state-overlay: var(
+    --str-video__button-selected,
+    var(--str-video__button-overlay, transparent)
+  );
+  background-image: linear-gradient(
+    to bottom,
+    var(--str-video__button-state-overlay),
+    var(--str-video__button-state-overlay)
+  );
 
   .str-video__icon {
     background-color: currentColor;
@@ -86,10 +85,12 @@
     }
   }
 
+  scroll-margin: var(--str-video__w200);
+
   &:not(:disabled):focus-visible {
     outline: var(--str-video__w200) solid
       var(--str-video__border-utility-focused);
-    outline-offset: calc(var(--str-video__w200) * -1);
+    outline-offset: 0;
   }
 
   &:disabled,

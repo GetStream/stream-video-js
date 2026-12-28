@@ -1,4 +1,4 @@
-import { ComponentType } from 'react';
+import type { ComponentType } from 'react';
 
 import { DominantSpeaker, DominantSpeakerScreenShare } from './DominantSpeaker';
 import { PaginatedGrid } from './PaginatedGrid';

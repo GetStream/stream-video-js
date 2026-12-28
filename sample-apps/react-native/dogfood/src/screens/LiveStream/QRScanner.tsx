@@ -1,8 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '@stream-io/video-react-native-sdk';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { LiveStreamParamList } from '../../../types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { LiveStreamParamList } from '../../../types';
 import {
   Camera,
   useCameraDevice,

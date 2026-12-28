@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   HlsVideo,
   LivestreamLayout,

@@ -1,10 +1,6 @@
-import { VideoSender } from '../gen/video/sfu/event/events';
-import {
-  PeerType,
-  PublishOption,
-  TrackInfo,
-  TrackType,
-} from '../gen/video/sfu/models/models';
+import type { VideoSender } from '../gen/video/sfu/event/events';
+import type { PublishOption, TrackInfo } from '../gen/video/sfu/models/models';
+import { PeerType, TrackType } from '../gen/video/sfu/models/models';
 import { isFirefox } from '../helpers/browsers';
 import { withoutConcurrency } from '../helpers/concurrency';
 import { isReactNative } from '../helpers/platforms';

@@ -1,4 +1,3 @@
-import React from 'react';
 import { Platform } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import {

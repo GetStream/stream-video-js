@@ -1,12 +1,13 @@
 import './mocks/webrtc.mocks';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DispatchableMessage, Dispatcher } from '../Dispatcher';
+import type { DispatchableMessage } from '../Dispatcher';
+import { Dispatcher } from '../Dispatcher';
 import { StreamSfuClient } from '../../StreamSfuClient';
 import { Subscriber } from '../Subscriber';
 import { CallState } from '../../store';
 import { SfuEvent, SubscriberOffer } from '../../gen/video/sfu/event/events';
-import { ICERestartResponse } from '../../gen/video/sfu/signal_rpc/signal';
+import type { ICERestartResponse } from '../../gen/video/sfu/signal_rpc/signal';
 import {
   ErrorCode,
   PeerType,

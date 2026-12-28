@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ICEServer } from '../../../gen/coordinator';
+import type { ICEServer } from '../../../gen/coordinator';
 import { toRtcConfiguration } from '../rtcConfiguration';
 
 describe('rtcConfiguration', () => {

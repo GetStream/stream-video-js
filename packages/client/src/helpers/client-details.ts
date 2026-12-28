@@ -1,13 +1,15 @@
-import {
-  AndroidThermalState,
-  AppleThermalState,
+import type {
   ClientDetails,
   Device,
   OS,
   Sdk,
+} from '../gen/video/sfu/models/models';
+import {
+  AndroidThermalState,
+  AppleThermalState,
   SdkType,
 } from '../gen/video/sfu/models/models';
-import { SendStatsRequest } from '../gen/video/sfu/signal_rpc/signal';
+import type { SendStatsRequest } from '../gen/video/sfu/signal_rpc/signal';
 import { isReactNative } from './platforms';
 import { UAParser } from 'ua-parser-js';
 

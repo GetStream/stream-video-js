@@ -1,6 +1,6 @@
 import {
-  useParticipants,
   useAnonymousParticipantCount,
+  useParticipants,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 
@@ -43,6 +43,10 @@ export const CallParticipantListHeader = ({
         onClick={onClose}
         className="str-video__participant-list-header__close-button"
         icon="close"
+        aria-label={t(
+          'participantList.close.ariaLabel',
+          'Close participant list',
+        )}
       />
     </div>
   );

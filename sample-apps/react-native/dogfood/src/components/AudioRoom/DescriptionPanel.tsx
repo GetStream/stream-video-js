@@ -3,7 +3,6 @@ import {
   useCallSession,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
-import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 export const DescriptionPanel = ({ onClose }: { onClose: () => void }) => {

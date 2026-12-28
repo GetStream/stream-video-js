@@ -1,25 +1,26 @@
-import {
+import type {
   Call,
   CallClosedCaption,
   CallIngressResponse,
   CallSessionResponse,
   CallSettingsResponse,
-  CallState,
   CallStatsReport,
   Comparator,
   CustomCallData,
   EgressResponse,
+  HlsPlaybackError,
+  HlsPlaybackState,
   InputDeviceStatus,
   MemberResponse,
   OwnCapability,
-  HlsPlaybackError,
-  HlsPlaybackState,
   PlaybackType,
   StreamVideoParticipant,
   UserResponse,
 } from '@stream-io/video-client';
+import { CallState } from '@stream-io/video-client';
 import { useMemo, useState } from 'react';
-import { Observable, of } from 'rxjs';
+import type { Observable } from 'rxjs';
+import { of } from 'rxjs';
 import { useCall } from '../contexts';
 import { isReactNative } from '../helpers/platforms';
 import { useObservableValue } from './useObservableValue';

@@ -1,8 +1,8 @@
+import type { XcodeProject } from '@expo/config-plugins';
 import {
   type ConfigPlugin,
   type InfoPlist,
   withXcodeProject,
-  XcodeProject,
 } from '@expo/config-plugins';
 import type { ConfigProps } from '../common/types';
 import plist from '@expo/plist';

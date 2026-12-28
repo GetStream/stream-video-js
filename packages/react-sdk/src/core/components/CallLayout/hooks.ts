@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
+import type { Call, StreamVideoParticipant } from '@stream-io/video-client';
 import {
-  Call,
   CallTypes,
   defaultSortPreset,
   hasAudio,
@@ -8,14 +8,14 @@ import {
   hasVideo,
   isPinned,
   paginatedLayoutSortPreset,
-  StreamVideoParticipant,
 } from '@stream-io/video-client';
 import {
   useParticipants,
-  useRemoteParticipants,
   useRawParticipants,
+  useRemoteParticipants,
 } from '@stream-io/video-react-bindings';
-import { applyFilter, Filter } from '../../../utilities/filter';
+import type { Filter } from '../../../utilities/filter';
+import { applyFilter } from '../../../utilities/filter';
 
 export type FilterableParticipant = Pick<
   StreamVideoParticipant,

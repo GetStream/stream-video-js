@@ -1,7 +1,7 @@
-import React from 'react';
+import type React from 'react';
 import {
-  StyleSheet,
   type StyleProp,
+  StyleSheet,
   Text,
   View,
   type ViewStyle,
@@ -11,13 +11,13 @@ import { Z_INDEX } from '../../../constants';
 import { useCameraState } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
 import {
-  CallControls as DefaultCallControls,
   type CallControlProps,
+  CallControls as DefaultCallControls,
   type OutgoingCallControlsProps,
 } from '../CallControls';
 import {
-  CallAppBar as DefaultCallAppBar,
   type CallAppBarProps,
+  CallAppBar as DefaultCallAppBar,
 } from '../CallControls/CallAppBar';
 import { LobbyCameraPreview } from '../Lobby';
 import { useI18n } from '../../../i18n';

@@ -1,4 +1,5 @@
-import { CallingState, OwnCapability } from '@stream-io/video-client';
+import type { OwnCapability } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 import {
   useCallCallingState,
   useHasPermissions,

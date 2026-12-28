@@ -3,10 +3,10 @@ import { ApiClient } from '../../coordinator/connection/api-client';
 /* @vitest-environment happy-dom */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
+import type { LocalStorageMock } from './mocks';
 import {
   createLocalStorageMock,
   emitDeviceIds,
-  LocalStorageMock,
   mockAudioDevices,
   mockAudioOutputDevices,
   mockBrowserPermission,

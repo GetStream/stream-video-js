@@ -1,22 +1,16 @@
-import {
-  ComponentType,
-  forwardRef,
-  memo,
-  ReactElement,
-  useMemo,
-  useState,
-} from 'react';
+import type { ComponentType, ReactElement } from 'react';
+import { forwardRef, memo, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import {
-  hasAudio,
-  hasVideo,
+import type {
   StreamVideoParticipant,
   VideoTrackType,
 } from '@stream-io/video-client';
+import { hasAudio, hasVideo } from '@stream-io/video-client';
 import { useIncomingVideoSettings } from '@stream-io/video-react-bindings';
 
 import { Audio } from '../Audio';
-import { Video, VideoProps } from '../Video';
+import type { VideoProps } from '../Video';
+import { Video } from '../Video';
 import { useTrackElementVisibility } from '../../hooks';
 import { DefaultParticipantViewUI } from './DefaultParticipantViewUI';
 import { applyElementToRef, isComponentType } from '../../../utilities';

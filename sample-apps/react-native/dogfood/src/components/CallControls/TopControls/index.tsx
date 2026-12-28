@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
-import { View, StyleSheet } from 'react-native';
+import type React from 'react';
+import { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { TopViewBackground } from '../../../assets/TopViewBackground';
 import {
   HangUpCallButton,
-  useTheme,
   ToggleCameraFaceButton,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { LayoutSwitcherButton } from './LayoutSwitcherButton';
 import { E2EEBadge } from './E2EEBadge';

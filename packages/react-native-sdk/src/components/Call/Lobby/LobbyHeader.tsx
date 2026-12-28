@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Language } from '../../../icons';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { useI18n } from '../../../i18n';

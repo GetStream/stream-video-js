@@ -1,8 +1,5 @@
-import {
-  type ClientPublishOptions,
-  StreamVideoClient,
-  type Call,
-} from '@stream-io/video-client';
+import type { StreamVideoClient } from '@stream-io/video-client';
+import type { Call, ClientPublishOptions } from '@stream-io/video-client';
 
 export type AndroidChannelConfig = {
   id: string;

@@ -1,15 +1,16 @@
-import React, {
+import type React from 'react';
+import {
   createContext,
+  type PropsWithChildren,
   useContext,
   useMemo,
-  type PropsWithChildren,
 } from 'react';
 
 import {
   resolveTheme,
-  TOKEN_GROUPS,
   type Theme,
   type ThemeColorScheme,
+  TOKEN_GROUPS,
 } from '../theme/theme';
 import type { IStreamTokens } from '../theme/tokens';
 import { deepMerge, type DeepPartial } from '../theme/deepMerge';

@@ -6,8 +6,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallTypes,
   DefaultParticipantViewUI,
   defaultSortPreset,
@@ -15,9 +15,9 @@ import {
   Icon,
   IconButton,
   paginatedLayoutSortPreset,
-  ParticipantView,
   type ParticipantFilter,
   type ParticipantPredicate,
+  ParticipantView,
   type ParticipantViewProps,
   type StreamVideoParticipant,
   useCall,

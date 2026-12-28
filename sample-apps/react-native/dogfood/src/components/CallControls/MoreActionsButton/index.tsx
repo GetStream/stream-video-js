@@ -1,15 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CallControlsButton,
   OwnCapability,
   useCall,
+  useDominantSpeaker,
+  useHasPermissions,
+  useIsCallCaptioningInProgress,
   useNoiseCancellation,
+  useParticipants,
   useScreenshot,
   useTheme,
-  useIsCallCaptioningInProgress,
-  useHasPermissions,
-  useParticipants,
-  useDominantSpeaker,
 } from '@stream-io/video-react-native-sdk';
 import {
   Alert,
@@ -25,7 +25,8 @@ import {
   IconWrapper,
   MoreVert,
 } from '@stream-io/video-react-native-sdk/src/icons';
-import { BottomControlsDrawer, DrawerOption } from './BottomControlsDrawer';
+import type { DrawerOption } from './BottomControlsDrawer';
+import { BottomControlsDrawer } from './BottomControlsDrawer';
 import Feedback from '../../../assets/Feedback';
 import FeedbackModal from '../../FeedbackModal';
 import Stats from '../../../assets/Stats';

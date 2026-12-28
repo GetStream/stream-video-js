@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   CallControlsButton,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { IconWrapper } from '@stream-io/video-react-native-sdk/src/icons';
 import LayoutSwitcherModal from './LayoutSwitcherModal';
-import { ColorValue } from 'react-native';
+import type { ColorValue } from 'react-native';
 import { Grid } from '../../../assets/Grid';
 import { SpotLight } from '../../../assets/Spotlight';
 import { useLayout } from '../../../contexts/LayoutContext';

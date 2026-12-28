@@ -1,5 +1,6 @@
 import React from 'react';
-import { Call, StreamCall } from '@stream-io/video-react-native-sdk';
+import type { Call } from '@stream-io/video-react-native-sdk';
+import { StreamCall } from '@stream-io/video-react-native-sdk';
 import Room from './Room';
 import RoomList from './RoomList';
 

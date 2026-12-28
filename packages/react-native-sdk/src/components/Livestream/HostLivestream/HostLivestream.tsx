@@ -20,8 +20,8 @@ import {
   type FloatingParticipantViewProps,
 } from '../../Participant/FloatingParticipantView';
 import {
-  useParticipants,
   useHasOngoingScreenShare,
+  useParticipants,
 } from '@stream-io/video-react-bindings';
 import { hasVideo } from '@stream-io/video-client';
 import {

@@ -1,4 +1,5 @@
-import { ComponentType, useEffect, useState } from 'react';
+import type { ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   DefaultParticipantViewUI,
@@ -6,10 +7,10 @@ import {
   IconButton,
   ParticipantView,
   useCall,
-  useVerticalScrollPosition,
-  Video,
   useLocalParticipant,
   useParticipants,
+  useVerticalScrollPosition,
+  Video,
 } from '@stream-io/video-react-sdk';
 
 export const CallParticipantsScreenView = (props: {

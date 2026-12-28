@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { videoLoggerSystem } from '@stream-io/video-client';
-import { StreamVideoConfig } from '../StreamVideoRN/types';
+import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import { getCallingxLib } from './libs';
 import { onRingNotificationReceived } from './internal/android';
 

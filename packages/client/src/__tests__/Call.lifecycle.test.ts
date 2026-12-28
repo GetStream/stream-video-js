@@ -16,9 +16,11 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import type { GetCallResponse, JoinCallResponse } from '../gen/coordinator';
 import {
+  ErrorCode,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
+import { SfuJoinError } from '../errors';
 import { SfuEvent } from '../gen/video/sfu/event/events';
 import type { DispatchableMessage } from '../rtc/Dispatcher';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
@@ -379,6 +381,7 @@ describe('Call lifecycle wiring', () => {
               },
               members: [],
               own_capabilities: [],
+              credentials: { server: { edge_name: 'sfu-1' }, ice_servers: [] },
               stats_options: { enable_rtc_stats: false },
             }),
           }),
@@ -664,7 +667,10 @@ describe('Call lifecycle wiring', () => {
     async (phase) => {
       const pending = promiseWithResolvers<void>();
       vi.spyOn(call, 'setup').mockResolvedValue(undefined);
-      call['credentials'] = fromPartial({ ice_servers: [] });
+      call['credentials'] = fromPartial({
+        server: { edge_name: 'sfu-1' },
+        ice_servers: [],
+      });
       call['lastStatsOptions'] = fromPartial({ reporting_interval_ms: 0 });
       call['sfuClient'] = fromPartial({
         isHealthy: true,
@@ -723,7 +729,10 @@ describe('Call lifecycle wiring', () => {
   it('call.join() creates the subscriber before awaiting the stats flush', async () => {
     const pending = promiseWithResolvers<void>();
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
-    call['credentials'] = fromPartial({ ice_servers: [] });
+    call['credentials'] = fromPartial({
+      server: { edge_name: 'sfu-1' },
+      ice_servers: [],
+    });
     call['lastStatsOptions'] = fromPartial({ reporting_interval_ms: 0 });
     call['sfuClient'] = fromPartial({
       isHealthy: true,
@@ -769,7 +778,10 @@ describe('Call lifecycle wiring', () => {
     settings: Record<string, unknown> = { audio: {} },
   ) => {
     vi.spyOn(call, 'setup').mockResolvedValue(undefined);
-    call['credentials'] = fromPartial({ ice_servers: [] });
+    call['credentials'] = fromPartial({
+      server: { edge_name: 'sfu-1' },
+      ice_servers: [],
+    });
     call['lastStatsOptions'] = fromPartial({ reporting_interval_ms: 0 });
     call['sfuClient'] = fromPartial({
       isHealthy: true,
@@ -1032,6 +1044,398 @@ describe('Call lifecycle wiring', () => {
     expect(doJoin).toHaveBeenCalledTimes(2);
   });
 
+  describe('call.join() retries: SFU failure attribution', () => {
+    type Exclusions = [from?: string, list?: string[]];
+    const noServerAvailable = () =>
+      new ErrorFromResponse({
+        message: 'Stream error code 101: could not find any available server',
+        code: 101,
+        status: 500,
+        response: {} as never,
+        unrecoverable: null,
+      });
+    const networkError = () => new TypeError('Network Error');
+    const sfuDown = () => new Error('SFU WS connection failed');
+    const sfuFull = () =>
+      new SfuJoinError({
+        error: { code: ErrorCode.SFU_FULL, message: 'SFU is full' },
+        reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+      } as never);
+
+    /**
+     * Fakes only the coordinator and the SFU, so the real `performJoin` decides
+     * when to send a JoinCall and when to reuse the stored credentials.
+     *
+     * `joinCalls` scripts one outcome per JoinCall: the SFU to place the call
+     * on, or an error. `sfuErrors` lists the errors each SFU answers with, in
+     * order; an SFU with none left accepts the join. A promise holds the answer
+     * back until it settles.
+     */
+    const fakeBackend = (
+      joinCalls: Array<string | Error | Promise<string>>,
+      sfuErrors: Record<string, Array<Error | Promise<void>>> = {},
+    ) => {
+      const exclusions: Exclusions[] = [];
+      const sfuJoins: string[] = [];
+      sleepControl.onSleep = () => Promise.resolve();
+      vi.spyOn(call, 'setup').mockResolvedValue(undefined);
+      vi.spyOn(call['streamClient'], 'getLocationHint').mockResolvedValue(
+        'AMS',
+      );
+      vi.spyOn(rtc, 'getGenericSdp').mockResolvedValue('sdp');
+      vi.spyOn(
+        call as unknown as { initPublisherAndSubscriber: () => Promise<void> },
+        'initPublisherAndSubscriber',
+      ).mockResolvedValue(undefined);
+      vi.spyOn(call.api, 'join').mockImplementation(async (request) => {
+        const { migrating_from, migrating_from_list } = request;
+        exclusions.push([
+          migrating_from,
+          migrating_from_list && [...migrating_from_list],
+        ]);
+        const outcome = await joinCalls[exclusions.length - 1];
+        if (outcome instanceof Error) throw outcome;
+        if (!outcome) throw new Error('unexpected JoinCall');
+        return fromPartial<StreamResponse<JoinCallResponse>>({
+          call: { custom: {}, egress: {} },
+          members: [],
+          own_capabilities: [],
+          credentials: {
+            server: {
+              url: 'https://getstream.io/',
+              ws_endpoint: 'https://getstream.io/ws',
+              edge_name: outcome,
+            },
+            token: 'token',
+            ice_servers: [],
+          },
+          stats_options: { enable_rtc_stats: false, reporting_interval_ms: 0 },
+        });
+      });
+      vi.spyOn(sfu, 'StreamSfuClient').mockImplementation(function ({
+        credentials,
+      }) {
+        const edgeName = credentials.server.edge_name;
+        return fromPartial<sfu.StreamSfuClient>({
+          edgeName,
+          sessionId: 'session-id',
+          isHealthy: false,
+          close: vi.fn(),
+          leaveAndClose: vi.fn().mockResolvedValue(undefined),
+          join: async () => {
+            sfuJoins.push(edgeName);
+            const error = await sfuErrors[edgeName]?.shift();
+            if (error) throw error;
+            return fromPartial({
+              publishOptions: [],
+              fastReconnectDeadlineSeconds: 0,
+              reconnected: false,
+            });
+          },
+        });
+      });
+      return { exclusions, sfuJoins };
+    };
+
+    it('excludes an SFU after two failures, also when the retry reused its credentials', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(['sfu-a', 'sfu-b'], {
+        'sfu-a': [sfuDown(), sfuDown()],
+      });
+
+      await call.join({ maxJoinRetries: 3 });
+
+      // the second attempt sends no JoinCall and goes back to sfu-a
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-a', 'sfu-b']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+      ]);
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+      // a later JoinCall must not inherit the exclusions
+      expect(call['joinCallData']).not.toHaveProperty('migrating_from');
+      expect(call['joinCallData']).not.toHaveProperty('migrating_from_list');
+    });
+
+    it('keeps an SFU that failed once', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(['sfu-a'], {
+        'sfu-a': [sfuDown()],
+      });
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-a']);
+      expect(exclusions).toEqual([[undefined, undefined]]);
+    });
+
+    it('excludes the replacement SFU too once it fails twice', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(
+        ['sfu-a', 'sfu-b', 'sfu-b', 'sfu-c'],
+        {
+          'sfu-a': [sfuDown(), sfuDown()],
+          'sfu-b': [sfuDown(), sfuDown()],
+        },
+      );
+
+      await call.join({ maxJoinRetries: 5 });
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-a', 'sfu-b', 'sfu-b', 'sfu-c']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+        ['sfu-a', ['sfu-a']],
+        ['sfu-b', ['sfu-a', 'sfu-b']],
+      ]);
+    });
+
+    it('does not count a failed JoinCall against the SFU of an earlier session', async () => {
+      // what a previous join and leave on this instance leave behind
+      call['credentials'] = fromPartial({ server: { edge_name: 'sfu-old' } });
+      const { exclusions, sfuJoins } = fakeBackend([
+        networkError(),
+        networkError(),
+        'sfu-a',
+      ]);
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sfuJoins).toEqual(['sfu-a']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+      ]);
+    });
+
+    // `reconnect()` can give up without a `leave()`, which keeps its strategy,
+    // the credentials and the stats options for the next `join()`
+    const giveUpReconnecting = async (strategy: WebsocketReconnectStrategy) => {
+      await call.join({ maxJoinRetries: 1 });
+      call['reconnectStrategy'] = strategy;
+      call.state.setCallingState(CallingState.RECONNECTING_FAILED);
+    };
+
+    it.each([
+      ['REJOIN', WebsocketReconnectStrategy.REJOIN],
+      ['MIGRATE', WebsocketReconnectStrategy.MIGRATE],
+    ])(
+      'does not count a failed JoinCall against the old SFU when joining after a failed %s',
+      async (_, strategy) => {
+        const { exclusions, sfuJoins } = fakeBackend([
+          'sfu-old',
+          networkError(),
+          networkError(),
+          'sfu-a',
+        ]);
+        await giveUpReconnecting(strategy);
+
+        await call.join({ maxJoinRetries: 3 });
+
+        expect(sfuJoins).toEqual(['sfu-old', 'sfu-a']);
+        expect(exclusions).toEqual(Array(4).fill([undefined, undefined]));
+      },
+    );
+
+    it('excludes an SFU that fails twice when joining after a failed REJOIN', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(
+        ['sfu-old', 'sfu-a', 'sfu-a', 'sfu-b'],
+        { 'sfu-a': [sfuDown(), sfuDown()] },
+      );
+      await giveUpReconnecting(WebsocketReconnectStrategy.REJOIN);
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sfuJoins).toEqual(['sfu-old', 'sfu-a', 'sfu-a', 'sfu-b']);
+      expect(exclusions.at(-1)).toEqual(['sfu-a', ['sfu-a']]);
+    });
+
+    it('counts failures at the stored SFU when a new join() reuses it', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(['sfu-a', 'sfu-b'], {
+        'sfu-a': [sfuDown(), sfuDown(), sfuDown()],
+      });
+      await expect(call.join({ maxJoinRetries: 1 })).rejects.toThrow();
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-a', 'sfu-a', 'sfu-b']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+      ]);
+    });
+
+    it('keeps the credentials of a reconnect that overlaps with join()', async () => {
+      const backoff = promiseWithResolvers<void>();
+      const joinCall = promiseWithResolvers<string>();
+      const sfuAnswer = promiseWithResolvers<void>();
+      const { exclusions, sfuJoins } = fakeBackend(
+        [
+          'sfu-old',
+          networkError(), // the first REJOIN attempt
+          joinCall.promise, // join() during the backoff
+          'sfu-a', // the second REJOIN attempt
+          new Promise<string>(() => {}), // the next attempt of join()
+        ],
+        { 'sfu-a': [sfuAnswer.promise] },
+      );
+      await call.join({ maxJoinRetries: 1 });
+      call['fastReconnectDeadlineSeconds'] = -1;
+      sleepControl.onSleep = () => backoff.promise;
+      const reconnecting = call['reconnect'](
+        WebsocketReconnectStrategy.REJOIN,
+        'test',
+      );
+      await vi.waitFor(() =>
+        expect(call.state.callingState).toBe(CallingState.RECONNECTING),
+      );
+      await vi.waitFor(() => expect(exclusions).toHaveLength(2));
+
+      call.join({ maxJoinRetries: 2 }).catch(() => {});
+      await vi.waitFor(() => expect(exclusions).toHaveLength(3));
+      backoff.resolve();
+      await vi.waitFor(() => expect(sfuJoins).toEqual(['sfu-old', 'sfu-a']));
+      sleepControl.onSleep = () => Promise.resolve();
+      joinCall.reject(networkError());
+      await vi.waitFor(() => expect(exclusions).toHaveLength(5));
+      sfuAnswer.resolve();
+      await reconnecting;
+
+      expect(exclusions).toHaveLength(5);
+      expect(call['credentials']?.server.edge_name).toBe('sfu-a');
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+    });
+
+    it('keeps the exclusion list through a network error', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(
+        ['sfu-a', networkError(), 'sfu-b'],
+        { 'sfu-a': [sfuFull()] },
+      );
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-b']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+        ['sfu-a', ['sfu-a']],
+      ]);
+    });
+
+    it('sends a new JoinCall without the exclusion list when the coordinator returns 101 for it', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(
+        ['sfu-a', noServerAvailable(), 'sfu-b'],
+        { 'sfu-a': [sfuFull()] },
+      );
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-b']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+        [undefined, undefined],
+      ]);
+    });
+
+    it('allows one extra attempt when that 101 answers the last retry', async () => {
+      const { exclusions } = fakeBackend(
+        ['sfu-a', noServerAvailable(), noServerAvailable()],
+        { 'sfu-a': [sfuFull()] },
+      );
+
+      await expect(call.join({ maxJoinRetries: 2 })).rejects.toThrow(
+        'could not find any available server',
+      );
+
+      // 2 retries + 1 without the list; a 101 without a list is final
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+        [undefined, undefined],
+      ]);
+    });
+
+    it('drops the exclusion list every time the coordinator returns 101 for it', async () => {
+      const { exclusions, sfuJoins } = fakeBackend(
+        ['sfu-a', noServerAvailable(), 'sfu-a', noServerAvailable(), 'sfu-b'],
+        { 'sfu-a': [sfuFull(), sfuFull()] },
+      );
+
+      await call.join({ maxJoinRetries: 5 });
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-a', 'sfu-b']);
+      expect(exclusions.map(([, list]) => list)).toEqual([
+        undefined,
+        ['sfu-a'],
+        undefined,
+        ['sfu-a'],
+        undefined,
+      ]);
+    });
+
+    it('allows no extra attempt for a 101 without an exclusion list', async () => {
+      const { exclusions } = fakeBackend(Array(5).fill(noServerAvailable()));
+
+      await expect(call.join({ maxJoinRetries: 3 })).rejects.toThrow(
+        'could not find any available server',
+      );
+
+      expect(exclusions).toEqual(Array(3).fill([undefined, undefined]));
+    });
+
+    it('keeps the exclusion list when 101 comes with HTTP 400', async () => {
+      const badRequest = new ErrorFromResponse({
+        message: 'bad request',
+        code: 101,
+        status: 400,
+        response: {} as never,
+        unrecoverable: null,
+      });
+      const { exclusions } = fakeBackend(['sfu-a', badRequest, 'sfu-b'], {
+        'sfu-a': [sfuFull()],
+      });
+
+      await call.join({ maxJoinRetries: 3 });
+
+      expect(exclusions.map(([, list]) => list)).toEqual([
+        undefined,
+        ['sfu-a'],
+        ['sfu-a'],
+      ]);
+    });
+
+    it('applies the same rules when a joined call has to rejoin', async () => {
+      const sfuErrors: Record<string, Error[]> = {};
+      const { exclusions, sfuJoins } = fakeBackend(
+        [
+          'sfu-a', // the initial join
+          networkError(), // nothing to blame
+          'sfu-a',
+          'sfu-a',
+          noServerAvailable(), // sfu-a was the only SFU left to pick
+          'sfu-b',
+        ],
+        sfuErrors,
+      );
+      await call.join({ maxJoinRetries: 1 });
+      sfuErrors['sfu-a'] = [sfuDown(), sfuDown()];
+      // always pick REJOIN over FAST after a failure
+      call['fastReconnectDeadlineSeconds'] = -1;
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(sfuJoins).toEqual(['sfu-a', 'sfu-a', 'sfu-a', 'sfu-b']);
+      expect(exclusions).toEqual([
+        [undefined, undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+        ['sfu-a', ['sfu-a']],
+        [undefined, undefined],
+      ]);
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+    });
+  });
+
   it('call.join() rejects and ends the call once retries are exhausted', async () => {
     const callingX = installCallingX();
     sleepControl.onSleep = () => Promise.resolve();
@@ -1042,6 +1446,72 @@ describe('Call lifecycle wiring', () => {
     );
     expect(doJoin).toHaveBeenCalledTimes(2);
     expect(callingX.endCall).toHaveBeenCalledWith(call, 'error');
+  });
+
+  it('call.join() keeps an accepted ring in joining while it waits to retry', async () => {
+    const backoff = promiseWithResolvers<void>();
+    let waiting = false;
+    sleepControl.onSleep = () => {
+      waiting = true;
+      return backoff.promise;
+    };
+    const doJoin = vi
+      .spyOn(internalCall, 'doJoin')
+      .mockRejectedValueOnce(new Error('transient failure'))
+      .mockResolvedValue(undefined);
+    const leave = vi.spyOn(call, 'leave');
+    call['clientState'].setConnectedUser(fromPartial({ id: 'callee' }));
+    call['ringingSubject'].next(true);
+
+    const joinTask = call.join({ maxJoinRetries: 3 });
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    expect(call.state.callingState).toBe(CallingState.JOINING);
+    call.state.updateFromCallResponse(
+      fromPartial({
+        blocked_user_ids: [],
+        egress: {},
+        session: {
+          accepted_by: { callee: 1 },
+          rejected_by: {},
+          participants: [],
+          participants_count_by_role: {},
+        },
+      }),
+    );
+    backoff.resolve();
+    await joinTask;
+
+    expect(leave).not.toHaveBeenCalled();
+    expect(doJoin).toHaveBeenCalledTimes(2);
+    await call.leave();
+  });
+
+  it.each([CallingState.RINGING, CallingState.IDLE])(
+    'call.join() goes back to %s once retries are exhausted',
+    async (stateBeforeJoin) => {
+      sleepControl.onSleep = () => Promise.resolve();
+      mockJoin().mockRejectedValue(new Error('transient failure'));
+      call.state.setCallingState(stateBeforeJoin);
+
+      await expect(call.join({ maxJoinRetries: 2 })).rejects.toThrow(
+        'transient failure',
+      );
+
+      expect(call.state.callingState).toBe(stateBeforeJoin);
+    },
+  );
+
+  it('call.join() keeps a state that changed while it was joining', async () => {
+    mockJoin().mockImplementation(async () => {
+      call.state.setCallingState(CallingState.OFFLINE);
+      throw new Error('transient failure');
+    });
+
+    await expect(call.join({ maxJoinRetries: 1 })).rejects.toThrow(
+      'transient failure',
+    );
+
+    expect(call.state.callingState).toBe(CallingState.OFFLINE);
   });
 
   it('call.leave() runs each setup hook once, also when the call is reused', async () => {

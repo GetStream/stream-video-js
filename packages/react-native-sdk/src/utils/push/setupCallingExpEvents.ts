@@ -1,7 +1,7 @@
 import {
   CallingState,
-  videoLoggerSystem,
   type StreamVideoClient,
+  videoLoggerSystem,
 } from '@stream-io/video-client';
 import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import {
@@ -9,9 +9,9 @@ import {
   processCallFromPushInBackground,
 } from './internal/utils';
 import {
-  getCallingxLib,
   type EventData,
   type EventParams,
+  getCallingxLib,
 } from './libs/callingx';
 import { Platform } from 'react-native';
 import { onRingNotificationReceived } from './internal/android';

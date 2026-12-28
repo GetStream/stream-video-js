@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
-import {
-  getServerSideCredentialsProps,
-  ServerSideCredentialsProps,
-} from '../../../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { useVideoClient } from '../../../hooks/useVideoClient';
 
 export default function MapStats(props: ServerSideCredentialsProps) {

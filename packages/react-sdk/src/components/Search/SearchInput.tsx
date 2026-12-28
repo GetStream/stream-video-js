@@ -1,6 +1,8 @@
-import { ComponentProps, useEffect, useState } from 'react';
+import type { ComponentProps } from 'react';
+import { useEffect, useState } from 'react';
 import { useEffectEvent } from '@stream-io/video-react-bindings';
 import clsx from 'clsx';
+import { useI18n } from '../../i18n';
 
 type SearchInputProps = ComponentProps<'input'> & {
   /**
@@ -18,6 +20,7 @@ export const SearchInput = ({
   isActive,
   ...rest
 }: SearchInputProps) => {
+  const { t } = useI18n();
   const [inputElement, setInputElement] = useState<HTMLInputElement | null>(
     null,
   );
@@ -48,6 +51,7 @@ export const SearchInput = ({
         <button
           className="str-video__search-input__clear-btn"
           onClick={exitSearch}
+          aria-label={t('search.clear.ariaLabel', 'Clear search')}
         >
           <span className="str-video__search-input__icon--active" />
         </button>

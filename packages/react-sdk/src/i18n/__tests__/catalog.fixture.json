@@ -1,4 +1,5 @@
 {
+  "callControls.acceptCallButton.acceptCall.ariaLabel": "Accept call",
   "callControls.blurToggleButton.applying.label": "Applying...",
   "callControls.blurToggleButton.blurBackground.label": "Blur background",
   "callControls.blurToggleButton.disableBlur.label": "Disable blur",
@@ -19,6 +20,7 @@
   "callControls.toggleAudioButton.checkBrowserMicPermissions.title": "Check your browser mic permissions",
   "callControls.toggleAudioButton.mic.title": "Mic",
   "callControls.toggleAudioButton.microphonePausedBySystem.title": "Microphone is paused by your system",
+  "callControls.toggleAudioButton.muteMicrophone.ariaLabel": "Mute microphone",
   "callControls.toggleAudioButton.noPermissionToShareAudio.title": "You have no permission to share your audio",
   "callControls.toggleAudioButton.permissionGranted.text": "You can now speak.",
   "callControls.toggleAudioButton.permissionRevoked.text": "You can no longer speak.",
@@ -29,6 +31,7 @@
   "callControls.toggleVideoButton.noPermissionToShareVideo.title": "You have no permission to share your video",
   "callControls.toggleVideoButton.permissionGranted.text": "You can now share your video.",
   "callControls.toggleVideoButton.permissionRevoked.text": "You can no longer share your video.",
+  "callControls.toggleVideoButton.turnOffCamera.ariaLabel": "Turn off camera",
   "callControls.toggleVideoButton.video.title": "Video",
   "callControls.toggleVideoButton.videoPublishingDisabled.title": "Video publishing is disabled by the system",
   "callFeedback.callEndedScreen.callEnded.title": "Call ended",
@@ -85,6 +88,9 @@
   "livestream.backstage.participantsJoinedEarly.text_other": "{{ formattedCount }} participants joined early",
   "livestream.backstage.startsAt.text": "Livestream starts at {{ time }}",
   "livestream.backstage.startsSoon.text": "Livestream starts soon",
+  "livestream.mute.ariaLabel": "Mute",
+  "livestream.toggleFullscreen.ariaLabel": "Toggle fullscreen",
+  "livestream.unmute.ariaLabel": "Unmute",
   "livestreamHost.backstage.text": "Backstage",
   "livestreamHost.endLive.label": "End Live",
   "livestreamHost.endStream.title": "End Stream",
@@ -110,6 +116,8 @@
   "participantList.anonymousCount.text": ", and ({{ anonymousCount }}) anonymous",
   "participantList.cameraOff.title": "Camera off",
   "participantList.cameraOn.title": "Camera on",
+  "participantList.close.ariaLabel": "Close participant list",
+  "participantList.filter.ariaLabel": "Filter participants",
   "participantList.me.text": "Me",
   "participantList.microphoneOff.title": "Microphone off",
   "participantList.microphoneOn.title": "Microphone on",
@@ -157,5 +165,6 @@
   "ringingCall.callingState.reconnecting.text": "Re-connecting",
   "ringingCall.callingState.reconnectingFailed.text": "Failed",
   "ringingCall.callingState.ringing.text": "Ringing",
+  "search.clear.ariaLabel": "Clear search",
   "videoPlaceholder.videoPlayingInPopup.text": "Video is playing in a popup"
 }

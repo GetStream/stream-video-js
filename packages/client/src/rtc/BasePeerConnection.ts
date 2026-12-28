@@ -1,30 +1,32 @@
-import { ScopedLogger, videoLoggerSystem } from '../logger';
+import type { ScopedLogger } from '../logger';
+import { videoLoggerSystem } from '../logger';
 import type { CallEventListener } from '../coordinator/connection/types';
-import { CallingState, CallState } from '../store';
+import type { CallState } from '../store';
+import { CallingState } from '../store';
 import { createSafeAsyncSubscription } from '../store/rxUtils';
+import type { TrackType } from '../gen/video/sfu/models/models';
 import {
   ErrorCode,
   PeerType,
-  TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
 import type { E2EEManager } from './e2ee/E2EEManager';
 import { hasInsertableStreams } from './e2ee/transformSupport';
 import { NegotiationError } from './NegotiationError';
-import { StreamSfuClient } from '../StreamSfuClient';
-import { AllSfuEvents, Dispatcher } from './Dispatcher';
+import type { StreamSfuClient } from '../StreamSfuClient';
+import type { AllSfuEvents, Dispatcher } from './Dispatcher';
 import { withoutConcurrency } from '../helpers/concurrency';
 import { StatsTracer, Tracer, traceRTCPeerConnection } from '../stats';
 import { toJSON } from './helpers/iceCandiates';
-import {
+import type {
   BasePeerConnectionOpts,
   OnIceConnected,
   OnNoLocalCandidates,
   OnPeerConnectionStateChange,
   OnReconnectionNeeded,
   OnRemoteTrackUnmute,
-  ReconnectReason,
 } from './types';
+import { ReconnectReason } from './types';
 import type { ClientPublishOptions } from '../types';
 
 /**

@@ -2,8 +2,8 @@ import { useCallback } from 'react';
 import { useScreenshotIosContext } from '../contexts/internal/ScreenshotIosContext';
 import { Platform } from 'react-native';
 import type { MediaStream } from '@stream-io/react-native-webrtc';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import {
-  StreamVideoParticipant,
   videoLoggerSystem,
   type VideoTrackType,
 } from '@stream-io/video-client';

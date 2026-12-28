@@ -1,4 +1,5 @@
-import { Avatar, StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import { Avatar } from '@stream-io/video-react-sdk';
 
 export const Listener = ({
   participant: { name, image },

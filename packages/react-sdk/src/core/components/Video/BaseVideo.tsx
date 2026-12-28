@@ -1,4 +1,5 @@
-import { ComponentPropsWithRef, forwardRef, useEffect, useState } from 'react';
+import type { ComponentPropsWithRef } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { Browsers } from '@stream-io/video-client';
 
 import { applyElementToRef } from '../../../utilities';

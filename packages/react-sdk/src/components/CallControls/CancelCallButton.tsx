@@ -1,11 +1,14 @@
-import { forwardRef, MouseEventHandler, useCallback } from 'react';
+import type { MouseEventHandler } from 'react';
+import { forwardRef, useCallback } from 'react';
 import { OwnCapability } from '@stream-io/video-client';
 import { Restricted, useCall } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 
-import { MenuToggle, ToggleMenuButtonProps } from '../Menu';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle } from '../Menu';
 
-import { Button, ButtonProps, IconButton } from '../Button';
+import type { ButtonProps } from '../Button';
+import { Button, IconButton } from '../Button';
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 
@@ -50,12 +53,14 @@ const CancelCallToggleMenuButton = forwardRef<
   ToggleMenuButtonProps
 >(function CancelCallToggleMenuButtonRender({ menuShown }, ref) {
   const { t } = useI18n();
+  const title = t(
+    'callControls.cancelCallButton.leaveCall.title',
+    'Leave call',
+  );
   return (
-    <WithTooltip
-      title={t('callControls.cancelCallButton.leaveCall.title', 'Leave call')}
-      tooltipDisabled={menuShown}
-    >
+    <WithTooltip title={title} tooltipDisabled={menuShown}>
       <IconButton
+        aria-label={title}
         icon={menuShown ? 'close' : 'call-end'}
         variant="destructive"
         data-testid="leave-call-button"

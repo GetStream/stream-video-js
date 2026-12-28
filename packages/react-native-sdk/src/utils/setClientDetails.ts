@@ -1,9 +1,9 @@
 import {
-  setSdkInfo,
   setDeviceInfo,
   setOSInfo,
-  SfuModels,
+  setSdkInfo,
   setWebRTCInfo,
+  SfuModels,
 } from '@stream-io/video-client';
 import { Platform } from 'react-native';
 import { version } from '../version';

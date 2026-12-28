@@ -1,5 +1,4 @@
-import React from 'react';
-import { Svg, Rect } from 'react-native-svg';
+import { Rect, Svg } from 'react-native-svg';
 
 const GridIconSvg = () => (
   <Svg viewBox="0 0 33 24" fill="none">

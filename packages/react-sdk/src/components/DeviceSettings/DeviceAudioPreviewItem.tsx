@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createSoundDetector } from '@stream-io/video-client';
 import clsx from 'clsx';
-import { DeviceListItem } from '../../hooks';
+import type { DeviceListItem } from '../../hooks';
 
 const LEVEL_BARS = 5;
 

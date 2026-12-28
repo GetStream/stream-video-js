@@ -1,5 +1,5 @@
 import { Icon, LoadingIndicator } from '@stream-io/video-react-sdk';
-import { type GetServerSidePropsContext } from 'next';
+import type { GetServerSidePropsContext } from 'next';
 import { getServerSession } from 'next-auth';
 import { signIn } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';

@@ -1,16 +1,17 @@
+import type { UseInputMediaDeviceOptions } from '@stream-io/video-react-bindings';
 import {
   Restricted,
-  UseInputMediaDeviceOptions,
+  useCallSettings,
   useCameraState,
   useLocalParticipant,
-  useCallSettings,
   useRequestPermission,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
 import { OwnCapability, SfuModels } from '@stream-io/video-client';
 import { Badge } from '../Badge';
-import { CompositeButton, CompositeButtonProps } from '../Button/';
+import type { CompositeButtonProps } from '../Button/';
+import { CompositeButton } from '../Button/';
 import { DeviceSelectorVideo } from '../DeviceSettings';
 import {
   CameraUnavailableNotification,
@@ -19,10 +20,8 @@ import {
 import { Icon } from '../Icon';
 import { WithTooltip } from '../Tooltip';
 import { useState } from 'react';
-import {
-  createCallControlHandler,
-  PropsWithErrorHandler,
-} from '../../utilities/callControlHandler';
+import type { PropsWithErrorHandler } from '../../utilities/callControlHandler';
+import { createCallControlHandler } from '../../utilities/callControlHandler';
 
 export type ToggleVideoPreviewButtonProps = PropsWithErrorHandler<
   Pick<
@@ -83,6 +82,13 @@ export const ToggleVideoPreviewButton = (
         <CompositeButton
           active={optionsAwareIsMute}
           caption={caption}
+          aria-label={
+            caption ||
+            t(
+              'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+              'Turn off camera',
+            )
+          }
           className={clsx(
             !hasBrowserPermission && 'str-video__device-unavailable',
           )}
@@ -221,6 +227,13 @@ export const ToggleVideoPublishingButton = (
             <CompositeButton
               active={optionsAwareIsMute}
               caption={caption}
+              aria-label={
+                caption ||
+                t(
+                  'callControls.toggleVideoButton.turnOffCamera.ariaLabel',
+                  'Turn off camera',
+                )
+              }
               variant={optionsAwareIsMute ? 'destructive' : 'secondary'}
               disabled={
                 isBrowserPermissionBlocked ||

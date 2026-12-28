@@ -1,16 +1,14 @@
-import { createContext, PropsWithChildren, useContext, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { StreamTheme } from '@stream-io/video-react-sdk';
 import { useLanguage } from '../hooks/useLanguage';
-import {
-  DeviceSelectionPreference,
-  useDeviceSelectionPreference,
-} from '../hooks/useDeviceSelectionPreference';
-import { ThemeMode, useThemeMode } from '../hooks/useThemeMode';
+import type { DeviceSelectionPreference } from '../hooks/useDeviceSelectionPreference';
+import { useDeviceSelectionPreference } from '../hooks/useDeviceSelectionPreference';
+import type { ThemeMode } from '../hooks/useThemeMode';
+import { useThemeMode } from '../hooks/useThemeMode';
 import { usePersistedChoice } from '../hooks/usePersistedChoice';
-import {
-  NOISE_CANCELLATION_MODELS,
-  NoiseCancellationModel,
-} from '../helpers/noiseCancellation';
+import type { NoiseCancellationModel } from '../helpers/noiseCancellation';
+import { NOISE_CANCELLATION_MODELS } from '../helpers/noiseCancellation';
 
 export type SegmentationModel =
   | 'selfie_segmenter_landscape'

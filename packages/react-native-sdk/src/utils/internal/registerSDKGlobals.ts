@@ -1,20 +1,20 @@
+import type { StreamRNVideoSDKGlobals } from '@stream-io/video-client';
 import {
   setHlsPlaybackSupportProvider,
-  StreamRNVideoSDKGlobals,
   videoLoggerSystem,
 } from '@stream-io/video-client';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import NativeStreamInCallManager from '../../native/NativeStreamInCallManager';
 import NativeStreamVideoReactNative from '../../native/NativeStreamVideoReactNative';
 import {
-  AudioEngineMuteMode,
   audioDeviceModuleEvents,
+  AudioEngineMuteMode,
 } from '@stream-io/react-native-webrtc';
 import { getCallingxLibIfAvailable } from '../push/libs/callingx';
 import {
   endCallingxCall,
-  registerOutgoingCall,
   joinCallingxCall,
+  registerOutgoingCall,
 } from './callingx/callingx';
 import { registerCallMediaEngine } from './registerMediaEngine';
 import { getHlsVideoBackend } from '../../modules/hls/hlsBackend';
@@ -97,7 +97,7 @@ const streamRNVideoSDKGlobals: StreamRNVideoSDKGlobals = {
     },
     joinCall: joinCallingxCall,
     endCall: endCallingxCall,
-    registerOutgoingCall: registerOutgoingCall,
+    registerOutgoingCall,
     getPushRingId: (cid) => {
       try {
         return CallingxModule?.getRingId(cid);

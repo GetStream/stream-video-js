@@ -1,8 +1,8 @@
 import React, { useMemo, useRef } from 'react';
 import clsx from 'clsx';
+import type { ChannelListItemUIProps } from 'stream-chat-react';
 import {
   Avatar,
-  ChannelListItemUIProps,
   SummarizedMessagePreview,
   useWorkspaceNavigation,
 } from 'stream-chat-react';

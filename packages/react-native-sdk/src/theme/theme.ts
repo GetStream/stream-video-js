@@ -1,5 +1,5 @@
-import { type ColorValue, type TextStyle, type ViewStyle } from 'react-native';
-import {
+import type { ColorValue, TextStyle, ViewStyle } from 'react-native';
+import type {
   AvatarGroupStyle,
   AvatarStyle,
   BaseButtonStyle,
@@ -7,11 +7,11 @@ import {
 } from './types';
 import {
   buildTokens,
+  type ThemeColorScheme,
   tokens,
   tokenSources,
-  type ThemeColorScheme,
 } from './tokens';
-import { IStreamTokens } from './tokens/StreamTokens.types';
+import type { IStreamTokens } from './tokens/StreamTokens.types';
 import { deepMerge, type DeepPartial } from './deepMerge';
 
 export type { ThemeColorScheme };

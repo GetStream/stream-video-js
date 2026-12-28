@@ -1,18 +1,13 @@
-import {
-  createContext,
-  PropsWithChildren,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-} from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
 import {
   applyFilter,
-  isPinned,
   type Filter,
+  isPinned,
   useParticipantCount,
   useParticipants,
 } from '@stream-io/video-react-sdk';
-import { layoutMap, type Layout } from './layouts';
+import { type Layout, layoutMap } from './layouts';
 import {
   type ConfigurationValue,
   useConfigurationContext,

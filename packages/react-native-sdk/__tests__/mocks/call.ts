@@ -1,8 +1,8 @@
-import {
-  OwnCapability,
+import type {
   StreamVideoClient,
   StreamVideoParticipant,
 } from '@stream-io/video-client';
+import { OwnCapability } from '@stream-io/video-client';
 import mockParticipant from './participant';
 
 export const mockCall = (
