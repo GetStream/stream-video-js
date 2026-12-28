@@ -1,27 +1,24 @@
+import type { Call, StreamVideoClient } from '@stream-io/video-react-sdk';
 import {
-  Call,
   Notification,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
-import {
+import type {
   ChangeEvent,
   ClipboardEvent,
   FormEvent,
   KeyboardEvent,
-  useCallback,
-  useEffect,
-  useState,
 } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   useAppEnvironment,
   useIsProntoEnvironment,
 } from '../../context/AppEnvironmentContext';
 import { useSettings } from '../../context/SettingsContext';
 import { getClient } from '../../helpers/client';
-import { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { meetingId } from '../../lib/idGenerators';
 import appTranslations from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';

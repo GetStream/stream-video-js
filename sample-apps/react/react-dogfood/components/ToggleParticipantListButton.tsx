@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
+import type {
+  CompositeButtonProps,
+  UserResponse,
+} from '@stream-io/video-react-sdk';
 import {
   Avatar,
   CompositeButton,
-  CompositeButtonProps,
   Icon,
   useCall,
-  UserResponse,
-  WithTooltip,
   useParticipants,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useFloatingUIPreset } from '../hooks/useFloatingUIPreset';
 import { useAppI18n } from '../hooks/useAppI18n';

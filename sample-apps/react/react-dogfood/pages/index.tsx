@@ -1,21 +1,12 @@
 import clsx from 'clsx';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { GetServerSideProps } from 'next/types';
-import {
-  ChangeEventHandler,
-  KeyboardEventHandler,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import type { GetServerSideProps } from 'next/types';
+import type { ChangeEventHandler, KeyboardEventHandler } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import {
-  Icon,
-  StreamVideo,
-  StreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoClient } from '@stream-io/video-react-sdk';
+import { Icon, StreamVideo } from '@stream-io/video-react-sdk';
 
 import { DefaultAppHeader } from '../components/DefaultAppHeader';
 import {
@@ -25,10 +16,8 @@ import {
 } from '../context/AppEnvironmentContext';
 import { useSettings } from '../context/SettingsContext';
 import { getClient } from '../helpers/client';
-import {
-  getServerSideCredentialsProps,
-  ServerSideCredentialsProps,
-} from '../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsProps } from '../lib/getServerSideCredentialsProps';
 import { meetingId } from '../lib/idGenerators';
 import { appTranslations as translations } from '../translations';
 import { RingingCallNotification } from '../components/Ringing/RingingCallNotification';

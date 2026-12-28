@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
 import {
-  LayoutChangeEvent,
   Platform,
   type StyleProp,
   StyleSheet,
@@ -10,11 +10,11 @@ import {
 import type { MediaStream } from '@stream-io/react-native-webrtc';
 import { RTCView } from '@stream-io/react-native-webrtc';
 import type { ParticipantViewProps } from '../ParticipantView';
+import type { SfuModels } from '@stream-io/video-client';
 import {
   hasPausedTrack,
   hasScreenShare,
   hasVideo,
-  SfuModels,
   type VideoTrackType,
   VisibilityState,
 } from '@stream-io/video-client';

@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import {
-  CallingState,
   CallControls,
+  CallingState,
   PaginatedGridLayout,
   StreamCall,
   StreamTheme,

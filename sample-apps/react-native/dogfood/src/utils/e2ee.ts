@@ -1,8 +1,8 @@
 import { pbkdf2Sync } from 'react-native-quick-crypto';
+import type { Call } from '@stream-io/video-react-native-sdk';
 import {
-  Call,
-  EncryptionManager,
   type CallSettingsResponse,
+  EncryptionManager,
   type EncryptionSettingsRequest,
 } from '@stream-io/video-react-native-sdk';
 import { mmkvStorage } from '../contexts/createStoreContext';

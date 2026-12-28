@@ -3,7 +3,7 @@ import { useInitializeVideoClient } from './useInitializeVideoClient';
 import { useInitializeCall } from './useInitializeCall';
 import { useNoiseCancellationLoader } from './useNoiseCancellationLoader';
 import type { EmbeddedUser, NoiseCancellationProviderName } from '../types';
-import { LogLevel, TokenProvider } from '@stream-io/video-client';
+import type { LogLevel, TokenProvider } from '@stream-io/video-client';
 
 export interface UseEmbeddedClientProps {
   apiKey: string;

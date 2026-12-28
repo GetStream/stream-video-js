@@ -1,9 +1,8 @@
-import React, { type ComponentType } from 'react';
-import { StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
-import {
-  LobbyControls as DefaultLobbyControls,
-  LobbyControlsProps,
-} from '../CallControls/LobbyControls';
+import type { ComponentType } from 'react';
+import type { StyleProp } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
+import type { LobbyControlsProps } from '../CallControls/LobbyControls';
+import { LobbyControls as DefaultLobbyControls } from '../CallControls/LobbyControls';
 import {
   JoinCallButton as DefaultJoinCallButton,
   type JoinCallButtonProps,

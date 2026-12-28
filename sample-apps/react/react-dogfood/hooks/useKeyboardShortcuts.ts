@@ -1,8 +1,8 @@
 import {
   defaultReactions,
   useCall,
-  useMicrophoneState,
   useCameraState,
+  useMicrophoneState,
 } from '@stream-io/video-react-sdk';
 import { useEffect, useRef } from 'react';
 

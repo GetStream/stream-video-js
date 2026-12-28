@@ -1,20 +1,11 @@
-import {
-  ComponentType,
-  createContext,
-  PropsWithChildren,
-  RefAttributes,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import {
-  FloatingOverlay,
-  FloatingPortal,
+import type { ComponentType, PropsWithChildren, RefAttributes } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import type {
   Placement,
   Strategy,
   UseFloatingReturn,
 } from '@floating-ui/react';
+import { FloatingOverlay, FloatingPortal } from '@floating-ui/react';
 
 import { useFloatingUIPreset } from '../../hooks';
 

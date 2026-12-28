@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 
 import { testWithCallId as test } from './baseTests';
 import { generateScriptTagContent, participants } from './mocks';
-import { type Layout } from '../src/components/layouts';
+import type { Layout } from '../src/components/layouts';
 
 const LAYOUTS_UNDER_TEST: Layout[] = [
   'spotlight',

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { type Call } from '@stream-io/video-client';
+import type { Call } from '@stream-io/video-client';
 import type { NoiseCancellationProviderName } from '../types';
 
 type INoiseCancellation =

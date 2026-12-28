@@ -3,10 +3,10 @@ import {
   ParticipantSource,
   TrackType,
 } from '../../gen/video/sfu/models/models';
-import { StreamVideoParticipant } from '../../types';
+import type { StreamVideoParticipant } from '../../types';
+import type { Comparator } from '../index';
 import {
   combineComparators,
-  Comparator,
   conditional,
   dominantSpeaker,
   pinned,

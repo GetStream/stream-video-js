@@ -1,6 +1,6 @@
-import { ConfigProps } from '../src/common/types';
+import type { ConfigProps } from '../src/common/types';
 import withStreamVideoReactNativeSDKiOSInfoPList from '../src/withiOSInfoPlist';
-import { ExpoConfig } from '@expo/config-types';
+import type { ExpoConfig } from '@expo/config-types';
 
 // Define a custom type that extends ExpoConfig
 interface CustomExpoConfig extends ExpoConfig {

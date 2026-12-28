@@ -2,7 +2,7 @@ import {
   DropDownSelect,
   DropDownSelectOption,
 } from '@stream-io/video-react-sdk';
-import { DeviceSelectionPreference } from '../../hooks/useDeviceSelectionPreference';
+import type { DeviceSelectionPreference } from '../../hooks/useDeviceSelectionPreference';
 import { useSettings } from '../../context/SettingsContext';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import type { LooseTranslateFunction } from '@stream-io/video-react-sdk';

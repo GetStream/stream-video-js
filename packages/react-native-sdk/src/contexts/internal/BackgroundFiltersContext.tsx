@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import { type ImageSourcePropType } from 'react-native';
+import type { ImageSourcePropType } from 'react-native';
 
 // excluding array of images and only allow one image
 export type ImageSourceType = Exclude<ImageSourcePropType, Array<any>>;

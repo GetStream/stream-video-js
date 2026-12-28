@@ -1,6 +1,6 @@
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import { reconcileRingState } from '../ringing';
-import { Dispatcher } from '../rtc';
+import type { Dispatcher } from '../rtc';
 import {
   handleRemoteSoftMute,
   watchAudioLevelChanged,

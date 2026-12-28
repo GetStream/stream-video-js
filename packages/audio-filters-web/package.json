@@ -36,7 +36,6 @@
     "wasm-feature-detect": "^1.9.0"
   },
   "devDependencies": {
-    "@stream-io/typescript-config": "workspace:^",
     "@types/node": "^26.6.5",
     "concurrently": "^9.2.4",
     "magic-string": "^0.30.21",

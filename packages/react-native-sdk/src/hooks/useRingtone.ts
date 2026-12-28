@@ -3,8 +3,8 @@ import { AppState, Platform } from 'react-native';
 import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
 import {
   useCall,
-  useCalls,
   useCallCallingState,
+  useCalls,
 } from '@stream-io/video-react-bindings';
 import { StreamVideoRN } from '../utils/StreamVideoRN';
 import { getCallingxLibIfAvailable } from '../utils/push/libs/callingx';

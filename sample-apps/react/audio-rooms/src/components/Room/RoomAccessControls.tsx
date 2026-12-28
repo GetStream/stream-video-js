@@ -3,13 +3,13 @@ import {
   OwnCapability,
   Restricted,
   useCall,
-  useCallEndedAt,
   useCallCallingState,
+  useCallEndedAt,
   useIsCallLive,
 } from '@stream-io/video-react-sdk';
 import { useNavigate } from 'react-router';
 import { useJoinedCall } from '../../contexts';
-import { PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 
 export const RoomAccessControls = () => {
   const { setJoinedCall, joinedCall } = useJoinedCall();

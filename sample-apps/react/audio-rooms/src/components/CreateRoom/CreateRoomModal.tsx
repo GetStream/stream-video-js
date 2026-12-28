@@ -1,4 +1,5 @@
-import { MouseEventHandler, useCallback, useState } from 'react';
+import type { MouseEventHandler } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { CloseIcon } from '../icons';

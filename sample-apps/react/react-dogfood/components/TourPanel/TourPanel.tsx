@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { offset, OffsetOptions, Placement } from '@floating-ui/react';
+import type { OffsetOptions, Placement } from '@floating-ui/react';
+import { offset } from '@floating-ui/react';
 import { computePosition } from '@floating-ui/dom';
 
 import { useTourContext } from '../../context/TourContext';

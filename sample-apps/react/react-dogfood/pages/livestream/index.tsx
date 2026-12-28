@@ -1,7 +1,8 @@
 import { StreamVideoClient } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
 import { DefaultAppHeader } from '../../components/DefaultAppHeader';
-import { FormEvent, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useState } from 'react';
 import { JwtTokenGenerator } from '../../lib/jwt';
 import { LatencyMap } from '../../components/LatencyMap';
 import { useEdges } from '../../hooks/useEdges';
@@ -50,7 +51,7 @@ export default function LivestreamSetupPage() {
 
       const params = new URLSearchParams({
         api_key: apiKey,
-        token: token,
+        token,
         type: callType,
         skip_lobby: 'true',
         layout: 'LivestreamLayout',

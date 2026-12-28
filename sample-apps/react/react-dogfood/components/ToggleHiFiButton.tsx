@@ -2,9 +2,9 @@ import {
   CompositeButton,
   Icon,
   SfuModels,
-  WithTooltip,
-  useMicrophoneState,
   useCallSettings,
+  useMicrophoneState,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useCallback } from 'react';
 import { useAppI18n } from '../hooks/useAppI18n';

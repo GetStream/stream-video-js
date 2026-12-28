@@ -1,5 +1,5 @@
+import type { Call, StreamVideoClient } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   CancelCallButton,
   Icon,
@@ -12,7 +12,6 @@ import {
   SpeakingWhileMutedNotification,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCall,
@@ -23,10 +22,8 @@ import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { useAppEnvironment } from '../../../context/AppEnvironmentContext';
 import { getClient } from '../../../helpers/client';
-import {
-  getServerSideCredentialsProps,
-  ServerSideCredentialsProps,
-} from '../../../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { IncomingVideoSettingsButton } from '../../../components/IncomingVideoSettings';
 import appTranslations from '../../../translations';
 import { publishRemoteFile } from '../../../components/RemoteFilePublisher';

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import clsx from 'clsx';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   LoadingIndicator,
   ParticipantView,

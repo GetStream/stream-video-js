@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCall, useTheme } from '@stream-io/video-react-native-sdk';
 import { useE2eeKeyStatus } from '../hooks/useE2eeKeyStatus';

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RpcError, UnaryCall } from '@protobuf-ts/runtime-rpc';
+import type { UnaryCall } from '@protobuf-ts/runtime-rpc';
+import { RpcError } from '@protobuf-ts/runtime-rpc';
 import { TwirpErrorCode } from '@protobuf-ts/twirp-transport';
-import { retryable, SfuResponseWithError } from '../retryable';
+import type { SfuResponseWithError } from '../retryable';
+import { retryable } from '../retryable';
 
 interface TestResponseWithError extends SfuResponseWithError {
   value: number;

@@ -1,8 +1,8 @@
 import {
   useCall,
+  useCallCallingState,
   useCallStartsAt,
   useParticipants,
-  useCallCallingState,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import React, { useEffect, useMemo, useState } from 'react';

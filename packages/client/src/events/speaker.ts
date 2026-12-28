@@ -1,6 +1,6 @@
-import { Dispatcher } from '../rtc';
-import { CallState } from '../store';
-import { StreamVideoParticipantPatches } from '../types';
+import type { Dispatcher } from '../rtc';
+import type { CallState } from '../store';
+import type { StreamVideoParticipantPatches } from '../types';
 
 /**
  * Watches for `dominantSpeakerChanged` events.

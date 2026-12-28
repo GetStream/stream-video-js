@@ -3,11 +3,10 @@ import {
   OwnCapability,
   Restricted,
   useCall,
-  useIsCallLive,
   useCallCallingState,
+  useIsCallLive,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
-import React from 'react';
 import { Button } from 'react-native';
 
 export default function LiveButtons({ onJoined }: { onJoined: () => void }) {

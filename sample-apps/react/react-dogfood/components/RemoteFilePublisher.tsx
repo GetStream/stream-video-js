@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import clsx from 'clsx';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   hasAudio,
   hasVideo,
   SfuModels,

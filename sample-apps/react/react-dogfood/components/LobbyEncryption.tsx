@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   Icon,
-  useConnectedUser,
-  useCallSettings,
   useCallCreatedBy,
+  useCallSettings,
+  useConnectedUser,
 } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
 

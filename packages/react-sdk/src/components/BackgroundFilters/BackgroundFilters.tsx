@@ -1,31 +1,27 @@
-import {
-  Context,
-  PropsWithChildren,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import type { Context, PropsWithChildren } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   useCall,
-  useCameraState,
   useCallStatsReport,
+  useCameraState,
 } from '@stream-io/video-react-bindings';
-import { Call, disposeOfMediaStream } from '@stream-io/video-client';
-import {
+import type { Call } from '@stream-io/video-client';
+import { disposeOfMediaStream } from '@stream-io/video-client';
+import type {
   BackgroundBlurLevel,
   BackgroundEffectOptions,
   BackgroundProcessor,
+  PerformanceStats,
+} from '@stream-io/video-filters-web';
+import {
   createVirtualBackground,
   isMediaPipePlatformSupported,
   loadMediaPipe,
-  PerformanceStats,
 } from '@stream-io/video-filters-web';
 import type {
+  BackgroundFiltersContextValue,
   BackgroundFiltersPerformance,
   BackgroundFiltersProps,
-  BackgroundFiltersContextValue,
   PerformanceDegradationReason,
 } from './types';
 
@@ -313,7 +309,7 @@ export const BackgroundFiltersProvider = (
     if (engine !== FilterEngine.MEDIA_PIPE) return;
 
     loadMediaPipe({
-      basePath: basePath,
+      basePath,
       modelPath: modelFilePath,
     })
       .then(setMediaPipe)

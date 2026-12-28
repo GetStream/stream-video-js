@@ -1,11 +1,11 @@
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   CompositeButton,
   Icon,
   MenuToggle,
   MenuVisualType,
-  ToggleMenuButtonProps,
-  WithTooltip,
   useBackgroundFilters,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { forwardRef } from 'react';
 import { useLayoutSwitcher } from '../hooks';

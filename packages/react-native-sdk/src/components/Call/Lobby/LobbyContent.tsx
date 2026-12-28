@@ -1,8 +1,8 @@
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
-  useConnectedUser,
-  useCameraState,
   useCallSettings,
+  useCameraState,
+  useConnectedUser,
 } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { LobbyCameraPreview } from './LobbyCameraPreview';

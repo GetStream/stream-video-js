@@ -1,4 +1,5 @@
-import HLS, { Level } from 'hls.js';
+import type { Level } from 'hls.js';
+import HLS from 'hls.js';
 import { forwardRef, useEffect, useState } from 'react';
 import {
   DurationBadge,
@@ -6,11 +7,8 @@ import {
   LiveBadge,
   TotalViewersBadge,
 } from '../../components';
-import {
-  IconButton,
-  MenuToggle,
-  ToggleMenuButtonProps,
-} from '@stream-io/video-react-sdk';
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
+import { IconButton, MenuToggle } from '@stream-io/video-react-sdk';
 import clsx from 'clsx';
 
 import './ViewerHeader.scss';

@@ -1,5 +1,6 @@
-import { PropsWithChildren, useMemo } from 'react';
-import { Placement } from '@floating-ui/react';
+import type { PropsWithChildren } from 'react';
+import { useMemo } from 'react';
+import type { Placement } from '@floating-ui/react';
 import { Notification, useBackgroundFilters } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
 

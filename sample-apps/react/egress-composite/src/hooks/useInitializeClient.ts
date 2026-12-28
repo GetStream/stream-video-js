@@ -1,10 +1,7 @@
 import * as Sentry from '@sentry/react';
 import { useEffect, useMemo, useRef } from 'react';
-import {
-  Call,
-  StreamVideoClient,
-  StreamVideoParticipant,
-} from '@stream-io/video-react-sdk';
+import type { Call, StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import { StreamVideoClient } from '@stream-io/video-react-sdk';
 
 import { useConfigurationContext } from '../ConfigurationContext';
 

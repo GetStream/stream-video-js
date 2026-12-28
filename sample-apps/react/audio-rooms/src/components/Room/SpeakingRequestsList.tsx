@@ -1,9 +1,6 @@
 import { useCallback } from 'react';
-import {
-  PermissionRequestEvent,
-  useCall,
-  useCallCustomData,
-} from '@stream-io/video-react-sdk';
+import type { PermissionRequestEvent } from '@stream-io/video-react-sdk';
+import { useCall, useCallCustomData } from '@stream-io/video-react-sdk';
 import { AcceptIcon, CloseIcon } from '../icons';
 
 type SpeakingRequestsListProps = {

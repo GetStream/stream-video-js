@@ -1,6 +1,8 @@
-import { VideoTrackProcessorHooks } from './types';
-import { TrackGenerator, MediaStreamTrackGenerator } from './FallbackGenerator';
-import { MediaStreamTrackProcessor, TrackProcessor } from './FallbackProcessor';
+import type { VideoTrackProcessorHooks } from './types';
+import type { MediaStreamTrackGenerator } from './FallbackGenerator';
+import { TrackGenerator } from './FallbackGenerator';
+import type { MediaStreamTrackProcessor } from './FallbackProcessor';
+import { TrackProcessor } from './FallbackProcessor';
 
 /**
  * Base class for real-time video filters.

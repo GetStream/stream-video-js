@@ -1,12 +1,12 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
+  BackgroundFiltersProvider,
   CallContent,
   NoiseCancellationProvider,
   useCall,
+  useIsInPiPMode,
   useModeration,
   useTheme,
-  BackgroundFiltersProvider,
-  useIsInPiPMode,
 } from '@stream-io/video-react-native-sdk';
 import {
   ActivityIndicator,

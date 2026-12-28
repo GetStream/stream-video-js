@@ -2,9 +2,9 @@ import {
   useBackgroundFilters,
   useCall,
 } from '@stream-io/video-react-native-sdk';
-import { useRef, useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import { MediaStream } from '@stream-io/react-native-webrtc';
+import type { MediaStream } from '@stream-io/react-native-webrtc';
 
 import { Platform } from 'react-native';
 import VideoEffectsModule from '../../modules/video-effects';

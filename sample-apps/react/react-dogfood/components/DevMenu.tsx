@@ -6,12 +6,12 @@ import {
   hasAudio,
   Icon,
   useCall,
-  useLocalParticipant,
   useIsCallHLSBroadcastingInProgress,
-  useIsCallRawRecordingInProgress,
   useIsCallIndividualRecordingInProgress,
-  useIsCallRecordingInProgress,
   useIsCallLive,
+  useIsCallRawRecordingInProgress,
+  useIsCallRecordingInProgress,
+  useLocalParticipant,
 } from '@stream-io/video-react-sdk';
 import { decodeBase64 } from '../lib/base64';
 import { useRouter } from 'next/router';

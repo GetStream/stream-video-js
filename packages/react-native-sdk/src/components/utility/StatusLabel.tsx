@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { BadNetwork, MicOff, Pin, VideoSlash } from '../../icons';
 import { SpeechIndicator } from '../Participant/ParticipantView/SpeechIndicator';

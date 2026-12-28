@@ -1,4 +1,4 @@
-import { SignalServerClient } from './gen/video/sfu/signal_rpc/signal.client';
+import type { SignalServerClient } from './gen/video/sfu/signal_rpc/signal.client';
 import {
   createSignalClient,
   retryable,
@@ -7,18 +7,11 @@ import {
   withRequestTracer,
   withTimeout,
 } from './rpc';
-import {
-  createWebSocketSignalChannel,
-  Dispatcher,
-  IceTrickleBuffer,
-  SfuEventKinds,
-} from './rtc';
-import {
-  JoinRequest,
-  JoinResponse,
-  SfuRequest,
-} from './gen/video/sfu/event/events';
-import {
+import type { Dispatcher, SfuEventKinds } from './rtc';
+import { createWebSocketSignalChannel, IceTrickleBuffer } from './rtc';
+import type { JoinResponse } from './gen/video/sfu/event/events';
+import { JoinRequest, SfuRequest } from './gen/video/sfu/event/events';
+import type {
   ICERestartRequest,
   SendAnswerRequest,
   SendStatsRequest,
@@ -28,21 +21,20 @@ import {
   TrackMuteState,
   TrackSubscriptionDetails,
 } from './gen/video/sfu/signal_rpc/signal';
-import { ErrorCode, ICETrickle } from './gen/video/sfu/models/models';
-import { StreamClient } from './coordinator/connection/client';
+import type { ICETrickle } from './gen/video/sfu/models/models';
+import { ErrorCode } from './gen/video/sfu/models/models';
+import type { StreamClient } from './coordinator/connection/client';
 import { generateUUIDv4, sleep } from './coordinator/connection/utils';
-import { Credentials } from './gen/coordinator';
-import { ScopedLogger, videoLoggerSystem } from './logger';
-import {
-  makeSafePromise,
-  PromiseWithResolvers,
-  promiseWithResolvers,
-  SafePromise,
-} from './helpers/promise';
+import type { Credentials } from './gen/coordinator';
+import type { ScopedLogger } from './logger';
+import { videoLoggerSystem } from './logger';
+import type { PromiseWithResolvers, SafePromise } from './helpers/promise';
+import { makeSafePromise, promiseWithResolvers } from './helpers/promise';
 import { withoutConcurrency } from './helpers/concurrency';
 import { getTimers } from './timers';
 import { getSdkInfo } from './helpers/client-details';
-import { getStreamClientId, Tracer, TraceSlice } from './stats';
+import type { TraceSlice } from './stats';
+import { getStreamClientId, Tracer } from './stats';
 import { SfuJoinError, SfuTimeoutError } from './errors';
 import { FastReconnectRejectedError } from './errors/FastReconnectRejectedError';
 
@@ -355,7 +347,7 @@ export class StreamSfuClient {
           });
         }),
 
-        new Promise((resolve, reject) => {
+        new Promise((_resolve, reject) => {
           timeoutId = setTimeout(() => {
             const message = `SFU WS connection failed to open after ${this.joinResponseTimeout}ms`;
             this.tracer?.trace('signal.timeout', message);

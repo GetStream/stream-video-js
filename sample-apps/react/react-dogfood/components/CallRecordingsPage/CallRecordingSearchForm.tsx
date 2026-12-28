@@ -1,16 +1,11 @@
-import {
+import type {
   CallRecording,
   CallTranscription,
-  useStreamVideoClient,
 } from '@stream-io/video-react-sdk';
+import { useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
-import {
-  ChangeEventHandler,
-  FormEventHandler,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react';
+import type { ChangeEventHandler, FormEventHandler } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAppI18n } from '../../hooks/useAppI18n';
 
 export type CallRecordingSearchResult = {

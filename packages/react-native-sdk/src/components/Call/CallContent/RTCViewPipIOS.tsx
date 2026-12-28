@@ -1,23 +1,23 @@
 import {
   type Call,
   CallingState,
-  SfuModels,
   hasAudio,
   hasPausedTrack,
   hasScreenShare,
+  hasVideo,
+  isPinned,
+  SfuModels,
   type StreamVideoParticipant,
   videoLoggerSystem,
   type VideoTrackType,
-  hasVideo,
-  isPinned,
 } from '@stream-io/video-client';
 import {
   useCall,
-  useCameraState,
   useCallCallingState,
+  useCameraState,
 } from '@stream-io/video-react-bindings';
 import type { MediaStream } from '@stream-io/react-native-webrtc';
-import React, { useEffect, useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   onNativeCallClosed,
   onNativeDimensionsUpdated,

@@ -8,8 +8,8 @@ import {
   describe,
   expect,
   it,
-  vi,
   type MockInstance,
+  vi,
 } from 'vitest';
 import { MediaPlaybackWatchdog } from '../MediaPlaybackWatchdog';
 import type { Tracer } from '../../stats';

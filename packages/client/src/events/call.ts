@@ -1,7 +1,7 @@
 import { CallingState } from '../store';
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import { OwnCapability } from '../gen/coordinator';
-import { CallEnded } from '../gen/video/sfu/event/events';
+import type { CallEnded } from '../gen/video/sfu/event/events';
 import { CallEndedReason } from '../gen/video/sfu/models/models';
 
 /**

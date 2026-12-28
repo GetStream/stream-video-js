@@ -1,4 +1,5 @@
-import { ComponentProps, RefAttributes, forwardRef } from 'react';
+import type { ComponentProps, RefAttributes } from 'react';
+import { forwardRef } from 'react';
 import type { StreamVideoParticipant } from '@stream-io/video-client';
 import { Avatar } from '../../../components/Avatar';
 

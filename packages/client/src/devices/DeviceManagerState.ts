@@ -1,12 +1,10 @@
-import {
-  BehaviorSubject,
-  distinctUntilChanged,
-  Observable,
-  of,
-  shareReplay,
-} from 'rxjs';
+import type { Observable } from 'rxjs';
+import { BehaviorSubject, distinctUntilChanged, of, shareReplay } from 'rxjs';
 import { RxUtils } from '../store';
-import { BrowserPermission, BrowserPermissionState } from './BrowserPermission';
+import type {
+  BrowserPermission,
+  BrowserPermissionState,
+} from './BrowserPermission';
 
 export type InputDeviceStatus = 'enabled' | 'disabled' | undefined;
 export type TrackDisableMode = 'stop-tracks' | 'disable-tracks';

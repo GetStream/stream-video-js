@@ -4,7 +4,7 @@ import '../rtc/__tests__/mocks/webrtc.mocks';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Call } from '../Call';
-import { Publisher, Subscriber } from '../rtc';
+import type { Publisher, Subscriber } from '../rtc';
 import { StreamClient } from '../coordinator/connection/client';
 import { ClientEventReporter } from '../reporting';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
@@ -12,7 +12,7 @@ import { PermissionsContext } from '../permissions';
 import { OwnCapability } from '../gen/coordinator';
 import { CallingState, ClientState } from '../store';
 import { TrackType } from '../gen/video/sfu/models/models';
-import { StreamSfuClient } from '../StreamSfuClient';
+import type { StreamSfuClient } from '../StreamSfuClient';
 import { promiseWithResolvers } from '../helpers/promise';
 import { isReactNative } from '../helpers/platforms';
 

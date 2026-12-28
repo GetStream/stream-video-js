@@ -2,9 +2,9 @@ import './BackstageHeader.scss';
 import {
   DeviceSettings,
   useCall,
+  useCallCustomData,
   useConnectedUser,
   useIsCallHLSBroadcastingInProgress,
-  useCallCustomData,
 } from '@stream-io/video-react-sdk';
 import {
   DurationBadge,

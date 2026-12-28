@@ -1,9 +1,6 @@
-import {
-  AxiosRequestTransformer,
-  AxiosResponseTransformer,
-  default as axios,
-} from 'axios';
-import {
+import type { AxiosRequestTransformer, AxiosResponseTransformer } from 'axios';
+import { default as axios } from 'axios';
+import type {
   GetOrCreateCallResponse,
   JoinCallRequest,
   JoinCallResponse,

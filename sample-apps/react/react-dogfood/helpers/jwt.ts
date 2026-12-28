@@ -14,6 +14,8 @@ export const createToken = async (
   jwtSecret: string,
   params: Partial<Record<string, string | string[]>> = {},
 ) => {
+  if (!userId.trim()) throw new Error('A token requires a user id');
+
   const client = new StreamClient(apiKey, jwtSecret);
 
   const {
@@ -38,13 +40,13 @@ export const createToken = async (
   }
 
   return client.generateUserToken({
+    ...rest,
     iss: 'https://pronto.getstream.io',
     sub: `user/${userId}`,
     user_id: userId,
     validity_in_seconds: exp
       ? parseInt(exp as string, 10)
       : maxTokenValidityInSeconds,
-    ...rest,
   });
 };
 

@@ -8,7 +8,7 @@ const originalTextDecoder = globals.TextDecoder;
 
 /** Mimics React Native 0.79: `set` is not implemented. */
 class WithoutSetURLSearchParams extends originalURLSearchParams {
-  set(): void {
+  override set(): void {
     throw new Error('URLSearchParams.set is not implemented');
   }
 }

@@ -1,4 +1,5 @@
-import { Call, CallingState } from '@stream-io/video-client';
+import type { Call } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 
 const renderAudioButton = (call: Call) => {
   const audioButton = document.createElement('button');

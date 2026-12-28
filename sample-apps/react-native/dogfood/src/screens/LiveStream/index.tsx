@@ -1,9 +1,10 @@
 import { useTheme } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
-import React, { useMemo } from 'react';
-import { Image, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { LiveStreamParamList } from '../../../types';
+import { useMemo } from 'react';
+import type { ViewStyle } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { LiveStreamParamList } from '../../../types';
 import { useOrientation } from '../../hooks/useOrientation';
 import { Button } from '@stream-io/video-react-native-sdk/src/components';
 

@@ -1,4 +1,3 @@
-import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ToggleAudioPreviewButton } from './Buttons/ToggleAudioPreviewButton';
 import { ToggleVideoPreviewButton } from './Buttons/ToggleVideoPreviewButton';

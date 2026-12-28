@@ -3,7 +3,8 @@ import {
   LiveIndicator,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, {
+import type React from 'react';
+import {
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -36,7 +37,7 @@ import {
   MessageList,
   useChatContext,
 } from 'stream-chat-react-native';
-import { Channel as ChannelType } from 'stream-chat';
+import type { Channel as ChannelType } from 'stream-chat';
 import { Cross } from '../../assets/Cross';
 import { FlatList as GestureHandlerFlatlist } from 'react-native-gesture-handler';
 

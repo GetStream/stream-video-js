@@ -1,19 +1,16 @@
 import { forwardRef, useMemo } from 'react';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   CompositeButton,
   Icon,
   MenuToggle,
   MenuVisualType,
-  ToggleMenuButtonProps,
   WithTooltip,
 } from '@stream-io/video-react-sdk';
 
-import {
-  LayoutSelector,
-  LayoutSelectorProps,
-  LayoutSelectorType,
-} from './LayoutSelector';
+import type { LayoutSelectorProps } from './LayoutSelector';
+import { LayoutSelector, LayoutSelectorType } from './LayoutSelector';
 import { LayoutMap } from '../hooks';
 import { useAppI18n } from '../hooks/useAppI18n';
 

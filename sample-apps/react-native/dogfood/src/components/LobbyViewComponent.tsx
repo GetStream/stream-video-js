@@ -1,11 +1,11 @@
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   Button,
   JoinCallButton,
   Lobby,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import {
@@ -14,7 +14,7 @@ import {
   useParticipantCount,
 } from '@stream-io/video-react-native-sdk';
 import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { MeetingStackParamList } from '../../types';
+import type { MeetingStackParamList } from '../../types';
 import { useOrientation } from '../hooks/useOrientation';
 import { isCallEncrypted } from '../utils/e2ee';
 import { useLobbyE2EE } from '../contexts/LobbyE2EEContext';

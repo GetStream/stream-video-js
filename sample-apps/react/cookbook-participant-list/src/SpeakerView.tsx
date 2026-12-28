@@ -1,8 +1,12 @@
-import { PropsWithChildren, useEffect } from 'react';
+import type { PropsWithChildren } from 'react';
+import { useEffect } from 'react';
+import type {
+  Comparator,
+  StreamVideoParticipant,
+} from '@stream-io/video-react-sdk';
 import {
   CancelCallButton,
   combineComparators,
-  Comparator,
   conditional,
   DefaultParticipantViewUI,
   dominantSpeaker,
@@ -16,12 +20,11 @@ import {
   screenSharing,
   speaking,
   SpeakingWhileMutedNotification,
-  StreamVideoParticipant,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCall,
-  VisibilityState,
   useParticipants,
+  VisibilityState,
 } from '@stream-io/video-react-sdk';
 
 import './SpeakerView.scss';

@@ -1,12 +1,7 @@
 import { Notification } from './Notification';
-import { OwnCapability } from '@stream-io/video-client';
-import {
-  PropsWithChildren,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import type { OwnCapability } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHasPermissions } from '@stream-io/video-react-bindings';
 
 export type PermissionNotificationProps = PropsWithChildren<{

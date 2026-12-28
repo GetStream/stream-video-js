@@ -1,10 +1,10 @@
 import { BehaviorSubject, distinctUntilChanged } from 'rxjs';
 import { RxUtils } from '../store';
-import { TrackDisableMode } from './DeviceManagerState';
+import type { TrackDisableMode } from './DeviceManagerState';
 import { AudioDeviceManagerState } from './AudioDeviceManagerState';
 import { getAudioBrowserPermission, resolveDeviceId } from './devices';
 import { AudioBitrateProfile } from '../gen/video/sfu/models/models';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 
 /**
  * The state of the Noise Cancellation filter.

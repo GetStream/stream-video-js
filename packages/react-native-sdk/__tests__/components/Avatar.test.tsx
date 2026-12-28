@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen } from '../utils/RNTLTools';
 import mockParticipant from '../mocks/participant';
 import { ComponentTestIds, ImageTestIds } from '../../src/constants/TestIds';

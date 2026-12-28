@@ -1,7 +1,7 @@
 import withIosCallkitIcon from '../src/withCallResources/withIosCallkitIcon';
 import { deriveImageSetName } from '../src/withCallResources/withIosCallkitIcon';
-import { ExpoConfig } from '@expo/config-types';
-import { ConfigProps } from '../src/common/types';
+import type { ExpoConfig } from '@expo/config-types';
+import type { ConfigProps } from '../src/common/types';
 import * as fs from 'fs';
 
 interface CustomExpoConfig extends ExpoConfig {

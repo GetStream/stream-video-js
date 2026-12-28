@@ -1,11 +1,11 @@
+import type { PermissionRequestEvent } from '@stream-io/video-react-native-sdk';
 import {
   OwnCapability,
-  PermissionRequestEvent,
   useCall,
   useHasPermissions,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../../hooks/useAppI18n';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 export const PermissionRequestsPanel = () => {

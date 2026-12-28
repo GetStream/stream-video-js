@@ -1,9 +1,6 @@
-import { StreamVideoParticipant } from './types';
-import {
-  Comparator,
-  defaultSortPreset,
-  livestreamOrAudioRoomSortPreset,
-} from './sorting';
+import type { StreamVideoParticipant } from './types';
+import type { Comparator } from './sorting';
+import { defaultSortPreset, livestreamOrAudioRoomSortPreset } from './sorting';
 
 /**
  * The options for a {@link CallType}.

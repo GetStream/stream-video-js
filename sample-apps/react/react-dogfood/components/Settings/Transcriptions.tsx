@@ -1,20 +1,21 @@
-import { Fragment, ReactNode, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   asDynamicKey,
-  CallTranscription,
   DropDownSelect,
   DropDownSelectOption,
   OwnCapability,
   useCall,
   useCallSettings,
-  useIsCallTranscribingInProgress,
   useHasPermissions,
   useIsCallCaptioningInProgress,
+  useIsCallTranscribingInProgress,
 } from '@stream-io/video-react-sdk';
 import { StatCard, StatCardGrid, StatCardTag } from '../StatCard';
 import { TranscriptionDownloadList } from '../TranscriptionDownloadList';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import type {
+  CallTranscription,
   LooseTranslateFunction,
   TranscriptionSettingsRequest,
 } from '@stream-io/video-react-sdk';

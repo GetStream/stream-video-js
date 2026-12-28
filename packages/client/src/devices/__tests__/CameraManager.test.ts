@@ -5,7 +5,8 @@ import { StreamClient } from '../../coordinator/connection/client';
 import { ClientEventReporter } from '../../reporting';
 import { CallingState, ClientState } from '../../store';
 
-import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
+import type { Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import {
   createLocalStorageMock,
@@ -30,7 +31,6 @@ import {
 } from '../devicePersistence';
 
 const getVideoStream = vi.hoisted(() =>
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   vi.fn((_trackConstraints?: MediaTrackConstraints, _tracer?: Tracer) =>
     Promise.resolve(mockVideoStream()),
   ),

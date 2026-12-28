@@ -1,23 +1,25 @@
 import type { INoiseCancellation } from '@stream-io/audio-filters-web';
+import type {
+  Call,
+  StreamVideoClient,
+  User,
+  UserResponse,
+} from '@stream-io/video-react-sdk';
 import {
   BackgroundFiltersProvider,
   Browsers,
-  Call,
   CallingState,
   NoiseCancellationProvider,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
-  User,
-  UserResponse,
   useCallCustomData,
 } from '@stream-io/video-react-sdk';
-import { GetServerSidePropsContext } from 'next';
+import type { GetServerSidePropsContext } from 'next';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useRef, useState } from 'react';
 import { MeetingUI } from '../../../components';
-import { type UserMode } from '../../../components/Lobby';
+import type { UserMode } from '../../../components/Lobby';
 import { useAppEnvironment } from '../../../context/AppEnvironmentContext';
 import { useSettings } from '../../../context/SettingsContext';
 import { getSegmentationModelUrl } from '../../../hooks';

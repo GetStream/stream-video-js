@@ -1,12 +1,11 @@
-import React, { PropsWithChildren } from 'react';
-import { Call, StreamVideoClient } from '@stream-io/video-client';
+import type { PropsWithChildren } from 'react';
+import type React from 'react';
+import type { Call, StreamVideoClient } from '@stream-io/video-client';
 import { StreamVideo } from '../../src/providers/StreamVideo';
 import { StreamCallProvider } from '@stream-io/video-react-bindings';
-import {
-  render as rtlRender,
-  RenderOptions,
-} from '@testing-library/react-native';
-import { RenderResult } from '@testing-library/react-native/build/render';
+import type { RenderOptions } from '@testing-library/react-native';
+import { render as rtlRender } from '@testing-library/react-native';
+import type { RenderResult } from '@testing-library/react-native/build/render';
 import { mockClientWithUser } from '../mocks/client';
 import { mockCall } from '../mocks/call';
 

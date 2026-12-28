@@ -1,9 +1,5 @@
-import {
-  BehaviorSubject,
-  distinctUntilChanged,
-  Observable,
-  shareReplay,
-} from 'rxjs';
+import type { Observable } from 'rxjs';
+import { BehaviorSubject, distinctUntilChanged, shareReplay } from 'rxjs';
 
 /** Creates a BehaviorSubject seeded with the given value. */
 export function subject<T>(initialValue: T): BehaviorSubject<T>;
