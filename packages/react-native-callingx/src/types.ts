@@ -469,6 +469,10 @@ export type EventParams = {
     callId: string;
     digits: string;
   };
+  /**
+   * Fired on Android when the Telecom call's audio endpoints change. Not sent on iOS: route
+   * changes there come from the SDK's call manager (`onAudioDeviceChanged`).
+   */
   didChangeAudioRoute: undefined;
   didReceiveStartCallAction: {
     callId: string;

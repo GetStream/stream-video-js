@@ -156,10 +156,11 @@ class AudioDevicesManager {
     let active = true;
     const unsubscribes: Array<() => void> = [];
 
-    // callingx-owned route changes (Android Telecom only; on iOS the SDK event below covers
-    // CallKit/LiveCommunicationKit calls too). The event is signal-only, so re-read the current
-    // state — ignoring a resolve that lands after unsubscribe, and swallowing bridge rejections.
-    if (CallingxModule) {
+    // callingx-owned route changes (Android Telecom only; callingx doesn't send it on iOS, where
+    // the SDK event below covers CallKit/LiveCommunicationKit calls too). The event is
+    // signal-only, so re-read the current state — ignoring a resolve that lands after
+    // unsubscribe, and swallowing bridge rejections.
+    if (Platform.OS === 'android' && CallingxModule) {
       const cxSub = CallingxModule.addEventListener(
         'didChangeAudioRoute',
         () => {
