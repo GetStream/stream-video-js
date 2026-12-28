@@ -12,6 +12,8 @@ extension StreamAudioSession {
         /// A CallKit / LCK call, from its start/answer action until `didDeactivate(callEnded: true)`,
         /// `systemCallsDidEnd` (inactive only) or a provider reset. `active` follows the system's
         /// `didActivate` / `didDeactivate`; inactive covers both the time before the first `didActivate` and an interruption or hold.
+        /// A second system call's claim keeps it active while the previous call's audio is still
+        /// ending (End & Accept): `active` then means WebRTC still counts that call's activation.
         case system(active: Bool)
 
         var owner: StreamAudioSessionOwner? {

@@ -228,14 +228,17 @@ public final class StreamAudioSession {
     /// - `.sdk`: claimed unless a system call holds an active session. A `.system(active: false)`
     ///   left behind by a system call that ended without ever being activated (no `didDeactivate`
     ///   follows) is treated as stale and replaced, in case `systemCallsDidEnd` did not release it.
-    /// - `.system`: always claimed (start/answer action, before `fulfill`).
+    /// - `.system`: always claimed (start/answer action, before `fulfill`). An active system session
+    ///   stays active: the previous system call's audio is still ending (End & Accept) and WebRTC
+    ///   still counts its activation, which that call's `didDeactivate` then releases.
     @discardableResult
     public func callWillStart(
         _ owner: StreamAudioSessionOwner,
         inputs: StreamAudioSessionInputs
     ) -> StreamAudioSessionStartResult {
         let trigger = "callWillStart(\(owner.rawValue))"
-        let next: Activation = owner == .sdk ? .sdk(active: false) : .system(active: false)
+        let keepActive = owner == .system && withState { $0.activation } == .system(active: true)
+        let next: Activation = owner == .sdk ? .sdk(active: false) : .system(active: keepActive)
         let (previous, claimed) = transition(to: next, trigger: trigger, inputs: inputs) { current in
             // Stale claim (see above). Known gap: the same state is a system call being answered or on hold.
             owner == .system || current != .system(active: true)
@@ -244,6 +247,9 @@ public final class StreamAudioSession {
         if owner == .system, case .sdk = previous {
             // Known gap: a ringing call answered during a regular call takes the session over.
             log("\(trigger): taking over the session from a regular call")
+        }
+        if owner == .system, previous == .system(active: true) {
+            log("\(trigger): an active system session is still ending, kept active")
         }
 
         // A no-op for the (born gated) call ADM, else stops and releases a stray engine so it is
