@@ -1,4 +1,4 @@
-import { type StreamReactionType } from '../components';
+import type { StreamReactionType } from '../components';
 
 export const defaultEmojiReactions: StreamReactionType[] = [
   {

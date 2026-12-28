@@ -1,8 +1,8 @@
 import withStreamVideoReactNativeSDKManifest from '../src/withAndroidManifest';
-import { ExpoConfig } from '@expo/config-types';
+import type { ExpoConfig } from '@expo/config-types';
 import { AndroidConfig } from '@expo/config-plugins';
 import { getFixturePath } from '../fixtures';
-import { ConfigProps } from '../src/common/types';
+import type { ConfigProps } from '../src/common/types';
 
 // Define a custom type that extends ExpoConfig
 interface CustomExpoConfig extends ExpoConfig {

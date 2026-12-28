@@ -5,18 +5,18 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { FlatListProps } from 'react-native';
 import {
   ActivityIndicator,
   Button,
   FlatList,
-  FlatListProps,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
 } from 'react-native';
+import type { Call } from '@stream-io/video-react-native-sdk';
 import {
-  Call,
   useStreamVideoClient,
   useTheme,
 } from '@stream-io/video-react-native-sdk';

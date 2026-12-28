@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useTheme, useE2eeEnabled } from '@stream-io/video-react-native-sdk';
+import { useE2eeEnabled, useTheme } from '@stream-io/video-react-native-sdk';
 import { LockIcon } from '../../LockIcon';
 
 /**

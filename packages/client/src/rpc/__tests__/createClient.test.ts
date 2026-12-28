@@ -2,16 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { anyObject } from 'vitest-mock-extended';
 import {
   createSignalClient,
+  TIMEOUT_SYMBOL,
   withHeaders,
   withRequestLogger,
   withRequestTracer,
   withTimeout,
-  TIMEOUT_SYMBOL,
 } from '../createClient';
 import { TwirpFetchTransport } from '@protobuf-ts/twirp-transport';
-import { NextUnaryFn, UnaryCall } from '@protobuf-ts/runtime-rpc';
+import type { NextUnaryFn, UnaryCall } from '@protobuf-ts/runtime-rpc';
 import { promiseWithResolvers } from '../../helpers/promise';
-import { ScopedLogger } from '../../logger';
+import type { ScopedLogger } from '../../logger';
 
 describe('createClient', () => {
   it('should create a client with TwirpFetchTransport', () => {

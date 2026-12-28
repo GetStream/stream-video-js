@@ -1,6 +1,6 @@
 import clsx from 'clsx';
+import type { CallRecording } from '@stream-io/video-client';
 import {
-  CallRecording,
   convertTimestampToDate,
   type TimestampNS,
 } from '@stream-io/video-client';

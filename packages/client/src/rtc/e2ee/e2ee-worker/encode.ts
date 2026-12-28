@@ -2,8 +2,8 @@ import { EMPTY_AAD, IV_LEN, MAX_CLEAR_BYTES, TRAILER_LEN } from './constants';
 import {
   boundarySeedZeros,
   getCodecProfile,
-  rbspEscapeInto,
   rbspEscapedLength,
+  rbspEscapeInto,
 } from './codec';
 import { fillIV, writeTrailer } from './trailer';
 import { nextFrameCounter } from './frameCounter';

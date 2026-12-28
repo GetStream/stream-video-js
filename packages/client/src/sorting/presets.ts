@@ -1,4 +1,5 @@
-import { StreamVideoParticipant, VisibilityState } from '../types';
+import type { StreamVideoParticipant } from '../types';
+import { VisibilityState } from '../types';
 import { combineComparators, conditional } from './comparator';
 import { ParticipantSource } from '../gen/video/sfu/models/models';
 import {

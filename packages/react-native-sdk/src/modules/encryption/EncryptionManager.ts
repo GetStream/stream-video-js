@@ -1,17 +1,17 @@
 import {
-  RTCEncryptionManager,
   type RTCEncryptionEventData,
   type RTCEncryptionEventType,
+  RTCEncryptionManager,
 } from '@stream-io/react-native-webrtc';
 import {
-  TypedEventEmitter,
-  videoLoggerSystem,
   type E2EEAlgorithm,
   type E2EEEventMap,
   type E2EEManager,
   type EncryptionManagerOptions,
   type Listener,
   type ScopedLogger,
+  TypedEventEmitter,
+  videoLoggerSystem,
 } from '@stream-io/video-client';
 import {
   algorithmToNative,

@@ -1,4 +1,4 @@
-import { ICEServerResponse } from '../../gen/coordinator';
+import type { ICEServerResponse } from '../../gen/coordinator';
 
 export const toRtcConfiguration = (
   config: ICEServerResponse[],

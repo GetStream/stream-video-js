@@ -5,8 +5,8 @@ import {
   GenericMenu,
   GenericMenuButtonItem,
   Icon,
-  useMenuContext,
   useHasOngoingScreenShare,
+  useMenuContext,
 } from '@stream-io/video-react-sdk';
 import { LayoutMap } from '../hooks';
 import { useAppI18n } from '../hooks/useAppI18n';

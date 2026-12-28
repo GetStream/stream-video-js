@@ -2,10 +2,10 @@ import { createRoot } from 'react-dom/client';
 import * as Sentry from '@sentry/react';
 import './main.scss';
 
+import type { ConfigurationValue } from './ConfigurationContext';
 import {
   applyConfigurationDefaults,
   ConfigurationContextProvider,
-  ConfigurationValue,
 } from './ConfigurationContext';
 import { CompositeApp } from './CompositeApp';
 

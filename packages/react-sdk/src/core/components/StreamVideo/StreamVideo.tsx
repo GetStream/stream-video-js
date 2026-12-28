@@ -1,8 +1,8 @@
 import {
-  type StreamVideoProviderProps,
   StreamVideoProvider,
+  type StreamVideoProviderProps,
 } from '@stream-io/video-react-bindings';
-import { PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 import {
   TranslationProvider,
   useStreami18n,

@@ -1,4 +1,4 @@
-import { ComponentProps, JSX } from 'react';
+import type { ComponentProps, JSX } from 'react';
 
 export function CloseIcon(): JSX.Element {
   return (

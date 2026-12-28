@@ -5,7 +5,7 @@ import {
   useCall,
 } from '@stream-io/video-react-sdk';
 import { useLocation, useNavigate } from 'react-router';
-import { PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react';
 import { useJoinedCall } from '../contexts/JoinedCallProvider';
 
 export const MeetingUI = ({ children }: PropsWithChildren) => {

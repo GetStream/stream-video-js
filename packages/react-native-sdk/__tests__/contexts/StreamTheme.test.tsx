@@ -4,7 +4,6 @@
  * the light default.
  */
 
-import React from 'react';
 import { Text } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import { StreamTheme, useTheme } from '../../src/contexts/ThemeContext';

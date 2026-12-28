@@ -1,5 +1,6 @@
 import type { CallState } from '../store';
-import { VideoTrackType, VisibilityState } from '../types';
+import type { VideoTrackType } from '../types';
+import { VisibilityState } from '../types';
 
 const DEFAULT_THRESHOLD = 0.35;
 

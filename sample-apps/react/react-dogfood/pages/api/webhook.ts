@@ -1,5 +1,5 @@
 import { StreamClient } from '@stream-io/node-sdk';
-import { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiRequest, NextApiResponse } from 'next';
 import getRawBody from 'raw-body';
 import { deleteCallChatChannel } from '../../helpers/chat';
 import { uploadCallRecording } from '../../helpers/gong';

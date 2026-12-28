@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
+import type { CallClosedCaption } from '@stream-io/video-react-sdk';
 import {
-  CallClosedCaption,
   CompositeButton,
   Icon,
   OwnCapability,
   useCall,
-  WithTooltip,
-  useCallSettings,
-  useIsCallCaptioningInProgress,
-  useHasPermissions,
   useCallClosedCaptions,
+  useCallSettings,
+  useHasPermissions,
+  useIsCallCaptioningInProgress,
+  WithTooltip,
 } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
 

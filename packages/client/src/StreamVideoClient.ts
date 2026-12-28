@@ -1,7 +1,7 @@
 import { Call } from './Call';
 import { VideoApi } from './gen/coordinator/video/VideoApi';
 import { ApiClient } from './coordinator/connection/api-client';
-import { StreamClient } from './coordinator/connection/client';
+import type { StreamClient } from './coordinator/connection/client';
 import { isFinalConnectionError } from './coordinator/connection/socket';
 import { CallingState, ClientState } from './store';
 import type {
@@ -9,8 +9,8 @@ import type {
   CallRingEvent,
   ConnectedEvent,
   QueryAggregateCallStatsRequest,
-  QueryCallStatsRequest,
   QueryCallsRequest,
+  QueryCallStatsRequest,
 } from './gen/coordinator';
 import type {
   CreateDeviceRequest,
@@ -18,15 +18,15 @@ import type {
   ListDevicesResponse,
   Response,
 } from './gen/shims';
-import {
+import type {
   AllClientEvents,
   ClientEventListener,
-  ErrorFromResponse,
   StreamClientOptions,
   TokenOrProvider,
   User,
   UserWithId,
 } from './coordinator/connection/types';
+import { ErrorFromResponse } from './coordinator/connection/types';
 import type { StreamVideoClientOptions } from './types';
 import {
   retryInterval,
@@ -39,7 +39,8 @@ import {
   getCallInitConcurrencyTag,
   getInstanceKey,
 } from './helpers/clientUtils';
-import { logToConsole, ScopedLogger, videoLoggerSystem } from './logger';
+import type { ScopedLogger } from './logger';
+import { logToConsole, videoLoggerSystem } from './logger';
 import { withoutConcurrency } from './helpers/concurrency';
 import { enableTimerWorker } from './timers';
 import { ClientEventReporter } from './reporting';
@@ -512,8 +513,8 @@ export class StreamVideoClient {
         videoApi: this.api,
         streamClient: this.streamClient,
         clientEventReporter: this.clientEventReporter,
-        id: id,
-        type: type,
+        id,
+        type,
         clientState: this.state,
       })
     );
@@ -567,7 +568,7 @@ export class StreamVideoClient {
     }
     return {
       ...response,
-      calls: calls,
+      calls,
     };
   };
 

@@ -13,7 +13,7 @@ import {
   usePaginatedLayoutSortPreset,
 } from '../hooks';
 import { chunk } from '../../../../utilities';
-import { PipLayoutProps } from './Pip';
+import type { PipLayoutProps } from './Pip';
 
 type GridDensity = 'single' | 'small' | 'medium' | 'large' | 'overflow';
 

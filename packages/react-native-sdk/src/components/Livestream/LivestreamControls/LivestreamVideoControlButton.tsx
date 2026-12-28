@@ -1,9 +1,8 @@
 import {
-  useCameraState,
   useCallSettings,
+  useCameraState,
 } from '@stream-io/video-react-bindings';
-import React from 'react';
-import { Video, VideoSlash, ControlButtonIcon } from '../../../icons';
+import { ControlButtonIcon, Video, VideoSlash } from '../../../icons';
 import { CallControlsButton } from '../../Call/CallControls/Buttons/CallControlsButton';
 
 /**

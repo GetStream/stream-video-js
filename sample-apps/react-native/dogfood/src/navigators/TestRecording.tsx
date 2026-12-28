@@ -1,6 +1,5 @@
-import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { TestRecordingStackParamList } from '../../types';
+import type { TestRecordingStackParamList } from '../../types';
 import { TestRecordingScreen } from '../screens/TestRecording/TestRecordingScreen';
 import { TestRecordingResultsScreen } from '../screens/TestRecording/TestRecordingResultsScreen';
 import { NavigationHeader } from '../components/NavigationHeader';

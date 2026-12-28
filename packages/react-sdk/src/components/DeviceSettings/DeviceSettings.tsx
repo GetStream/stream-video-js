@@ -1,7 +1,8 @@
 import { forwardRef } from 'react';
 import { useI18n } from '../../i18n';
 import clsx from 'clsx';
-import { MenuToggle, MenuVisualType, ToggleMenuButtonProps } from '../Menu';
+import type { ToggleMenuButtonProps } from '../Menu';
+import { MenuToggle, MenuVisualType } from '../Menu';
 import {
   DeviceSelectorAudioInput,
   DeviceSelectorAudioOutput,

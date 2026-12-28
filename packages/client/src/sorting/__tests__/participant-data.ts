@@ -2,7 +2,8 @@ import {
   ConnectionQuality,
   TrackType,
 } from '../../gen/video/sfu/models/models';
-import { StreamVideoParticipant, VisibilityState } from '../../types';
+import type { StreamVideoParticipant } from '../../types';
+import { VisibilityState } from '../../types';
 
 export const participants = (): StreamVideoParticipant[] => [
   {

@@ -1,5 +1,6 @@
-import { ComponentType, forwardRef } from 'react';
-import { Placement } from '@floating-ui/react';
+import type { ComponentType } from 'react';
+import { forwardRef } from 'react';
+import type { Placement } from '@floating-ui/react';
 import {
   hasAudio,
   hasPausedTrack,
@@ -8,14 +9,15 @@ import {
   SfuModels,
 } from '@stream-io/video-client';
 import {
+  useAutoplayBlockedSessionIds,
   useCall,
   useIsAudioConnecting,
   useIsVideoConnecting,
-  useAutoplayBlockedSessionIds,
 } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import clsx from 'clsx';
 
+import type { ToggleMenuButtonProps } from '../../../components';
 import {
   Button,
   Icon,
@@ -23,7 +25,6 @@ import {
   LoadingIndicator,
   MenuToggle,
   Notification,
-  ToggleMenuButtonProps,
 } from '../../../components';
 import { ParticipantActionsContextMenu as DefaultParticipantActionsContextMenu } from './ParticipantActionsContextMenu';
 import { ConnectionQualityIndicator } from './ConnectionQualityIndicator';

@@ -1,8 +1,9 @@
 import type { AudioTrackType } from '../types';
-import { CallingState, CallState } from '../store';
+import type { CallState } from '../store';
+import { CallingState } from '../store';
 import { createSubscription } from '../store/rxUtils';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import { TrackType } from '../gen/video/sfu/models/models';
 
 const toBindingKey = (

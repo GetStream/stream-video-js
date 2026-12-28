@@ -1,17 +1,19 @@
-import {
+import type {
   Call,
   GetOrCreateCallRequest,
+} from '@stream-io/video-react-native-sdk';
+import {
   useStreamVideoClient,
   useTheme,
 } from '@stream-io/video-react-native-sdk';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  Button,
   Modal,
   Pressable,
   StyleSheet,
-  View,
-  Button,
   TextInput,
+  View,
 } from 'react-native';
 import { useAppGlobalStoreValue } from '../../contexts/AppContext';
 import { useAppI18n } from '../../hooks/useAppI18n';

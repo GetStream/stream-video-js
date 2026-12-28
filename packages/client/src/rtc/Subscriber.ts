@@ -1,16 +1,18 @@
 import { BasePeerConnection } from './BasePeerConnection';
-import { BasePeerConnectionOpts, ReconnectReason } from './types';
+import type { BasePeerConnectionOpts } from './types';
+import { ReconnectReason } from './types';
 import { NegotiationError } from './NegotiationError';
 import {
   PeerType,
   TrackType,
   WebsocketReconnectStrategy,
 } from '../gen/video/sfu/models/models';
-import { SubscriberOffer } from '../gen/video/sfu/event/events';
+import type { SubscriberOffer } from '../gen/video/sfu/event/events';
 import { toTrackType, trackTypeToParticipantStreamKey } from './helpers/tracks';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
 import { enableStereo, removeCodecsExcept } from './helpers/sdp';
-import { promiseWithResolvers, PromiseWithResolvers } from '../helpers/promise';
+import type { PromiseWithResolvers } from '../helpers/promise';
+import { promiseWithResolvers } from '../helpers/promise';
 
 /**
  * A wrapper around the `RTCPeerConnection` that handles the incoming

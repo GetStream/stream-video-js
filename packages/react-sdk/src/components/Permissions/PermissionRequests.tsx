@@ -1,21 +1,17 @@
-import {
-  ComponentProps,
-  forwardRef,
-  Fragment,
-  useEffect,
-  useState,
-} from 'react';
-import {
-  OwnCapability,
+import type { ComponentProps } from 'react';
+import { forwardRef, Fragment, useEffect, useState } from 'react';
+import type {
   PermissionRequestEvent,
   UserResponse,
 } from '@stream-io/video-client';
+import { OwnCapability } from '@stream-io/video-client';
 import {
   useCall,
-  useLocalParticipant,
   useHasPermissions,
+  useLocalParticipant,
 } from '@stream-io/video-react-bindings';
-import { StreamTFunction, useI18n } from '../../i18n';
+import type { StreamTFunction } from '../../i18n';
+import { useI18n } from '../../i18n';
 
 import { Button } from '../Button';
 import { useFloatingUIPreset } from '../../hooks';

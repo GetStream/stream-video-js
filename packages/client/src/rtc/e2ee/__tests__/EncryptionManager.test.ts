@@ -7,7 +7,7 @@ import { isChrome } from '../../../helpers/browsers';
 
 // Mock the worker module so create() doesn't need the real bundled function
 vi.mock('../e2ee-worker', () => ({
-  e2eeWorker: function () {
+  e2eeWorker() {
     self.onmessage = () => {};
   },
 }));

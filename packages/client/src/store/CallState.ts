@@ -17,6 +17,7 @@ import { CallingState } from './CallingState';
 import { isHttpsUrl } from '../coordinator/connection/utils';
 import type { HlsPlaybackState } from '../hls/types';
 import type { HlsPlaybackError } from '../hls/HLSPlayer';
+import type { VideoTrackType } from '../types';
 import {
   type CallRecordingType,
   type ClosedCaptionsSettings,
@@ -24,11 +25,26 @@ import {
   type StreamVideoParticipantPatch,
   type StreamVideoParticipantPatches,
   type SubscriptionChanges,
-  VideoTrackType,
   VisibilityState,
 } from '../types';
-import { CallStatsReport } from '../stats';
-import {
+import type { CallStatsReport } from '../stats';
+import { OwnCapability } from '../gen/coordinator';
+import { Timestamp } from '../gen/google/protobuf/timestamp';
+import type { ReconnectDetails } from '../gen/video/sfu/event/events';
+import type {
+  CallGrants,
+  Pin,
+  CallState as SfuCallState,
+  TrackType,
+} from '../gen/video/sfu/models/models';
+import type { Comparator } from '../sorting';
+import { defaultSortPreset } from '../sorting';
+import { ensureExhausted } from '../helpers/ensureExhausted';
+import { hasScreenShare } from '../helpers/participantUtils';
+import { convertTimestampToDate, nsToDate } from '../helpers/time';
+import { videoLoggerSystem } from '../logger';
+import type { AllEventHandlers, CallStateEventHandlers } from './types';
+import type {
   BlockedUserEvent,
   CallClosedCaption,
   CallHLSBroadcastingStartedEvent,
@@ -44,33 +60,18 @@ import {
   CallSessionParticipantLeftEvent,
   CallSessionResponse,
   CallSettingsResponse,
-  GetCallRingStateResponse,
   ClosedCaptionEvent,
+  CustomCallData,
   EgressHLSResponse,
   EgressResponse,
+  GetCallRingStateResponse,
   MemberResponse,
-  OwnCapability,
   ThumbnailResponse,
   UnblockedUserEvent,
   UpdatedCallPermissionsEvent,
   UserResponse,
   VideoEvent,
 } from '../gen/coordinator';
-import { Timestamp } from '../gen/google/protobuf/timestamp';
-import { ReconnectDetails } from '../gen/video/sfu/event/events';
-import {
-  CallGrants,
-  CallState as SfuCallState,
-  Pin,
-  TrackType,
-} from '../gen/video/sfu/models/models';
-import { Comparator, defaultSortPreset } from '../sorting';
-import { ensureExhausted } from '../helpers/ensureExhausted';
-import { hasScreenShare } from '../helpers/participantUtils';
-import { convertTimestampToDate, nsToDate } from '../helpers/time';
-import { videoLoggerSystem } from '../logger';
-import type { AllEventHandlers, CallStateEventHandlers } from './types';
-import type { CustomCallData } from '../gen/coordinator';
 
 /** Returns the default egress object - when no egress data is available. */
 const defaultEgress: EgressResponse = {

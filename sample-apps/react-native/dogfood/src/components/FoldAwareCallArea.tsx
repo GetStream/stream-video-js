@@ -1,10 +1,5 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, type ViewInstance } from 'react-native';
 import { StreamTheme, useTheme } from '@stream-io/video-react-native-sdk';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +8,8 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { FoldDivision, useFoldDivision } from '../hooks/useFoldDivision';
+import type { FoldDivision } from '../hooks/useFoldDivision';
+import { useFoldDivision } from '../hooks/useFoldDivision';
 import {
   BarLayoutContext,
   type BarLayoutReporters,

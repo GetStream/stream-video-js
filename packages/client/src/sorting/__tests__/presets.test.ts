@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as TestData from './participant-data';
-import { StreamVideoParticipant, VisibilityState } from '../../types';
-import { Comparator } from '../comparator';
+import type { StreamVideoParticipant } from '../../types';
+import { VisibilityState } from '../../types';
+import type { Comparator } from '../comparator';
 import {
   defaultSortPreset,
   livestreamOrAudioRoomSortPreset,

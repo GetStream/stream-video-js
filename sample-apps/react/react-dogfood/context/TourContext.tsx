@@ -1,12 +1,12 @@
+import type { ReactNode } from 'react';
 import {
   createContext,
-  ReactNode,
   useCallback,
   useContext,
   useEffect,
   useState,
 } from 'react';
-import { OffsetOptions, Placement } from '@floating-ui/react';
+import type { OffsetOptions, Placement } from '@floating-ui/react';
 import { useBreakpoint } from '../hooks';
 import { useIsDemoEnvironment } from './AppEnvironmentContext';
 import { TourSDKOptions } from '../components/TourPanel/TourSDKOptions';

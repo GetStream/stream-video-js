@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import {
-  Call,
-  QueryCallsRequest,
-  StreamCall,
-  useStreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import type { Call, QueryCallsRequest } from '@stream-io/video-react-sdk';
+import { StreamCall, useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { LoadingPanel } from '../Loading';
 import { ErrorPanel } from '../Error';
 import { RoomCard } from './RoomCard';
-import { RoomLiveState } from '../../utils/roomLiveState';
+import type { RoomLiveState } from '../../utils/roomLiveState';
 import { CALL_TYPE } from '../../utils/constants';
 
 const CALL_TYPE_FILTER = { type: CALL_TYPE };

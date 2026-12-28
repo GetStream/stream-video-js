@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import {
   DurationBadge as DefaultDurationBadge,
@@ -7,8 +8,8 @@ import {
 import { useTheme } from '../../../contexts';
 import {
   useCall,
-  useIsCallLive,
   useIsCallHLSBroadcastingInProgress,
+  useIsCallLive,
 } from '@stream-io/video-react-bindings';
 import { Z_INDEX } from '../../../constants';
 import { HangUpCallButton } from '../../Call';

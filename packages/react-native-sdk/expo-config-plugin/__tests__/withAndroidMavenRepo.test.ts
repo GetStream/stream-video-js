@@ -1,5 +1,6 @@
-import { AndroidConfig, WarningAggregator } from '@expo/config-plugins';
-import { ExpoConfig } from '@expo/config-types';
+import type { AndroidConfig } from '@expo/config-plugins';
+import { WarningAggregator } from '@expo/config-plugins';
+import type { ExpoConfig } from '@expo/config-types';
 import withAndroidMavenRepo, {
   addStreamMavenRepo,
   EXTRA_MAVEN_REPOS_PROPERTY,

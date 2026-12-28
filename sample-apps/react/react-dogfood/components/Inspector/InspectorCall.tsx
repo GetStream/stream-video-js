@@ -1,11 +1,12 @@
 import {
+  type Call,
   StreamCall,
   StreamVideo,
   StreamVideoClient,
   WithTooltip,
-  type Call,
 } from '@stream-io/video-react-sdk';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAppEnvironment } from '../../context/AppEnvironmentContext';
 import { inspectorUserId, meetingId } from '../../lib/idGenerators';
 import type {
@@ -15,7 +16,7 @@ import type {
 import { CallingState } from './CallingState';
 import { copyReport } from './copyReport';
 import { CredentialsForm, parseConnectionString } from './CredentialsForm';
-import { Credentials } from './types';
+import type { Credentials } from './types';
 import { getConnectionString } from '../../lib/connectionString';
 
 export function InspectorCall(props: {

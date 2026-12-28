@@ -1,5 +1,6 @@
 import clsx from 'clsx';
-import { CSSProperties, useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { useCall, useCallThumbnail } from '@stream-io/video-react-bindings';
 
 export type CallPreviewProps = {

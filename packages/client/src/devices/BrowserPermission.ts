@@ -3,7 +3,7 @@ import { isReactNative } from '../helpers/platforms';
 import { disposeOfMediaStream } from './utils';
 import { withoutConcurrency } from '../helpers/concurrency';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 
 interface BrowserPermissionConfig {
   constraints: DisplayMediaStreamOptions;
@@ -228,7 +228,7 @@ export class BrowserPermission {
   private getStateObservable() {
     return fromEventPattern<BrowserPermissionState>(
       (handler) => this.listen(handler),
-      (handler, unlisten) => unlisten(),
+      (_handler, unlisten) => unlisten(),
     );
   }
 

@@ -1,12 +1,15 @@
+import type { PropsWithChildren } from 'react';
 import {
   createContext,
-  PropsWithChildren,
   useCallback,
   useContext,
   useEffect,
   useState,
 } from 'react';
-import { StreamVideoClient, TokenProvider } from '@stream-io/video-react-sdk';
+import type {
+  StreamVideoClient,
+  TokenProvider,
+} from '@stream-io/video-react-sdk';
 import { SESSION_STORAGE_USER_KEY } from '../utils/constants';
 import { getURLCredentials } from '../utils/getURLCredentials';
 import { noop } from '../utils/noop';

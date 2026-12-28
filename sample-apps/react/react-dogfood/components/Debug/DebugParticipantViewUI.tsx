@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
 import {
   DefaultParticipantViewUI,
   GenericMenu,
@@ -14,7 +15,6 @@ import {
   ParticipantActionsContextMenu,
   Restricted,
   SfuModels,
-  StreamVideoParticipant,
   useCall,
   useI18n,
   useMenuContext,

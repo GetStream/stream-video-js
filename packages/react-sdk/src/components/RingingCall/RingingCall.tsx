@@ -1,11 +1,13 @@
-import { CallingState, UserResponse } from '@stream-io/video-client';
+import type { UserResponse } from '@stream-io/video-client';
+import { CallingState } from '@stream-io/video-client';
 import {
   useCall,
-  useConnectedUser,
   useCallCallingState,
   useCallMembers,
+  useConnectedUser,
 } from '@stream-io/video-react-bindings';
-import { StreamTFunction, useI18n } from '../../i18n';
+import type { StreamTFunction } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { Avatar } from '../Avatar';
 import { RingingCallControls } from './RingingCallControls';
 

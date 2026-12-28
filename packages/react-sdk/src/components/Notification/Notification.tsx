@@ -1,6 +1,7 @@
-import { PropsWithChildren, ReactNode, useEffect } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
+import { useEffect } from 'react';
 import clsx from 'clsx';
-import { Placement } from '@floating-ui/react';
+import type { Placement } from '@floating-ui/react';
 import { useFloatingUIPreset } from '../../hooks';
 
 export type NotificationState = 'success' | 'error' | 'loading';

@@ -1,4 +1,4 @@
-import { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiRequest, NextApiResponse } from 'next';
 import { meetingId } from '../../../lib/idGenerators';
 import { createToken } from '../../../helpers/jwt';
 import { getRandomName } from '../../../lib/names';

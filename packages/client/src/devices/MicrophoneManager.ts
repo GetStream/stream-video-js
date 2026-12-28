@@ -1,17 +1,18 @@
-import { combineLatest, firstValueFrom, Observable } from 'rxjs';
+import type { Observable } from 'rxjs';
+import { combineLatest, firstValueFrom } from 'rxjs';
 import type {
   INoiseCancellation,
   NoiseCancellationOverloadEvent,
 } from '@stream-io/audio-filters-web';
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import { getCallExtraOpts } from '../helpers/extraOpts';
 import {
   AudioDeviceManager,
   createAudioConstraints,
 } from './AudioDeviceManager';
-import { type BrowserPermissionState } from './BrowserPermission';
+import type { BrowserPermissionState } from './BrowserPermission';
 import { MicrophoneManagerState } from './MicrophoneManagerState';
-import { TrackDisableMode } from './DeviceManagerState';
+import type { TrackDisableMode } from './DeviceManagerState';
 import { getAudioDevices, getAudioStream, resolveDeviceId } from './devices';
 import {
   AudioBitrateProfile,
@@ -22,8 +23,9 @@ import type { StartNoiseCancellationRequest } from '../gen/video/sfu/signal_rpc/
 import { createSoundDetector } from '../helpers/sound-detector';
 import { createNoAudioDetector } from '../helpers/no-audio-detector';
 import { isReactNative } from '../helpers/platforms';
-import { AudioSettingsResponse, OwnCapability } from '../gen/coordinator';
-import { type MicCaptureReportEvent } from '../coordinator/connection/types';
+import type { AudioSettingsResponse } from '../gen/coordinator';
+import { OwnCapability } from '../gen/coordinator';
+import type { MicCaptureReportEvent } from '../coordinator/connection/types';
 import { CallingState } from '../store';
 import {
   createSafeAsyncSubscription,
@@ -32,7 +34,7 @@ import {
 import { withoutConcurrency } from '../helpers/concurrency';
 import { disposeOfMediaStream } from './utils';
 import { promiseWithResolvers } from '../helpers/promise';
-import { DevicePersistenceOptions } from './devicePersistence';
+import type { DevicePersistenceOptions } from './devicePersistence';
 import { of } from 'rxjs';
 
 export class MicrophoneManager extends AudioDeviceManager<MicrophoneManagerState> {

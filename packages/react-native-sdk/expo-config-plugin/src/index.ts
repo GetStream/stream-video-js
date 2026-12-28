@@ -12,7 +12,7 @@ import withMainApplication from './withMainApplication';
 import withIosScreenCapture from './withIosScreenCapture';
 import withCallResources from './withCallResources';
 import withAndroidMavenRepo from './withAndroidMavenRepo';
-import { type ConfigProps } from './common/types';
+import type { ConfigProps } from './common/types';
 
 // path should be relative to dist
 const pkg = require('../../package.json');

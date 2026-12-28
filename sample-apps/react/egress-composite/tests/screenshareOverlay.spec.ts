@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
 
 import { testWithCallId as test } from './baseTests';
 import { generateScriptTagContent } from './mocks';

@@ -18,7 +18,7 @@
 
 import * as Sentry from '@sentry/nextjs';
 import NextErrorComponent from 'next/error';
-import { NextPageContext } from 'next';
+import type { NextPageContext } from 'next';
 
 const CustomErrorComponent = (props: { statusCode: number }) => {
   // If you're using a Nextjs version prior to 12.2.1, uncomment this to

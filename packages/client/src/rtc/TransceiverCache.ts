@@ -1,4 +1,4 @@
-import { PublishOption, TrackType } from '../gen/video/sfu/models/models';
+import type { PublishOption, TrackType } from '../gen/video/sfu/models/models';
 import type { OptimalVideoLayer } from './layers';
 import type { PublishBundle, TrackLayersCache } from './types';
 

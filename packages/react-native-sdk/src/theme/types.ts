@@ -1,4 +1,4 @@
-import { TextStyle, ViewStyle } from 'react-native';
+import type { TextStyle, ViewStyle } from 'react-native';
 
 /**
  * Insets represent spacing measurements for the four edges of a component or screen.

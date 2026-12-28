@@ -1,8 +1,5 @@
-import {
-  StreamVideo,
-  StreamVideoClient,
-  User,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoClient, User } from '@stream-io/video-react-sdk';
+import { StreamVideo } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import type { TranslationLanguage } from 'stream-chat';
@@ -17,10 +14,8 @@ import { useSettings } from '../../context/SettingsContext';
 import { getClient } from '../../helpers/client';
 import { useCreateStreamChatClient, useLobbyCall } from '../../hooks';
 import { useGleap } from '../../hooks/useGleap';
-import {
-  getServerSideCredentialsPropsWithOptions,
-  ServerSideCredentialsProps,
-} from '../../lib/getServerSideCredentialsProps';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsPropsWithOptions } from '../../lib/getServerSideCredentialsProps';
 import appTranslations from '../../translations';
 
 const CallRoom = (props: ServerSideCredentialsProps) => {

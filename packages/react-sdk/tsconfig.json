@@ -1,5 +1,5 @@
 {
-  "extends": "@stream-io/typescript-config/library-web.json",
+  "extends": "@stream-io/js-config/tsconfig/library-web.json",
   "compilerOptions": {
     "outDir": "./dist",
     "types": ["node"],
