@@ -52,6 +52,10 @@ protocol StreamAudioSessionDelegate: AnyObject {
         shouldResume: Bool
     )
 
+    /// A route change while a call owns the session, after the core checked its output pick.
+    /// Called on the notification's thread: must not block.
+    func audioSessionRouteDidChange(_ reason: AVAudioSession.RouteChangeReason, owner: StreamAudioSessionOwner)
+
     /// A system call's hold on the session changed in a way that can unblock the SDK path:
     /// WebRTC now counts the system's activation (a held release is safe), or the system released
     /// the session (a refused start can claim). Called on the caller of the lifecycle method,
@@ -78,7 +82,7 @@ public enum StreamAudioSessionOwner: String {
 /// | `systemCallsDidEnd`    | (not used)                           | last system call removed        |
 ///
 /// Shared for both paths: ownership, configuration, output pick, engine gate, wake lock and the
-/// interruption observer. Owner-specific: activation. The SDK path activates through
+/// interruption and route-change observers (both forwarded to the delegate). Owner-specific: activation. The SDK path activates through
 /// `RTCAudioSession` itself (and repairs it after interruptions); the system activates the session
 /// for a system call, which the core hands over to `RTCAudioSession`.
 ///
@@ -120,11 +124,13 @@ public final class StreamAudioSession {
     /// `StreamInCallManagerImpl.initialize()`.
     private weak var delegate: StreamAudioSessionDelegate?
 
-    /// Re-applies the output pick when an interruption ends, off the notification's thread.
+    /// Re-applies the output pick when an interruption ends, and checks it after a device change,
+    /// off the notification's thread.
     private let routeQueue = DispatchQueue(label: "io.getstream.audioSession.route")
 
     private var engineHooksToken: NSObject?
     private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
 
     private init() {
         // Process-wide, registered once before the first call ADM (a factory is only built by a JS join).
@@ -150,6 +156,13 @@ public final class StreamAudioSession {
             queue: nil
         ) { [weak self] notification in
             self?.handleInterruption(notification)
+        }
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            self?.handleRouteChange(notification)
         }
     }
 
@@ -412,7 +425,8 @@ public final class StreamAudioSession {
     // MARK: - Output route (device picker)
 
     /// Routes the owning call's output to `route` and keeps it as the call's pick, re-applied on
-    /// engine enables and after a system call's interruption. Reconfigures first, so the category
+    /// engine enables and after a system call's interruption, until a device change moves the route
+    /// away from it (`handleRouteChange`). Reconfigures first, so the category
     /// matches the pick (an earpiece pick drops `.defaultToSpeaker`). Ignored while no call owns the
     /// session and in the listener role. The pick is committed only once the route is applied, so a failure leaves the
     /// previous route and pick intact.
@@ -605,6 +619,87 @@ public final class StreamAudioSession {
         }
     }
 
+    // MARK: - Route changes
+
+    /// Forwards route changes to the delegate. On a device change, also drops the output pick if
+    /// the settled route moved away from it (e.g. Speaker picked, then AirPods connected), so the
+    /// next engine enable doesn't pull the audio back.
+    private func handleRouteChange(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else {
+            return
+        }
+        guard let owner = currentOwner else {
+            log("Audio route change ignored: no call owns the session (reason=\(reason.logName))")
+            return
+        }
+        if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable {
+            routeQueue.asyncAfter(deadline: .now() + Self.routeSettleDelay) { [weak self] in
+                self?.dropPickIfRouteMoved(trigger: reason.logName)
+            }
+        }
+        currentDelegate()?.audioSessionRouteDidChange(reason, owner: owner)
+    }
+
+    private static let routeSettleDelay: TimeInterval = 0.3
+
+    /// Under `AudioSessionConfigLock`, where the picker commits a pick, so a pick made meanwhile is
+    /// compared with its own route.
+    private func dropPickIfRouteMoved(trigger: String) {
+        AudioSessionConfigLock.run { _ in
+            let (owner, pick) = withState { ($0.owner, $0.outputRoute) }
+            guard let owner, let pick else { return }
+            let session = AVAudioSession.sharedInstance()
+            let (reflected, detail) = Self.route(session.currentRoute, reflects: pick, availableInputs: session.availableInputs ?? [])
+            guard !reflected else {
+                log("\(trigger): kept output pick \(pick.logName) (\(detail))")
+                return
+            }
+            if withState({ $0.clearPick(for: owner) }) {
+                log("\(trigger): dropped output pick \(pick.logName), the route moved (\(detail))")
+            }
+        }
+    }
+
+    /// Whether `route` still plays where `pick` sends the audio, judged by the output: the input
+    /// can lag behind (a Bluetooth pick switches the output first).
+    /// - `.speaker`: the built-in speaker is an output.
+    /// - built-in mic (earpiece): the receiver is an output.
+    /// - wired headset mic: headphones are an output.
+    /// - Bluetooth hands-free: an output has the input's uid (iOS gives both ports of the link one uid).
+    /// - anything else (USB, car): an input has the uid.
+    /// A picked input that is no longer available is never reflected.
+    /// - Returns: the verdict and a log detail (port types and uid matches, never the uids: a
+    ///   Bluetooth uid carries the device's hardware address).
+    private static func route(
+        _ route: AVAudioSessionRouteDescription,
+        reflects pick: AudioOutputRoute,
+        availableInputs: [AVAudioSessionPortDescription]
+    ) -> (Bool, String) {
+        let outputs = route.outputs.map(\.portType.rawValue).joined(separator: ",")
+        let inputs = route.inputs.map(\.portType.rawValue).joined(separator: ",")
+        switch pick {
+        case .speaker:
+            let reflected = route.outputs.contains { $0.portType == .builtInSpeaker }
+            return (reflected, "outputs=\(outputs)")
+        case .input(let uid):
+            guard let port = availableInputs.first(where: { $0.uid == uid }) else {
+                return (false, "picked input unavailable, outputs=\(outputs)")
+            }
+            let outputUidMatch = route.outputs.contains { $0.uid == uid }
+            let inputUidMatch = route.inputs.contains { $0.uid == uid }
+            let reflected: Bool
+            switch port.portType {
+            case .builtInMic: reflected = route.outputs.contains { $0.portType == .builtInReceiver }
+            case .headsetMic: reflected = route.outputs.contains { $0.portType == .headphones }
+            case .bluetoothHFP: reflected = outputUidMatch
+            default: reflected = inputUidMatch
+            }
+            let detail = "picked=\(port.portType.rawValue) outputs=\(outputs) inputs=\(inputs) outputUidMatch=\(outputUidMatch) inputUidMatch=\(inputUidMatch)"
+            return (reflected, detail)
+        }
+    }
+
     /// Best-effort name for the iOS 14.5+ `AVAudioSessionInterruptionReasonKey`.
     /// Names the iOS 17 cases we care about and falls back to the raw value otherwise.
     private static func interruptionReason(_ info: [AnyHashable: Any]) -> String? {
@@ -732,6 +827,22 @@ fileprivate extension StreamAudioSession.Activation {
         case .none: return "none"
         case .sdk(let active): return active ? "sdk(active)" : "sdk(inactive)"
         case .system(let active): return active ? "system(active)" : "system(inactive)"
+        }
+    }
+}
+
+extension AVAudioSession.RouteChangeReason {
+    var logName: String {
+        switch self {
+        case .unknown: return "unknown"
+        case .newDeviceAvailable: return "newDeviceAvailable"
+        case .oldDeviceUnavailable: return "oldDeviceUnavailable"
+        case .categoryChange: return "categoryChange"
+        case .override: return "override"
+        case .wakeFromSleep: return "wakeFromSleep"
+        case .noSuitableRouteForCategory: return "noSuitableRouteForCategory"
+        case .routeConfigurationChange: return "routeConfigurationChange"
+        @unknown default: return "unknown(\(rawValue))"
         }
     }
 }

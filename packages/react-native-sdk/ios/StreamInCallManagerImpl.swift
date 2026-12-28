@@ -93,26 +93,20 @@ private enum AudioDeviceId {
     /// `RCTModuleProviders` also instantiates every codegen module class once as a throwaway
     /// provider that is never initialized nor invalidated.
     @objc public func initialize() {
+        // Also delivers route changes and interruptions (the core observes both).
         StreamAudioSession.shared.setDelegate(self)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAudioRouteChange(_:)),
-            name: AVAudioSession.routeChangeNotification,
-            object: nil
-        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleAppDidBecomeActive(_:)),
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
-        log("initialize: audio session delegate set, route change and app active observers registered")
+        log("initialize: audio session delegate set, app active observer registered")
     }
 
     @objc public func invalidate() {
-        NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
-        log("invalidate: route change and app active observers removed")
+        log("invalidate: app active observer removed")
         stopSound()
         stop()
     }
@@ -701,42 +695,6 @@ private enum AudioDeviceId {
 
     // MARK: - Route Change Handling
 
-    /// Observes `AVAudioSession.routeChangeNotification` (registered once in `initialize()`) for
-    /// every call that owns the session, regular or CallKit/LCK, and sends JS the device state
-    /// (`onAudioDeviceChanged`).
-    /// - Regular call: also refreshes stereo playout (listener) and proximity monitoring; the
-    ///   device state is sent for the communicator role only.
-    /// - System call: the device state only (CallKit/LCK handles proximity).
-    @objc
-    private func handleAudioRouteChange(_ notification: Notification) {
-        guard let userInfo = notification.userInfo,
-              let reasonValue = userInfo[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else {
-            return
-        }
-        guard let owner = StreamAudioSession.shared.currentOwner else {
-            log("Audio route change ignored: no call owns the session (reason=\(routeChangeReasonDescription(reason)))")
-            return
-        }
-
-        log("Audio route change (owner=\(owner), reason=\(routeChangeReasonDescription(reason)))")
-        logAudioState()
-
-        switch owner {
-        case .sdk:
-            handleRegularCallRouteChange(reason)
-            // The other app that refused us the session may have released the hardware (e.g. an
-            // iPad FaceTime window ending while the app stays in the foreground).
-            sessionKeeper.ensureActive(trigger: "audioRouteChanged")
-        case .system:
-            audioSessionQueue.async { [weak self] in
-                // The owner may have changed meanwhile (system call ended).
-                guard let self, StreamAudioSession.shared.currentOwner == .system else { return }
-                self.eventEmitter?.emitAudioDeviceChanged(self.buildAudioDevicesState())
-            }
-        }
-    }
-
     private func handleRegularCallRouteChange(_ reason: AVAudioSession.RouteChangeReason) {
         if reason == .routeConfigurationChange {
             audioSessionQueue.async { [weak self] in
@@ -844,29 +802,6 @@ private enum AudioDeviceId {
         return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
     }
 
-    private func routeChangeReasonDescription(_ reason: AVAudioSession.RouteChangeReason) -> String {
-        switch reason {
-        case .unknown:
-            return "unknown"
-        case .newDeviceAvailable:
-            return "newDeviceAvailable"
-        case .oldDeviceUnavailable:
-            return "oldDeviceUnavailable"
-        case .categoryChange:
-            return "categoryChange"
-        case .override:
-            return "override"
-        case .wakeFromSleep:
-            return "wakeFromSleep"
-        case .noSuitableRouteForCategory:
-            return "noSuitableRouteForCategory"
-        case .routeConfigurationChange:
-            return "routeConfigurationChange"
-        @unknown default:
-            return "unknown(\(reason.rawValue))"
-        }
-    }
-
     // MARK: - Logging Helper
     /// Unified log, public message: `NSLog` payloads are redacted to `<private>` when streamed
     /// from a device (`idevicesyslog`, Console), which hid every line of this module.
@@ -929,6 +864,31 @@ extension StreamInCallManagerImpl: StreamAudioSessionDelegate {
                 // RTCAudioSession re-activated the session once (before this notification reached
                 // the core) and the ADM restarts its engine; repair a failed re-activation.
                 sessionKeeper.ensureActive(trigger: "interruptionEnded")
+            }
+        }
+    }
+
+    /// A route change while a call owns the session, regular or CallKit/LCK (delegate of the core,
+    /// which observes `AVAudioSession.routeChangeNotification`). Sends JS the device state
+    /// (`onAudioDeviceChanged`).
+    /// - Regular call: also refreshes stereo playout (listener) and proximity monitoring; the
+    ///   device state is sent for the communicator role only.
+    /// - System call: the device state only (CallKit/LCK handles proximity).
+    func audioSessionRouteDidChange(_ reason: AVAudioSession.RouteChangeReason, owner: StreamAudioSessionOwner) {
+        log("Audio route change (owner=\(owner), reason=\(reason.logName))")
+        logAudioState()
+
+        switch owner {
+        case .sdk:
+            handleRegularCallRouteChange(reason)
+            // The other app that refused us the session may have released the hardware (e.g. an
+            // iPad FaceTime window ending while the app stays in the foreground).
+            sessionKeeper.ensureActive(trigger: "audioRouteChanged")
+        case .system:
+            audioSessionQueue.async { [weak self] in
+                // The owner may have changed meanwhile (system call ended).
+                guard let self, StreamAudioSession.shared.currentOwner == .system else { return }
+                self.eventEmitter?.emitAudioDeviceChanged(self.buildAudioDevicesState())
             }
         }
     }
