@@ -1269,7 +1269,19 @@ export class CallState {
         // as it doesn't exist on the server.
         const existingParticipant = participantLookup[p.sessionId];
         const isLocalParticipant = p.sessionId === currentSessionId;
+        // After a REJOIN, the SFU can still list our previous session. It is a
+        // remote participant now, but its streams are the live captures of our
+        // devices: the subscriber would stop them once it receives that
+        // session's tracks, before the new session gets to publish them.
+        const isPreviousLocalSession =
+          !isLocalParticipant && !!existingParticipant?.isLocalParticipant;
         return Object.assign({}, existingParticipant, p, {
+          ...(isPreviousLocalSession && {
+            audioStream: undefined,
+            videoStream: undefined,
+            screenShareStream: undefined,
+            screenShareAudioStream: undefined,
+          }),
           isLocalParticipant,
           publishedTracks: isLocalParticipant
             ? localPublishedTracks
