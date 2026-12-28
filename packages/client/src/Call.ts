@@ -989,6 +989,15 @@ export class Call {
       this.hasJoinedOnce = false;
       this.allowOwnTracksLoopback = false;
       this.unifiedSessionId = undefined;
+      // the ring is over: release a push copy of its id (e.g. one that came
+      // with the call.ring event). Never look the store up here: it may
+      // already hold a newer ring's id.
+      if (this.currentRingId) {
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          this.currentRingId,
+        );
+      }
       this.currentRingId = undefined;
       this.ringingSubject.next(false);
       this.cancelAutoDrop();
@@ -1091,6 +1100,24 @@ export class Call {
     if (next === this.currentRingId) return;
     this.logger.debug(next ? `Ring id set: ${next}` : 'Ring id cleared');
     this.currentRingId = next;
+  };
+
+  private resolveRingId = (): string | undefined => {
+    if (!this.currentRingId && this.ringing && !this.isCreatedByMe) {
+      const pushRingId = globalThis.streamRNVideoSDK?.callingX?.getPushRingId?.(
+        this.cid,
+      );
+      // never `setRingId(undefined)`: that clears the id
+      if (pushRingId) {
+        this.setRingId(pushRingId);
+        // the call owns it now: release it so no later call adopts it
+        globalThis.streamRNVideoSDK?.callingX?.releasePushRingId?.(
+          this.cid,
+          pushRingId,
+        );
+      }
+    }
+    return this.currentRingId;
   };
 
   /**
@@ -1338,7 +1365,7 @@ export class Call {
    */
   accept = async () => {
     // read now: a leave that follows clears it before the request is sent
-    const ring_id = this.currentRingId;
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.accept', '');
       return this.streamClient.post<AcceptCallResponse, AcceptCallRequest>(
@@ -1362,7 +1389,7 @@ export class Call {
   ): Promise<RejectCallResponse> => {
     // read now: `leave({ reject: true })` doesn't wait for the reject and
     // clears it before the request is sent
-    const ring_id = this.currentRingId;
+    const ring_id = this.resolveRingId();
     return withoutConcurrency(this.acceptRejectConcurrencyTag, () => {
       this.tracer.trace('call.reject', reason);
       // An authenticated reject can run before the WebSocket connects.
@@ -2330,7 +2357,8 @@ export class Call {
       this.enableHlsPlayback &&
       isHlsPlaybackSupported();
 
-    const ringId = this.currentRingId;
+    // a join that rings must not adopt a stale ring id from a push
+    const ringId = data?.ring ? this.currentRingId : this.resolveRingId();
     const request: JoinCallRequest & JoinCallRequestShim = {
       ...data,
       ...(ringId && { ring_id: ringId }),

@@ -194,6 +194,7 @@ import stream_react_native_webrtc
         resolve: RCTPromiseResolveBlock?,
         reject: RCTPromiseRejectBlock?
     ) {
+        RingIdStore.record(fromPayload: payload, forCid: callId)
         initializeIfNeeded()
         
         guard let storage = uuidStorage else { return }
@@ -546,6 +547,14 @@ import stream_react_native_webrtc
         // Backed by the warm CXCallObserver in UUIDStorage — no per-call observer construction
         // and no cold-snapshot misses. True when the call is tracked AND confirmed live by CallKit.
         return CallingxImpl.uuidStorage?.isCallTracked(forCid: callId) ?? false
+    }
+
+    @objc public func getRingId(_ callId: String) -> String {
+        return RingIdStore.get(forCid: callId) ?? ""
+    }
+
+    @objc public func clearRingId(_ callId: String, ringId: String) -> Bool {
+        return RingIdStore.remove(forCid: callId, expected: ringId)
     }
     
     @objc public func setCurrentCallActive(_ callId: String) -> Bool {
