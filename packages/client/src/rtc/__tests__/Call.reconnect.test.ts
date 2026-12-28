@@ -18,6 +18,7 @@ import {
   WebsocketReconnectStrategy,
 } from '../../gen/video/sfu/models/models';
 import * as connectionUtils from '../../coordinator/connection/utils';
+import * as rtc from '..';
 import { Publisher } from '../Publisher';
 import { Subscriber } from '../Subscriber';
 import { Dispatcher } from '../Dispatcher';
@@ -495,8 +496,28 @@ describe('Call reconnect rejoin SFU migration hints', () => {
     token: 'token',
     ice_servers: [],
   };
+  let sfuError: Error;
+  /** A JoinCall response that places the call on an SFU whose join then fails. */
+  const placeOnFailingSfu = (edge_name: string, error: Error) => {
+    sfuError = error;
+    return {
+      credentials: {
+        ...credentials,
+        server: { ...credentials.server, edge_name },
+      },
+      stats_options: {},
+    };
+  };
 
   beforeEach(() => {
+    vi.spyOn(rtc, 'getGenericSdp').mockResolvedValue('sdp');
+    // a `function`, not an arrow: the SDK calls it with `new`
+    vi.mocked(StreamSfuClient).mockImplementation(function () {
+      return {
+        join: () => Promise.reject(sfuError),
+        close: vi.fn(),
+      } as unknown as StreamSfuClient;
+    });
     call = makeCall();
     call['credentials'] = credentials;
     call['joinCallData'] = { create: true };
@@ -508,6 +529,8 @@ describe('Call reconnect rejoin SFU migration hints', () => {
   });
 
   afterEach(() => {
+    vi.mocked(StreamSfuClient).mockReset();
+    vi.mocked(rtc.getGenericSdp).mockRestore();
     vi.clearAllMocks();
   });
 
@@ -522,9 +545,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       )
       .mockImplementation(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
-        // JoinCall placed us on sfu-1, then the SFU join failed
-        call['credentials'] = { ...credentials };
-        throw new Error('rejoin failed');
+        return placeOnFailingSfu('sfu-1', new Error('rejoin failed'));
       });
 
     await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
@@ -559,9 +580,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       )
       .mockImplementationOnce(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
-        // JoinCall placed us on sfu-1, which then refused the join
-        call['credentials'] = { ...credentials };
-        throw sfuFullError;
+        return placeOnFailingSfu('sfu-1', sfuFullError);
       })
       .mockImplementation(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
@@ -602,11 +621,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       sent.push(clone);
       const excluded = new Set<string>(clone.migrating_from_list ?? []);
       const assigned = pool.find((s) => !excluded.has(s)) ?? pool.at(-1)!;
-      call['credentials'] = {
-        ...credentials,
-        server: { ...credentials.server, edge_name: assigned },
-      };
-      throw new Error('connect failed');
+      return placeOnFailingSfu(assigned, new Error('connect failed'));
     });
 
     await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
@@ -647,18 +662,12 @@ describe('Call reconnect rejoin SFU migration hints', () => {
         response: {} as never,
         unrecoverable: null,
       });
-    // `performJoin` sets the credentials once JoinCall returns. A stub that
-    // assigns them and then throws stands for a failure at that SFU.
-    const failAtSfu = (edgeName: string, error: Error) => {
-      call['credentials'] = credentialsFor(edgeName);
-      throw error;
-    };
 
     /**
      * Scripts one `doJoinRequest` outcome per REJOIN attempt and records the
      * JoinCall body each attempt sent. The attempt after the script succeeds.
      */
-    const scriptRejoins = (script: Array<() => never>) => {
+    const scriptRejoins = (script: Array<() => unknown>) => {
       const sent: SentJoin[] = [];
       vi.spyOn(
         call as unknown as {
@@ -673,11 +682,11 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       // Past the end of the script the rejoin succeeds. The stubs can't build
       // a real SFU client, so record the request and mark the call joined.
       const internal = call as unknown as {
-        reconnectRejoin: () => Promise<void>;
+        reconnectRejoin: (joinAttempt?: object) => Promise<void>;
       };
       const realRejoin = internal.reconnectRejoin;
-      vi.spyOn(internal, 'reconnectRejoin').mockImplementation(async () => {
-        if (sent.length < script.length) return realRejoin();
+      vi.spyOn(internal, 'reconnectRejoin').mockImplementation(async (a) => {
+        if (sent.length < script.length) return realRejoin(a);
         sent.push(JSON.parse(JSON.stringify(call['joinCallData'] ?? {})));
         call.state.setCallingState(CallingState.JOINED);
       });
@@ -697,7 +706,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
           throw networkError();
         },
         // the coordinator placed us on sfu-b, whose WS join failed
-        () => failAtSfu('sfu-b', new Error('CALL_NOT_FOUND')),
+        () => placeOnFailingSfu('sfu-b', new Error('CALL_NOT_FOUND')),
         // from here on the coordinator has no server to offer
         ...Array.from({ length: 6 }, () => () => {
           throw noServerAvailable();
@@ -725,12 +734,12 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       } as never);
       const sent = scriptRejoins([
         // an SFU join error excludes sfu-b straight away
-        () => failAtSfu('sfu-b', sfuFull),
+        () => placeOnFailingSfu('sfu-b', sfuFull),
         // nothing but sfu-b is left in the geofence
         () => {
           throw noServerAvailable();
         },
-        () => failAtSfu('sfu-b', sfuFull),
+        () => placeOnFailingSfu('sfu-b', sfuFull),
         () => {
           throw noServerAvailable();
         },
@@ -752,8 +761,8 @@ describe('Call reconnect rejoin SFU migration hints', () => {
     it('keeps the list through a network error', async () => {
       call.setRejoinAttemptLimit(1000, 3600);
       const sent = scriptRejoins([
-        () => failAtSfu('sfu-b', new Error('ws join timeout')),
-        () => failAtSfu('sfu-b', new Error('ws join timeout')),
+        () => placeOnFailingSfu('sfu-b', new Error('ws join timeout')),
+        () => placeOnFailingSfu('sfu-b', new Error('ws join timeout')),
         () => {
           throw networkError();
         },

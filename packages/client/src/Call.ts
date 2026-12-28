@@ -194,6 +194,17 @@ const isNoSfuAvailableError = (err: unknown) =>
   err.status >= 500;
 
 /**
+ * What a single join attempt got to, for the retry loops to read when it fails.
+ */
+type JoinAttempt = {
+  /**
+   * The SFU the attempt was placed on, by a new JoinCall or by reusing the
+   * stored credentials. Unset when JoinCall itself failed.
+   */
+  sfuId?: string;
+};
+
+/**
  * An object representation of a `Call`.
  */
 export class Call {
@@ -1499,13 +1510,10 @@ export class Call {
                 this.logger.debug('Join superseded by leave; not attempting');
                 return;
               }
-              // JoinCall replaces the credentials when it returns. If they
-              // are still these after a failure, the attempt never reached
-              // an SFU.
-              const credentialsBeforeAttempt = this.credentials;
+              const joinAttempt: JoinAttempt = {};
               try {
                 this.logger.trace(`Joining call (${attempt})`, this.cid);
-                await this.doJoin(data);
+                await this.doJoin(data, joinAttempt);
                 delete joinData.migrating_from;
                 delete joinData.migrating_from_list;
                 return;
@@ -1528,10 +1536,7 @@ export class Call {
                   SfuJoinError.isJoinErrorCode(err.errorEvent);
 
                 // only blame an SFU this attempt was placed on
-                const sfuId =
-                  this.credentials !== credentialsBeforeAttempt
-                    ? this.credentials?.server.edge_name
-                    : undefined;
+                const { sfuId } = joinAttempt;
                 if (sfuId) {
                   const failures = (sfuJoinFailures.get(sfuId) || 0) + 1;
                   sfuJoinFailures.set(sfuId, failures);
@@ -1560,6 +1565,9 @@ export class Call {
                   sfuJoinFailures.clear();
                   delete joinData.migrating_from;
                   delete joinData.migrating_from_list;
+                  // the stored SFU is the one we excluded: don't go back to
+                  // it without asking the coordinator
+                  this.credentials = undefined;
                   if (!retriedWithoutExclusions) {
                     retriedWithoutExclusions = true;
                     if (attempt === maxJoinRetries - 1) maxJoinRetries++;
@@ -1597,8 +1605,11 @@ export class Call {
    *
    * @returns a promise which resolves once the call join-flow has finished.
    */
-  private doJoin = async (data?: JoinCallData): Promise<void> => {
-    const task = this.performJoin(data);
+  private doJoin = async (
+    data?: JoinCallData,
+    joinAttempt?: JoinAttempt,
+  ): Promise<void> => {
+    const task = this.performJoin(data, joinAttempt);
     this.joinTasks.add(task);
     try {
       await task;
@@ -1607,7 +1618,10 @@ export class Call {
     }
   };
 
-  private performJoin = async (data?: JoinCallData): Promise<void> => {
+  private performJoin = async (
+    data?: JoinCallData,
+    joinAttempt?: JoinAttempt,
+  ): Promise<void> => {
     // only a fast reconnect arms this, never carry one over from a previous join
     this.fastReconnectOffer = undefined;
     const connectStartTime = Date.now();
@@ -1671,6 +1685,8 @@ export class Call {
         throw error;
       }
     }
+
+    if (joinAttempt) joinAttempt.sfuId = this.credentials.server.edge_name;
 
     // Ensure the per-call media engine exists before any peer connection
     // (codec probe, subscriber, publisher) or capture happens, so the WebRTC
@@ -2688,9 +2704,7 @@ export class Call {
         }
         const attemptedStrategy = this.reconnectStrategy;
         const currentStrategy = WebsocketReconnectStrategy[attemptedStrategy];
-        // JoinCall replaces the credentials when it returns. If they are
-        // still these after a failure, the attempt never reached an SFU.
-        const credentialsBeforeAttempt = this.credentials;
+        const joinAttempt: JoinAttempt = {};
         let excludedSfus: string[] = [];
         this.isReconnectingFast =
           attemptedStrategy === WebsocketReconnectStrategy.FAST;
@@ -2729,7 +2743,7 @@ export class Call {
               }
 
               try {
-                await this.reconnectRejoin();
+                await this.reconnectRejoin(joinAttempt);
               } finally {
                 delete this.joinCallData?.migrating_from;
                 delete this.joinCallData?.migrating_from_list;
@@ -2755,10 +2769,7 @@ export class Call {
             // Count the failure only against an SFU this attempt was placed
             // on. A network or coordinator error before JoinCall returned
             // says nothing about the SFU of an earlier attempt.
-            const failedSfu =
-              this.credentials !== credentialsBeforeAttempt
-                ? this.credentials?.server.edge_name
-                : undefined;
+            const failedSfu = joinAttempt.sfuId;
             if (failedSfu) {
               const switchSfu =
                 error instanceof SfuJoinError &&
@@ -2917,7 +2928,7 @@ export class Call {
    * Initiates the reconnection flow with the "rejoin" strategy.
    * @internal
    */
-  private reconnectRejoin = async () => {
+  private reconnectRejoin = async (joinAttempt?: JoinAttempt) => {
     const reconnectLeaveGeneration = this.leaveGeneration;
     const reconnectStartTime = Date.now();
     this.reconnectStrategy = WebsocketReconnectStrategy.REJOIN;
@@ -2929,7 +2940,7 @@ export class Call {
     await this.clientEventReporter.withJoinLifecycle(
       this.cid,
       { joinReason },
-      () => this.doJoin(this.joinCallData),
+      () => this.doJoin(this.joinCallData, joinAttempt),
     );
     if (this.leaveGeneration !== reconnectLeaveGeneration) return;
     await this.restorePublishedTracks();
