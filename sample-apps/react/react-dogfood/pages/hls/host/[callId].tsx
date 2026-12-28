@@ -9,12 +9,12 @@ import {
   StreamCall,
   StreamTheme,
   StreamVideo,
-  StreamVideoClient,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCall,
   useCallCallingState,
   useCallEgress,
+  useCreateStreamVideoClient,
   useIsCallLive,
   useLocalParticipant,
   useParticipantCount,
@@ -35,17 +35,16 @@ export default function HlsHostPage(props: ServerSideCredentialsProps) {
   const router = useRouter();
   const callId = router.query.callId as string;
   const callType = (router.query.type as string) || 'livestream';
-  const [client, setClient] = useState<StreamVideoClient>();
+  const { client, error } = useCreateStreamVideoClient({
+    apiKey,
+    userData: { id: user.id!, name: user.name },
+    tokenOrProvider: userToken,
+  });
   const [call, setCall] = useState<Call>();
 
   useEffect(() => {
-    const _client = new StreamVideoClient({
-      apiKey,
-      user: { id: user.id!, name: user.name },
-      token: userToken,
-    });
-    const _call = _client.call(callType, callId);
-    setClient(_client);
+    if (!client) return;
+    const _call = client.call(callType, callId);
     setCall(_call);
     window.call = _call;
     _call
@@ -53,13 +52,11 @@ export default function HlsHostPage(props: ServerSideCredentialsProps) {
       .catch((err) => console.error('Failed to join', err));
 
     return () => {
-      _call
-        .leave()
-        .catch(() => {})
-        .finally(() => _client.disconnectUser());
+      _call.leave().catch(() => {});
     };
-  }, [apiKey, user, userToken, callType, callId]);
+  }, [client, callType, callId]);
 
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!client || !call) return null;
 
   return (

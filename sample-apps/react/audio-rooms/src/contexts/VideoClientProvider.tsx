@@ -1,33 +1,49 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
-import { StreamVideo, StreamVideoClient } from '@stream-io/video-react-sdk';
+import { PropsWithChildren, useMemo } from 'react';
+import {
+  StreamVideo,
+  useCreateStreamVideoClient,
+} from '@stream-io/video-react-sdk';
 import { useUserContext } from './UserContext';
+import type { User } from '../types';
 
 export const VideoClientProvider = ({ children }: PropsWithChildren) => {
-  const { apiKey, user, tokenProvider, token } = useUserContext();
-  const [client, setClient] = useState<StreamVideoClient>();
+  const { apiKey, user } = useUserContext();
+  if (!apiKey || !user) return null;
 
-  useEffect(() => {
-    if (!apiKey || !user) return;
-    const _client = new StreamVideoClient({
-      apiKey,
-      tokenProvider,
-      token,
-      user: {
-        id: user.id,
-        image: user.imageUrl,
-        name: user.name,
-      },
-    });
-    setClient(_client);
+  return (
+    <VideoClient apiKey={apiKey} user={user}>
+      {children}
+    </VideoClient>
+  );
+};
 
-    return () => {
-      _client
-        ?.disconnectUser()
-        .catch((error) => console.log(`Couldn't disconnect user`, error));
-      setClient(undefined);
+const VideoClient = ({
+  apiKey,
+  user,
+  children,
+}: PropsWithChildren<{ apiKey: string; user: User }>) => {
+  const { token, tokenProvider } = useUserContext();
+  const videoTokenProvider = useMemo(() => {
+    let initialToken: string | undefined = token;
+    return async () => {
+      if (!initialToken) return tokenProvider();
+      const currentToken = initialToken;
+      initialToken = undefined;
+      return currentToken;
     };
-  }, [apiKey, token, tokenProvider, user]);
+  }, [token, tokenProvider]);
 
+  const { client, error } = useCreateStreamVideoClient({
+    apiKey,
+    tokenOrProvider: videoTokenProvider,
+    userData: {
+      id: user.id,
+      image: user.imageUrl,
+      name: user.name,
+    },
+  });
+
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!client) return null;
 
   return <StreamVideo client={client}>{children}</StreamVideo>;

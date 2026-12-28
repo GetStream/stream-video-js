@@ -7,8 +7,8 @@ import {
   StreamCall,
   StreamTheme,
   StreamVideo,
-  StreamVideoClient,
   useCallCallingState,
+  useCreateStreamVideoClient,
 } from '@stream-io/video-react-sdk';
 
 import '@stream-io/video-react-sdk/dist/css/styles.css';
@@ -36,6 +36,8 @@ const fetchCredentials = async () => {
   return res as { apiKey: string; token: string };
 };
 
+const tokenProvider = () => fetchCredentials().then((c) => c.token);
+
 const user = {
   id: userId,
   name: 'Oliver',
@@ -43,12 +45,36 @@ const user = {
 };
 
 export default function App() {
-  const [client, setClient] = useState<StreamVideoClient>();
+  const [apiKey, setApiKey] = useState<string>();
+  useEffect(() => {
+    let cancelled = false;
+    fetchCredentials()
+      .then((res) => {
+        if (!cancelled) setApiKey(res.apiKey);
+      })
+      .catch((err) => {
+        console.error(`Failed to fetch demo credentials`, err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!apiKey) return null;
+
+  return <Tutorial apiKey={apiKey} />;
+}
+
+const Tutorial = ({ apiKey }: { apiKey: string }) => {
+  // creates the client and connects the user; disconnects on unmount
+  const { client, error } = useCreateStreamVideoClient({
+    apiKey,
+    userData: user,
+    tokenOrProvider: tokenProvider,
+  });
   const [call, setCall] = useState<Call>();
   useEffect(() => {
-    let myClient: StreamVideoClient | undefined;
-    let myCall: Call | undefined;
-    let cancelled = false;
+    if (!client) return;
     const callId =
       callIdOverride ??
       `video-tutorial-${Math.random().toString(16).substring(2)}`;
@@ -67,42 +93,23 @@ export default function App() {
         window.history.replaceState(null, '', url.toString());
       }
     }
-    fetchCredentials()
-      .then(({ apiKey, token }) => {
-        if (cancelled) return;
-        myClient = new StreamVideoClient({
-          apiKey,
-          user,
-          token,
-          tokenProvider: () => fetchCredentials().then((c) => c.token),
-        });
-        myCall = myClient.call('default', callId);
-        myCall.join({ create: true }).catch((err) => {
-          console.error(`Failed to join the call`, err);
-        });
-        // @ts-expect-error makes it easy to debug in the browser console
-        window.call = myCall;
-
-        setClient(myClient);
-        setCall(myCall);
-      })
-      .catch((err) => {
-        console.error(`Failed to fetch demo credentials`, err);
-      });
+    const myCall = client.call('default', callId);
+    myCall.join({ create: true }).catch((err) => {
+      console.error(`Failed to join the call`, err);
+    });
+    // @ts-expect-error makes it easy to debug in the browser console
+    window.call = myCall;
+    setCall(myCall);
 
     return () => {
-      cancelled = true;
       setCall(undefined);
-      setClient(undefined);
-      myCall?.leave().catch((err) => {
+      myCall.leave().catch((err) => {
         console.error(`Failed to leave the call`, err);
       });
-      myClient?.disconnectUser().catch((err) => {
-        console.error(`Failed to disconnect the user`, err);
-      });
     };
-  }, []);
+  }, [client]);
 
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!client || !call) return null;
 
   return (
@@ -112,7 +119,7 @@ export default function App() {
       </StreamCall>
     </StreamVideo>
   );
-}
+};
 
 export const UILayout = () => {
   const callingState = useCallCallingState();

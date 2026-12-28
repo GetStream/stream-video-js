@@ -1,27 +1,18 @@
 import { Link, Outlet, useParams } from 'react-router';
 import { useEffect, useState } from 'react';
-import {
-  StreamCall,
-  StreamVideo,
-  useStreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import { StreamCall, useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { Button, Input, Stack, Typography } from '@mui/material';
-import { useInitVideoClient } from '../hooks/useInitVideoClient';
 import { useSetCall } from '../hooks/useSetCall';
 import { ErrorPanel, LoadingPanel } from '../LoadingState';
+import { VideoClientProvider } from '../VideoClientProvider';
 
 export const Viewers = () => {
   const { callId } = useParams<{ callId?: string }>();
-  const client = useInitVideoClient({});
-
-  if (!client) {
-    return null;
-  }
 
   return (
-    <StreamVideo client={client}>
+    <VideoClientProvider>
       {!callId ? <SetupForm /> : <ViewerLivestream />}
-    </StreamVideo>
+    </VideoClientProvider>
   );
 };
 

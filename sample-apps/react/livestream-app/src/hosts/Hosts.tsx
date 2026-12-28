@@ -1,17 +1,10 @@
-import { StreamVideo } from '@stream-io/video-react-sdk';
 import { Outlet } from 'react-router';
-import { useInitVideoClient } from '../hooks/useInitVideoClient';
+import { VideoClientProvider } from '../VideoClientProvider';
 
 export const Hosts = () => {
-  const client = useInitVideoClient({});
-
-  if (!client) {
-    return null;
-  }
-
   return (
-    <StreamVideo client={client}>
+    <VideoClientProvider>
       <Outlet />
-    </StreamVideo>
+    </VideoClientProvider>
   );
 };

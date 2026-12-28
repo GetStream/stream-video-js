@@ -2,9 +2,8 @@ import {
   CallRecordingListItem,
   LoadingIndicator,
   StreamVideo,
-  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   CallRecordingSearchForm,
   CallRecordingSearchResult,
@@ -13,46 +12,27 @@ import { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsPr
 import { useSettings } from '../../context/SettingsContext';
 import { appTranslations } from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';
-import { getClient } from '../../helpers/client';
-import { useAppEnvironment } from '../../context/AppEnvironmentContext';
 import { useAppI18n } from '../../hooks/useAppI18n';
+import { useVideoClient } from '../../hooks/useVideoClient';
 import { TranscriptionDownloadList } from '../TranscriptionDownloadList';
 
-export const CallRecordingsPage = ({
-  apiKey,
-  user,
-  userToken,
-}: ServerSideCredentialsProps) => {
+export const CallRecordingsPage = (props: ServerSideCredentialsProps) => {
   const {
     settings: { language },
   } = useSettings();
   const [result, setResult] = useState<CallRecordingSearchResult | undefined>();
   const [error, setError] = useState<Error | undefined>();
   const [loading, setLoading] = useState(false);
-  const [videoClient, setVideoClient] = useState<StreamVideoClient>();
-  const environment = useAppEnvironment();
+  const { client, error: connectionError } = useVideoClient(props);
 
-  useEffect(() => {
-    const _client = getClient({ apiKey, user, userToken }, environment);
-    setVideoClient(_client);
-
-    window.client = _client;
-
-    return () => {
-      _client
-        .disconnectUser()
-        .catch((e) => console.error(`Couldn't disconnect user`, e));
-      setVideoClient(undefined);
-    };
-  }, [apiKey, environment, user, userToken]);
-
-  if (!videoClient) {
-    return null;
+  if (connectionError) {
+    return <div>Could not connect. Please reload the page.</div>;
   }
+  if (!client) return null;
 
   return (
     <StreamVideo
-      client={videoClient}
+      client={client}
       language={language}
       translations={appTranslations}
     >

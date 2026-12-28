@@ -7,7 +7,7 @@ import {
   StreamCall,
   StreamTheme,
   StreamVideo,
-  StreamVideoClient,
+  useCreateStreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { SpeakerView } from './SpeakerView';
 
@@ -33,33 +33,44 @@ const fetchCredentials = async () => {
   return res as { apiKey: string; token: string };
 };
 
+const tokenProvider = () => fetchCredentials().then((c) => c.token);
+
+const user = { id: userId };
+
 const App = () => {
-  const [client, setClient] = useState<StreamVideoClient>();
+  const [apiKey, setApiKey] = useState<string>();
   const [callId, setCallId] = useState<string>();
-  const [call, setCall] = useState<Call | undefined>(undefined);
 
   useEffect(() => {
-    let myClient: StreamVideoClient | undefined;
     let cancelled = false;
     fetchCredentials()
-      .then(({ apiKey, token }) => {
-        if (cancelled) return;
-        myClient = new StreamVideoClient({
-          apiKey,
-          user: { id: userId },
-          token,
-          tokenProvider: () => fetchCredentials().then((c) => c.token),
-        });
-        setClient(myClient);
+      .then((res) => {
+        if (!cancelled) setApiKey(res.apiKey);
       })
       .catch((err) => console.error('Failed to fetch demo credentials', err));
 
     return () => {
       cancelled = true;
-      myClient?.disconnectUser().catch((err) => console.error(err));
-      setClient(undefined);
     };
   }, []);
+
+  return (
+    <StreamTheme as="main" className="main-container">
+      <ThemeProvider theme={theme}>
+        {!callId && <CallSetup onJoin={setCallId} />}
+        {apiKey && <VideoCall apiKey={apiKey} callId={callId} />}
+      </ThemeProvider>
+    </StreamTheme>
+  );
+};
+
+const VideoCall = ({ apiKey, callId }: { apiKey: string; callId?: string }) => {
+  const { client, error } = useCreateStreamVideoClient({
+    apiKey,
+    userData: user,
+    tokenOrProvider: tokenProvider,
+  });
+  const [call, setCall] = useState<Call | undefined>(undefined);
 
   useEffect(() => {
     if (!client || !callId) return;
@@ -74,21 +85,15 @@ const App = () => {
     call.join({ create: true });
   }, [call]);
 
+  if (error) return <div>Could not connect. Please reload the page.</div>;
+  if (!client || !call) return null;
+
   return (
-    <StreamTheme as="main" className="main-container">
-      <ThemeProvider theme={theme}>
-        {!callId && <CallSetup onJoin={setCallId} />}
-        {client && call && (
-          <StreamVideo client={client}>
-            {call && (
-              <StreamCall call={call}>
-                <SpeakerView />
-              </StreamCall>
-            )}
-          </StreamVideo>
-        )}
-      </ThemeProvider>
-    </StreamTheme>
+    <StreamVideo client={client}>
+      <StreamCall call={call}>
+        <SpeakerView />
+      </StreamCall>
+    </StreamVideo>
   );
 };
 

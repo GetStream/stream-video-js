@@ -1,6 +1,9 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
+import { PropsWithChildren, useMemo } from 'react';
 import { Chat, useCreateChatClient } from 'stream-chat-react';
-import { StreamVideo, StreamVideoClient } from '@stream-io/video-react-sdk';
+import {
+  StreamVideo,
+  useCreateStreamVideoClient,
+} from '@stream-io/video-react-sdk';
 import { useUserContext } from './UserContext';
 
 import type { User } from '../types';
@@ -9,32 +12,45 @@ export const ClientProviders = ({
   user,
   children,
 }: PropsWithChildren<{ user: User }>) => {
-  const { apiKey, token, tokenProvider } = useUserContext();
+  const { apiKey } = useUserContext();
+  // the API key of the demo environment arrives together with the first token
+  if (!apiKey) return null;
+
+  return (
+    <Clients apiKey={apiKey} user={user}>
+      {children}
+    </Clients>
+  );
+};
+
+const Clients = ({
+  apiKey,
+  user,
+  children,
+}: PropsWithChildren<{ apiKey: string; user: User }>) => {
+  const { token, tokenProvider } = useUserContext();
   const chatClient = useCreateChatClient({
-    apiKey: apiKey ?? '',
+    apiKey,
     tokenOrProvider: token || tokenProvider,
     userData: user,
   });
-  const [videoClient, setVideoClient] = useState<StreamVideoClient>();
-
-  useEffect(() => {
-    if (!apiKey) return;
-    const client = new StreamVideoClient({
-      apiKey,
-      user,
-      token,
-      tokenProvider,
-    });
-    setVideoClient(client);
-
-    return () => {
-      client
-        .disconnectUser()
-        .catch((error) => console.error(`Couldn't disconnect user`, error));
-      setVideoClient(undefined);
+  const videoTokenProvider = useMemo(() => {
+    let initialToken: string | undefined = token;
+    return async () => {
+      if (!initialToken) return tokenProvider();
+      const currentToken = initialToken;
+      initialToken = undefined;
+      return currentToken;
     };
-  }, [apiKey, token, tokenProvider, user]);
+  }, [token, tokenProvider]);
 
+  const { client: videoClient, error } = useCreateStreamVideoClient({
+    apiKey,
+    tokenOrProvider: videoTokenProvider,
+    userData: user,
+  });
+
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!chatClient || !videoClient) return null;
 
   return (

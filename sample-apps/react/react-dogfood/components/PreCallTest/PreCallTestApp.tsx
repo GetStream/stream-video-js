@@ -4,38 +4,19 @@ import {
   StreamTheme,
   StreamVideo,
   type Call,
-  type StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { useSettings } from '../../context/SettingsContext';
 import { PreCallTest } from './PreCallTest';
-import { useAppEnvironment } from '../../context/AppEnvironmentContext';
-import { getClient } from '../../helpers/client';
+import { useVideoClient } from '../../hooks/useVideoClient';
 import { meetingId } from '../../lib/idGenerators';
 import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 
-export const PreCallTestApp = ({
-  apiKey,
-  user,
-  userToken,
-}: ServerSideCredentialsProps) => {
-  const environment = useAppEnvironment();
-  const [client, setClient] = useState<StreamVideoClient>();
+export const PreCallTestApp = (props: ServerSideCredentialsProps) => {
+  const { client, error } = useVideoClient(props);
   const [call, setCall] = useState<Call>();
   const {
     settings: { themeMode },
   } = useSettings();
-
-  useEffect(() => {
-    const _client = getClient({ apiKey, user, userToken }, environment);
-    setClient(_client);
-
-    return () => {
-      setClient(undefined);
-      _client
-        .disconnectUser()
-        .catch((e) => console.error('Failed to disconnect user', e));
-    };
-  }, [apiKey, user, userToken, environment]);
 
   useEffect(() => {
     if (!client) return;
@@ -51,9 +32,8 @@ export const PreCallTestApp = ({
     };
   }, [client]);
 
-  if (!client || !call) {
-    return null;
-  }
+  if (error) return <div>Could not connect. Please reload the page.</div>;
+  if (!client || !call) return null;
 
   return (
     <StreamTheme className="rd__pre-call-test-theme" theme={themeMode}>
