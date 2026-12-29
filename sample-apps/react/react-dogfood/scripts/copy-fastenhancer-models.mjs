@@ -41,3 +41,19 @@ const destination = join(appDir, 'public', 'fastenhancer', 'models');
 rmSync(destination, { recursive: true, force: true });
 cpSync(source, destination, { recursive: true });
 console.log(`[copy-fastenhancer-models] copied ${source} to ${destination}`);
+
+// The app's own Sotto model and its worklet (noise-cancellation/),
+// served from public/noise-cancellation.
+const sottoSource = join(appDir, 'noise-cancellation');
+const sottoDestination = join(appDir, 'public', 'noise-cancellation');
+rmSync(sottoDestination, { recursive: true, force: true });
+cpSync(join(sottoSource, 'models'), join(sottoDestination, 'models'), {
+  recursive: true,
+});
+cpSync(
+  join(sottoSource, 'processor.js'),
+  join(sottoDestination, 'processor.js'),
+);
+console.log(
+  `[copy-fastenhancer-models] copied ${sottoSource} to ${sottoDestination}`,
+);
