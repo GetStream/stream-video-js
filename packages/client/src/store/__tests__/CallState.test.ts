@@ -436,6 +436,76 @@ describe('CallState', () => {
     });
   });
 
+  describe('participant streams on a new SFU call state', () => {
+    const streams = () => ({
+      audioStream: new MediaStream(),
+      videoStream: new MediaStream(),
+      screenShareStream: new MediaStream(),
+      screenShareAudioStream: new MediaStream(),
+    });
+
+    const rejoin = (
+      state: CallState,
+      sessionIds: string[],
+      currentSessionId: string,
+    ) =>
+      state.updateFromSfuCallState(
+        fromPartial<SfuCallState>({
+          participants: sessionIds.map((sessionId) => ({
+            sessionId,
+            publishedTracks: [],
+          })),
+          pins: [],
+        }),
+        currentSessionId,
+      );
+
+    it('drops the capture streams of a previous local session', () => {
+      const state = new CallState();
+      state.setParticipants([
+        fromPartial({
+          sessionId: 'old',
+          publishedTracks: [],
+          isLocalParticipant: true,
+          ...streams(),
+        }),
+      ]);
+
+      rejoin(state, ['old', 'new'], 'new');
+
+      const old = state.findParticipantBySessionId('old');
+      expect(old?.isLocalParticipant).toBe(false);
+      expect(old?.audioStream).toBeUndefined();
+      expect(old?.videoStream).toBeUndefined();
+      expect(old?.screenShareStream).toBeUndefined();
+      expect(old?.screenShareAudioStream).toBeUndefined();
+    });
+
+    it('keeps the streams of remote participants and of the same local session', () => {
+      const state = new CallState();
+      const local = streams();
+      const remote = streams();
+      state.setParticipants([
+        fromPartial({
+          sessionId: 'local',
+          publishedTracks: [],
+          isLocalParticipant: true,
+          ...local,
+        }),
+        fromPartial({
+          sessionId: 'remote',
+          publishedTracks: [],
+          ...remote,
+        }),
+      ]);
+
+      rejoin(state, ['local', 'remote'], 'local');
+
+      expect(state.findParticipantBySessionId('local')).toMatchObject(local);
+      expect(state.findParticipantBySessionId('remote')).toMatchObject(remote);
+    });
+  });
+
   describe('events', () => {
     describe('call.live and backstage events', () => {
       it('handles call.live_started events', () => {
