@@ -562,6 +562,31 @@ describe('StreamVideoClient - one Call object per call in use', () => {
         expect(lobby.ringId).toBeUndefined();
       },
     );
+
+    it.each([
+      ['removes a call that only `call.created` listed', false],
+      ['keeps a call the app has loaded', true],
+    ])('%s when its ring is rejected', async (_, loaded) => {
+      client = await createClient({ rejectCallWhenBusy: true });
+      respondWith(getCallResponse(CallRingPayload.call));
+
+      const busy = client.call('default', 'busy');
+      ringingCalls.push(busy);
+      busy['ringingSubject'].next(true);
+      busy.state.setCallingState(CallingState.RINGING);
+      client.state.registerCall(busy);
+
+      const { type, id } = CallRingPayload.call;
+      if (loaded) await client.call(type, id).get();
+      await dispatch(CallCreatedPayload);
+      const call = client.call(type, id);
+      expect(client.state.calls).toEqual([busy, call]);
+
+      await dispatch(CallRingPayload);
+
+      expect(client.state.calls).toEqual(loaded ? [busy, call] : [busy]);
+      expect(client.call(type, id)).toBe(call);
+    });
   });
 
   describe('onRingingCall() - a ring that arrives as a push notification', () => {

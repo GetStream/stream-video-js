@@ -212,6 +212,8 @@ export class StreamVideoClient {
               this.logger.info(
                 `Rejecting call ${call.cid} because user is busy`,
               );
+              // only `call.created` listed it: the app hasn't loaded this call
+              if (!call.watching) this.state.unregisterCall(call);
               await call.reject({
                 reason: 'busy',
                 ringId: (e as CallRingEvent).ring_id,
