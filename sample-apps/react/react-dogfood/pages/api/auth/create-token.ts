@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { createToken, maxTokenValidityInSeconds } from '../../../helpers/jwt';
-import { getEnvironmentConfig } from '../../../lib/environmentConfig';
 import { getRandomName, sanitizeUserId } from '../../../lib/names';
+import { getPublicEnvironmentConfig } from '../../../lib/publicEnvironmentConfig';
 
 export type CreateJwtTokenErrorResponse = {
   error: string;
@@ -17,8 +17,6 @@ export type CreateJwtTokenResponse = {
 export type CreateJwtTokenRequest = {
   user_id?: string;
   environment?: string;
-  /** @deprecated */
-  api_key?: string;
   /** Token validity, in seconds from now. */
   exp?: string;
   call_cids?: string | string[];
@@ -55,30 +53,18 @@ const createJwtToken = async (
   req: NextApiRequest,
   res: NextApiResponse<CreateJwtTokenResponse | CreateJwtTokenErrorResponse>,
 ) => {
-  if (process.env.NEXT_PUBLIC_APP_ENVIRONMENT === 'pronto-sales') {
-    return error(res, 'This endpoint is not enabled', 404);
-  }
-
   const {
     user_id: userId = sanitizeUserId(getRandomName()),
-    api_key: apiKeyFromRequest,
-    environment: environmentFromRequest,
+    environment,
     exp,
     call_cids: callCids,
   } = req.query as CreateJwtTokenRequest;
 
+  const appConfig = getPublicEnvironmentConfig(environment || 'demo', res);
+  if (!appConfig) return;
+
   if (typeof userId !== 'string' || !userId.trim()) {
     return error(res, `'user_id' must be a non-empty string.`);
-  }
-
-  let environment = environmentFromRequest;
-
-  // support for the deprecated `api_key` param during the transition phase
-  if (apiKeyFromRequest && !environment) {
-    if (apiKeyFromRequest === 'hd8szvscpxvd') environment = 'pronto-legacy';
-    else if (apiKeyFromRequest === 'mmhfdzb5evj2') environment = 'demo';
-    // https://getstream.slack.com/archives/C022N8JNQGZ/p1691402858403159
-    else if (apiKeyFromRequest === '2g3htdemzwhg') environment = 'demo-flutter';
   }
 
   const validityInSeconds = exp ? Number(exp) : maxTokenValidityInSeconds;
@@ -94,7 +80,6 @@ const createJwtToken = async (
     params.call_cids = parseCallCids(callCids);
   }
 
-  const appConfig = getEnvironmentConfig(environment || 'demo');
   const token = await createToken(
     userId,
     appConfig.apiKey,

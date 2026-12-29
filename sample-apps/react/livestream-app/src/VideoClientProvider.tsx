@@ -1,31 +1,38 @@
 import type { PropsWithChildren } from 'react';
 import { useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router';
 import type { User } from '@stream-io/video-react-sdk';
 import {
   StreamVideo,
   useCreateStreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { ErrorPanel } from './LoadingState';
+import { DEFAULT_CALL_TYPE } from './utils/constants';
 import { getUser } from './utils/getUser';
 import { getURLCredentials } from './utils/getURLCredentials';
 
 const envApiKey = import.meta.env.VITE_STREAM_API_KEY as string | undefined;
+const environment =
+  (import.meta.env.VITE_STREAM_ENVIRONMENT as string | undefined) || 'demo';
 const tokenProviderUrl =
   (import.meta.env.VITE_TOKEN_PROVIDER_URL as string | undefined) ||
   'https://pronto.getstream.io/api/auth/create-token';
 
-// Targets the explicit API key when one is configured, otherwise the
-// token endpoint's demo environment (whose API key it returns).
-const fetchCredentials = async (explicitApiKey?: string, userId?: string) => {
+const fetchAuthDetails = async (request: {
+  explicitApiKey?: string;
+  userId: string;
+  callCid?: string;
+}) => {
   const endpoint = new URL(tokenProviderUrl);
-  if (explicitApiKey) {
-    endpoint.searchParams.set('api_key', explicitApiKey);
-  } else {
-    endpoint.searchParams.set('environment', 'demo');
+  endpoint.searchParams.set('environment', environment);
+  // only for custom token providers, `create-token` ignores it
+  if (request.explicitApiKey) {
+    endpoint.searchParams.set('api_key', request.explicitApiKey);
   }
-  if (userId) endpoint.searchParams.set('user_id', userId);
+  endpoint.searchParams.set('user_id', request.userId);
+  if (request.callCid) endpoint.searchParams.set('call_cids', request.callCid);
   const response = await fetch(endpoint).then((res) => res.json());
-  return response as { apiKey: string; token: string };
+  return response as { apiKey?: string; token: string };
 };
 
 type VideoClientProviderProps = PropsWithChildren<{ isAnon?: boolean }>;
@@ -34,18 +41,34 @@ export const VideoClientProvider = ({
   isAnon,
   children,
 }: VideoClientProviderProps) => {
-  const [explicitApiKey] = useState(
-    () => getURLCredentials().api_key ?? envApiKey,
-  );
-  const [apiKey, setApiKey] = useState(explicitApiKey);
+  const { callId } = useParams<{ callId: string }>();
+  const [{ api_key, token, type }] = useState(() => {
+    const credentials = getURLCredentials();
+    return {
+      api_key: credentials.api_key,
+      token: credentials.token,
+      type: credentials.type,
+    };
+  });
+  const user = useMemo(() => (isAnon ? undefined : getUser()), [isAnon]);
+  const explicitApiKey = api_key ?? envApiKey;
+  // Tokens only work with the API key they were created for, so the key
+  // comes from the token endpoint unless no token is requested from it.
+  const ownApiKey = token ? explicitApiKey : isAnon ? api_key : undefined;
+  const userId = user ? user.id! : '!anon';
+  const callCid = user ? undefined : `${type ?? DEFAULT_CALL_TYPE}:${callId}`;
+
+  const [fetchedApiKey, setFetchedApiKey] = useState<string>();
   const [error, setError] = useState<Error>();
 
   useEffect(() => {
-    if (explicitApiKey) return;
+    if (ownApiKey) return;
     let cancelled = false;
-    fetchCredentials()
-      .then((credentials) => {
-        if (!cancelled) setApiKey(credentials.apiKey);
+    fetchAuthDetails({ explicitApiKey, userId, callCid })
+      .then(({ apiKey = explicitApiKey }) => {
+        if (cancelled) return;
+        if (!apiKey) throw new Error('The token endpoint returned no API key');
+        setFetchedApiKey(apiKey);
       })
       .catch((err) => {
         console.error(`Unable to resolve the API key`, err);
@@ -54,17 +77,23 @@ export const VideoClientProvider = ({
     return () => {
       cancelled = true;
     };
-  }, [explicitApiKey]);
+  }, [ownApiKey, explicitApiKey, userId, callCid]);
 
+  const apiKey = ownApiKey || fetchedApiKey;
   if (error) return <ErrorPanel error={error} />;
   if (!apiKey) return null;
 
-  return isAnon ? (
-    <AnonymousClient apiKey={apiKey}>{children}</AnonymousClient>
-  ) : (
-    <UserClient apiKey={apiKey} explicitApiKey={explicitApiKey}>
+  return user ? (
+    <UserClient
+      apiKey={apiKey}
+      explicitApiKey={explicitApiKey}
+      user={user}
+      token={token}
+    >
       {children}
     </UserClient>
+  ) : (
+    <AnonymousClient apiKey={apiKey}>{children}</AnonymousClient>
   );
 };
 
@@ -88,15 +117,24 @@ const AnonymousClient = ({
 const UserClient = ({
   apiKey,
   explicitApiKey,
+  user,
+  token,
   children,
-}: PropsWithChildren<{ apiKey: string; explicitApiKey?: string }>) => {
-  const [user] = useState(getUser);
-  const [token] = useState(() => getURLCredentials().token);
+}: PropsWithChildren<{
+  apiKey: string;
+  explicitApiKey?: string;
+  user: User;
+  token?: string;
+}>) => {
   const tokenProvider = useMemo(() => {
     let initialToken = token;
     return async () => {
       if (!initialToken) {
-        return (await fetchCredentials(explicitApiKey, user.id)).token;
+        const details = await fetchAuthDetails({
+          explicitApiKey,
+          userId: user.id!,
+        });
+        return details.token;
       }
       const currentToken = initialToken;
       initialToken = undefined;

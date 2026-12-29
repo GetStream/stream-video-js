@@ -488,6 +488,52 @@ describe('Subscriber', () => {
       expect(captureStream.removeTrack).not.toHaveBeenCalled();
     });
 
+    it('leaves the capture tracks live when a rejoin turns the old local session into a remote one', () => {
+      const captureTrack = audioTrack();
+      const captureStream = new MediaStream();
+      captureStream.getTracks = () => [captureTrack];
+      // @ts-expect-error - incomplete mock
+      state.updateOrAddParticipant('old-session', {
+        sessionId: 'old-session',
+        trackLookupPrefix: 'old-lookup',
+        isLocalParticipant: true,
+        audioStream: captureStream,
+      });
+
+      // the SFU still lists the old session next to the new one
+      state.updateFromSfuCallState(
+        fromPartial({
+          participants: [
+            {
+              sessionId: 'old-session',
+              trackLookupPrefix: 'old-lookup',
+              publishedTracks: [TrackType.AUDIO],
+            },
+            {
+              sessionId: 'new-session',
+              trackLookupPrefix: 'new-lookup',
+              publishedTracks: [],
+            },
+          ],
+          pins: [],
+        }),
+        'new-session',
+      );
+
+      const receivedStream = audioStreamNamed('old-lookup');
+      const onTrack = subscriber['handleOnTrack'];
+      // @ts-expect-error - incomplete mock
+      onTrack({ streams: [receivedStream], track: audioTrack() });
+
+      const participant = state.participants.find(
+        (p) => p.sessionId === 'old-session',
+      );
+      expect(participant?.audioStream).toBe(receivedStream);
+      // the new session still has to publish this capture
+      expect(captureTrack.stop).not.toHaveBeenCalled();
+      expect(captureStream.removeTrack).not.toHaveBeenCalled();
+    });
+
     it('reports streams it received as self-subscribed, and capture streams as not', () => {
       const echoedStream = audioStreamNamed('self-lookup');
       const captureStream = new MediaStream();

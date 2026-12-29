@@ -19,6 +19,7 @@ import {
   useLocalParticipant,
   useParticipantCount,
 } from '@stream-io/video-react-sdk';
+import { useSessionTokenOrProvider } from '../../../hooks/useVideoClient';
 import {
   getServerSideCredentialsPropsWithOptions,
   type ServerSideCredentialsProps,
@@ -31,14 +32,15 @@ import {
  * when the call type's `delivery.hls_percentage` sends the viewer there.
  */
 export default function HlsHostPage(props: ServerSideCredentialsProps) {
-  const { apiKey, user, userToken } = props;
+  const { apiKey, user } = props;
   const router = useRouter();
   const callId = router.query.callId as string;
   const callType = (router.query.type as string) || 'livestream';
+  const tokenOrProvider = useSessionTokenOrProvider(props);
   const { client, error } = useCreateStreamVideoClient({
     apiKey,
     userData: { id: user.id!, name: user.name },
-    tokenOrProvider: userToken,
+    tokenOrProvider,
   });
   const [call, setCall] = useState<Call>();
 

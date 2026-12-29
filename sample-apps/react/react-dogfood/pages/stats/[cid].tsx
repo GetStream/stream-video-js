@@ -3,18 +3,15 @@ import { useRouter } from 'next/router';
 import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { getServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { useVideoClient } from '../../hooks/useVideoClient';
+import { getCoordinatorUrl } from '../../lib/coordinatorUrl';
 
 export default function Stats(props: ServerSideCredentialsProps) {
   const { user } = props;
   const router = useRouter();
   const cid = router.query['cid'] as string;
-  const [data, setData] = useState<any>({ message: 'Loading...' });
-
-  const useLocalCoordinator = router.query['use_local_coordinator'] === 'true';
-  const coordinatorUrl = useLocalCoordinator
-    ? 'http://localhost:3030'
-    : (router.query['coordinator_url'] as string | undefined);
+  const coordinatorUrl = getCoordinatorUrl(router.query);
   const { client, error } = useVideoClient({ ...props, coordinatorUrl });
+  const [data, setData] = useState<any>({ message: 'Loading...' });
 
   useEffect(() => {
     if (!client) return;

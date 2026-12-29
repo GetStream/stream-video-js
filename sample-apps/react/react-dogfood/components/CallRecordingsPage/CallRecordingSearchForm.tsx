@@ -11,6 +11,8 @@ import { useAppI18n } from '../../hooks/useAppI18n';
 export type CallRecordingSearchResult = {
   recordings: CallRecording[];
   transcriptions: CallTranscription[];
+  recordingsError?: unknown;
+  transcriptionsError?: unknown;
 };
 
 type CallRecordingSearchFormProps = {
@@ -42,17 +44,17 @@ export const CallRecordingSearchForm = ({
       try {
         setLoading(true);
         setEnabled(false);
-        const [{ recordings }, { transcriptions }] = await Promise.all([
+        const [recordingsResult, transcriptionsResult] = await Promise.all([
           call.listRecordings().catch((err) => {
             console.warn('Failed to list recordings', err);
-            return { recordings: [] };
+            return { recordings: [], recordingsError: err };
           }),
           call.listTranscriptions().catch((err) => {
             console.warn('Failed to list transcriptions', err);
-            return { transcriptions: [] };
+            return { transcriptions: [], transcriptionsError: err };
           }),
         ]);
-        setResult({ recordings, transcriptions });
+        setResult({ ...recordingsResult, ...transcriptionsResult });
         setResultError(undefined);
       } catch (err) {
         setResultError(err as Error);

@@ -12,6 +12,7 @@ import { appTranslations } from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import { useVideoClient } from '../../hooks/useVideoClient';
+import { ListErrorHint } from '../ListErrorHint';
 import { TranscriptionDownloadList } from '../TranscriptionDownloadList';
 
 export const CallRecordingsPage = (props: ServerSideCredentialsProps) => {
@@ -56,7 +57,7 @@ export const CallRecordingsPage = (props: ServerSideCredentialsProps) => {
 };
 
 const CallRecordingSearchResults = ({
-  result: { recordings, transcriptions },
+  result: { recordings, transcriptions, recordingsError, transcriptionsError },
 }: {
   result: CallRecordingSearchResult;
 }) => {
@@ -64,20 +65,28 @@ const CallRecordingSearchResults = ({
   return (
     <>
       <div className="rd__call-recordings-page__recordings-list">
-        {recordings.length
-          ? recordings.map((recording) => (
-              <CallRecordingListItem
-                recording={recording}
-                key={recording.filename}
-              />
-            ))
-          : 'No recordings found for the call'}
+        {recordings.length ? (
+          recordings.map((recording) => (
+            <CallRecordingListItem
+              recording={recording}
+              key={recording.filename}
+            />
+          ))
+        ) : recordingsError ? (
+          <ListErrorHint error={recordingsError} />
+        ) : (
+          'No recordings found for the call'
+        )}
       </div>
-      {transcriptions.length > 0 && (
+      {(transcriptions.length > 0 || !!transcriptionsError) && (
         <>
           <h4>{t('recordings.transcriptions.title', 'Transcripts')}</h4>
           <div className="rd__call-recordings-page__recordings-list">
-            <TranscriptionDownloadList transcriptions={transcriptions} />
+            {transcriptionsError ? (
+              <ListErrorHint error={transcriptionsError} />
+            ) : (
+              <TranscriptionDownloadList transcriptions={transcriptions} />
+            )}
           </div>
         </>
       )}

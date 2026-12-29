@@ -31,7 +31,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-react-sample-apps-${{ github.ref }}
+  # The event is part of the group, so a push can't cancel the deployment that a release started.
+  group: deploy-react-sample-apps-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -76,11 +77,12 @@ jobs:
           - name: react-dogfood - https://getstream.io/video/demos
             project-id: prj_tTLn3XMVal4D1Nnel9nPJ0hoI9wA
             base-path: /video/demos
-            production-branch: release-v1
+            production-branch: main
           - name: pronto-sales - https://hello.getstream.io
             project-id: prj_iviLZfey1DBTO2wKCiBCXzCOMpm0
+            # not on push: only when started by hand or by a release from main
             manual-only: true
-            production-branch: release-v1
+            production-branch: main
 
     env:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}

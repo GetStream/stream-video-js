@@ -4,6 +4,7 @@ import getRawBody from 'raw-body';
 import { deleteCallChatChannel } from '../../helpers/chat';
 import { uploadCallRecording } from '../../helpers/gong';
 import { saveParticipantAsCallMember } from '../../helpers/participants';
+import { getDeploymentRules } from '../../lib/deployments';
 
 export const config = {
   api: {
@@ -15,6 +16,7 @@ const handleWebhook = (req: NextApiRequest, res: NextApiResponse) => {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     res.status(405).send('not allowed');
+    return;
   }
 
   const signature = req.headers['x-signature'];
@@ -24,7 +26,7 @@ const handleWebhook = (req: NextApiRequest, res: NextApiResponse) => {
     return;
   }
 
-  getRawBody(req, { encoding: 'utf-8' }, (err, body) => {
+  getRawBody(req, { encoding: 'utf-8', limit: '1mb' }, (err, body) => {
     if (err) {
       res.status(400).send('cannot read body');
       return;
@@ -52,15 +54,16 @@ const handleWebhook = (req: NextApiRequest, res: NextApiResponse) => {
       return;
     }
 
-    if (event.type === 'call.recording_ready') {
-      processor = uploadCallRecording;
-    } else if (event.type === 'call.session_participant_joined') {
+    if (event?.type === 'call.recording_ready') {
+      // only the customer-facing site sends its recordings to Gong
+      if (getDeploymentRules().customerFacing) processor = uploadCallRecording;
+    } else if (event?.type === 'call.session_participant_joined') {
       processor = saveParticipantAsCallMember;
-    } else if (event.type === 'call.session_ended') {
+    } else if (event?.type === 'call.session_ended') {
       processor = deleteCallChatChannel;
     }
 
-    processor?.(client, event)
+    Promise.resolve(processor?.(client, event))
       .catch((processorErr) => {
         console.error('Processing webhook failed', processorErr);
       })

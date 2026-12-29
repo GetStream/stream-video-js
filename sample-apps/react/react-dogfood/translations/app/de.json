@@ -154,6 +154,8 @@
   "notification.lowCameraFrameRate.text": "Deine Kamera liefert sehr wenige Bilder, daher kann dein Video für andere ruckeln. Versuche eine andere Kamera, schließe andere Apps, die sie verwenden, oder starte deinen Browser neu.",
   "participants.admit.label": "Zulassen",
   "participants.joinRequest.text": "Jemand möchte dem Anruf beitreten",
+  "recordings.list.failed.text": "Die Dateien konnten nicht geladen werden. Bitte versuche es später erneut.",
+  "recordings.list.notAllowed.text": "Du hast keine Berechtigung, diese Dateien anzusehen.",
   "recordings.searchForm.callType.placeholder": "Anruftyp",
   "recordings.searchForm.search.label": "Suchen",
   "recordings.transcriptions.download.title": "Transkript herunterladen",
