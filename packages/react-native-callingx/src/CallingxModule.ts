@@ -2,20 +2,20 @@ import { Platform } from 'react-native';
 import NativeCallingModule from './NativeCallingx';
 import { EventManager } from './EventManager';
 import type { EventListener } from './EventManager';
-import {
-  type ICallingxModule,
-  type InfoDisplayOptions,
-  type EndCallReason,
-  type EventData,
-  type EventName,
-  type EventParams,
-  type CallingExpOptions,
-  type CallBackRequestedParams,
-  type DefaultDeviceEndpointType,
-  type AudioEndpointsSnapshot,
-  type VoipEventName,
-  type VoipEventParams,
-  type VoipEventData,
+import type {
+  AudioEndpointsSnapshot,
+  CallBackRequestedParams,
+  CallingExpOptions,
+  DefaultDeviceEndpointType,
+  EndCallReason,
+  EventData,
+  EventName,
+  EventParams,
+  ICallingxModule,
+  InfoDisplayOptions,
+  VoipEventData,
+  VoipEventName,
+  VoipEventParams,
 } from './types';
 import {
   androidEndCallReasonMap,

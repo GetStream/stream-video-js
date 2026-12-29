@@ -1,8 +1,8 @@
 import React, { type ComponentType } from 'react';
 import { type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
-import {
-  type StreamVideoParticipant,
-  type VideoTrackType,
+import type {
+  StreamVideoParticipant,
+  VideoTrackType,
 } from '@stream-io/video-client';
 import {
   ParticipantNetworkQualityIndicator as DefaultParticipantNetworkQualityIndicator,

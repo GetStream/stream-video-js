@@ -1,13 +1,14 @@
 import type { INoiseCancellation } from '@stream-io/audio-filters-web';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
   BackgroundFiltersProvider,
-  Call,
   NoiseCancellationProvider,
   StreamCall,
   useCallCustomData,
 } from '@stream-io/video-react-sdk';
 import Head from 'next/head';
-import { ComponentProps, useEffect, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { MeetingUI } from './MeetingUI';
 import { RingingCallNotification } from './Ringing/RingingCallNotification';

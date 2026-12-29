@@ -28,7 +28,6 @@ const collectFlags = async (req: NextApiRequest) => {
     flags.set(key, firstValue);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { _, $0, ...args } = await yargs().parse(req.body?.text || '');
   for (const [key, value] of Object.entries(args)) {
     flags.set(key, String(value));

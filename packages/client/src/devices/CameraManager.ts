@@ -1,13 +1,15 @@
-import { firstValueFrom, Observable } from 'rxjs';
-import { Call } from '../Call';
-import { CameraDirection, CameraManagerState } from './CameraManagerState';
+import type { Observable } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
+import type { Call } from '../Call';
+import type { CameraDirection } from './CameraManagerState';
+import { CameraManagerState } from './CameraManagerState';
 import { DeviceManager } from './DeviceManager';
 import { getVideoDevices, getVideoStream } from './devices';
-import { VideoSettingsResponse } from '../gen/coordinator';
+import type { VideoSettingsResponse } from '../gen/coordinator';
 import { TrackType } from '../gen/video/sfu/models/models';
 import { isMobile } from '../helpers/compatibility';
 import { isReactNative } from '../helpers/platforms';
-import { DevicePersistenceOptions } from './devicePersistence';
+import type { DevicePersistenceOptions } from './devicePersistence';
 
 export class CameraManager extends DeviceManager<CameraManagerState> {
   private targetResolution = {

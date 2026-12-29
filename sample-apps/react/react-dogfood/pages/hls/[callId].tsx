@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   HlsVideo,
   LivestreamLayout,
@@ -13,6 +13,7 @@ import {
   useHlsPlaybackState,
   usePlaybackType,
 } from '@stream-io/video-react-sdk';
+import { createSessionTokenProvider } from '../../helpers/sessionToken';
 import {
   getServerSideCredentialsPropsWithOptions,
   type ServerSideCredentialsProps,
@@ -23,7 +24,7 @@ import {
  * backend grants: HLS or WebRTC. Use `?user_id=…` to join as another user.
  */
 export default function HlsViewerPage(props: ServerSideCredentialsProps) {
-  const { apiKey, user, userToken } = props;
+  const { apiKey, user, userToken, tokenEnvironment } = props;
   const router = useRouter();
   const callId = router.query.callId as string;
   const callType = (router.query.type as string) || 'livestream';
@@ -35,6 +36,7 @@ export default function HlsViewerPage(props: ServerSideCredentialsProps) {
       apiKey,
       user: { id: user.id!, name: user.name },
       token: userToken,
+      tokenProvider: createSessionTokenProvider(user.id!, tokenEnvironment),
     });
     const _call = _client.call(callType, callId);
     setClient(_client);
@@ -50,7 +52,7 @@ export default function HlsViewerPage(props: ServerSideCredentialsProps) {
         .catch(() => {})
         .finally(() => _client.disconnectUser());
     };
-  }, [apiKey, user, userToken, callType, callId]);
+  }, [apiKey, user, userToken, tokenEnvironment, callType, callId]);
 
   if (!client || !call) return null;
 

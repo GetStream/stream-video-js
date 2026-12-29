@@ -154,6 +154,8 @@
   "notification.lowCameraFrameRate.text": "Tu cámara envía muy pocos fotogramas, por lo que tu video puede verse entrecortado para los demás. Prueba con otra cámara, cierra otras aplicaciones que la usen o reinicia tu navegador.",
   "participants.admit.label": "Admitir",
   "participants.joinRequest.text": "Alguien quiere unirse a la llamada",
+  "recordings.list.failed.text": "No se pudieron cargar los archivos. Inténtalo de nuevo más tarde.",
+  "recordings.list.notAllowed.text": "No tienes permiso para ver estos archivos.",
   "recordings.searchForm.callType.placeholder": "Tipo de llamada",
   "recordings.searchForm.search.label": "Buscar",
   "recordings.transcriptions.download.title": "Descargar la transcripción",

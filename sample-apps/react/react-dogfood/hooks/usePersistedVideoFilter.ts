@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { useBackgroundFilters } from '@stream-io/video-react-sdk';
-import {
+import type {
   BackgroundBlurLevel,
   BackgroundFilter,
 } from '@stream-io/video-filters-web';
-import { useSettings, SegmentationModel } from '../context/SettingsContext';
+import type { SegmentationModel } from '../context/SettingsContext';
+import { useSettings } from '../context/SettingsContext';
 
 const SEGMENTATION_MODEL_URLS: Record<SegmentationModel, string> = {
   selfie_segmenter_landscape:

@@ -1,10 +1,11 @@
 import { CallingState } from '@stream-io/video-client';
 import { useCall, useCallCallingState } from '@stream-io/video-react-bindings';
-import React, { useRef } from 'react';
+import type React from 'react';
+import { useRef } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import {
-  CallContent as DefaultCallContent,
   type CallContentProps,
+  CallContent as DefaultCallContent,
 } from '../CallContent';
 import {
   IncomingCall as DefaultIncomingCall,
@@ -15,12 +16,12 @@ import {
   type OutgoingCallProps,
 } from './OutgoingCall';
 import {
-  CallLeftIndicator as DefaultCallLeftIndicator,
   type CallLeftIndicatorProps,
+  CallLeftIndicator as DefaultCallLeftIndicator,
 } from './CallLeftIndicator';
 import {
-  CallPreparingIndicator as DefaultCallPreparingIndicator,
   type CallPreparingIndicatorProps,
+  CallPreparingIndicator as DefaultCallPreparingIndicator,
 } from './CallPreparingIndicator';
 import { useTheme } from '../../../contexts';
 import type { Insets } from '../../../theme/types';
@@ -116,7 +117,7 @@ const RingingCallPanel = ({
         );
   }
 
-  if (callingState == CallingState.LEFT) {
+  if (callingState === CallingState.LEFT) {
     return (
       CallLeftIndicator && (
         <CallLeftIndicator onBackPress={onBackPress} style={insetStyle} />

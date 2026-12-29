@@ -1,15 +1,19 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import type { NextAuthOptions, Profile } from 'next-auth';
 import NextAuth from 'next-auth';
-import GoogleProvider, { GoogleProfile } from 'next-auth/providers/google';
+import type { JWT } from 'next-auth/jwt';
+import type { GoogleProfile } from 'next-auth/providers/google';
+import GoogleProvider from 'next-auth/providers/google';
 import {
   getRandomName,
   getUserIdFromEmail,
   toDisplayName,
 } from '../../../lib/names';
 import { userId } from '../../../lib/idGenerators';
-import { CredentialsConfig } from 'next-auth/providers/credentials';
-import { Provider } from 'next-auth/providers/index';
+import { getDeploymentRules } from '../../../lib/deployments';
+import { isStaffOnlyDeployment } from '../../../lib/tokenPolicy';
+import type { CredentialsConfig } from 'next-auth/providers/credentials';
+import type { Provider } from 'next-auth/providers/index';
 
 /**
  * A custom provider that allows users to sign in with Stream Demo Account.
@@ -32,31 +36,32 @@ const StreamDemoAccountProvider: CredentialsConfig = {
 
 /**
  * New guests without a saved name get a random one once, so it stays the same
- * on every page load. pronto-sales guests are customers and type their own.
+ * on every page load. Customers type their own.
  */
-const defaultGuestName = () =>
-  environment === 'pronto-sales' ? undefined : getRandomName();
+const defaultGuestName = () => (customerFacing ? undefined : getRandomName());
 
 const environment = (process.env.NEXT_PUBLIC_APP_ENVIRONMENT as string) || null;
-const isProntoEnvironment =
-  environment === 'pronto' || environment === 'pronto-sales';
+const { customerFacing, googleSignIn } = getDeploymentRules();
+
+const isGuestSignInAllowed = !isStaffOnlyDeployment();
 
 /**
- * Pronto (pronto and pronto-staging) production deployments let people choose
- * between Google and the demo account instead of signing in with the demo
- * account automatically. Previews and local dev keep the automatic sign-in, as
- * Google needs a pre-registered redirect URI.
+ * How long employees stay signed in, in seconds. Using the app does not extend
+ * it, so people who lost their Google account also lose access here.
  */
-export const signsInAutomatically = !(
-  environment === 'pronto' && process.env.VERCEL_ENV === 'production'
-);
+const staffSessionValidityInSeconds = 7 * 24 * 60 * 60;
+
+const nowInSeconds = () => Math.floor(Date.now() / 1000);
+
+const isStaffSessionExpired = ({ stream, signedInAt = 0 }: JWT) =>
+  stream && nowInSeconds() - signedInAt > staffSessionValidityInSeconds;
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export const authOptions: NextAuthOptions = {
   providers: [
-    StreamDemoAccountProvider,
-    isProntoEnvironment &&
+    isGuestSignInAllowed && StreamDemoAccountProvider,
+    googleSignIn &&
       GoogleProvider({
         clientId: process.env.GOOGLE_CLIENT_ID!,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
@@ -64,10 +69,13 @@ export const authOptions: NextAuthOptions = {
   ].filter(Boolean) as Provider[],
   callbacks: {
     async signIn({ account, profile }) {
-      if (isProntoEnvironment && account?.provider === 'google' && profile) {
+      if (googleSignIn && account?.provider === 'google' && profile) {
         return isVerifiedStreamEmployee('google', profile);
       }
-      return account?.provider === StreamDemoAccountProvider.id;
+      return (
+        isGuestSignInAllowed &&
+        account?.provider === StreamDemoAccountProvider.id
+      );
     },
     async redirect({ baseUrl, url }) {
       // when running the demo on Vercel, we need to patch the baseUrl
@@ -83,6 +91,7 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, account, profile, trigger, session }) {
       if (account && profile) {
         token.stream = isVerifiedStreamEmployee(account.provider, profile);
+        token.signedInAt = nowInSeconds();
       }
       // demo account users pick their name in the lobby, Google users keep theirs
       if (trigger === 'update' && !token.stream) {
@@ -92,6 +101,8 @@ export const authOptions: NextAuthOptions = {
       return token;
     },
     async session({ token, session }) {
+      // a session without a user counts as signed out, see lib/session.ts
+      if (isStaffSessionExpired(token)) return { ...session, user: undefined };
       if (session.user) {
         // next-auth builds `session` from the token as it was before an update
         if (token.name) session.user.name = token.name;
@@ -129,7 +140,8 @@ const firstHeaderValue = (header: string | string[] | undefined) => {
  * URL from the incoming request keeps post-login callbacks on the host the
  * user is actually browsing instead of bouncing them to that canonical domain.
  * Google sign-in still needs `NEXTAUTH_URL`, as its `redirect_uri` has to match
- * a pre-registered one, so previews are limited to the demo account login.
+ * a pre-registered one, so previews are limited to the demo account login, and
+ * nobody can sign in to previews of staff-only deployments.
  */
 const detectPreviewBaseUrl = (req: NextApiRequest) => {
   if (process.env.VERCEL_ENV !== 'preview') return undefined;
@@ -161,6 +173,7 @@ const isVerifiedStreamEmployee = (
   if (provider !== 'google' || !profile) return false;
   const googleProfile = profile as GoogleProfile;
   return (
+    googleProfile.hd === 'getstream.io' &&
     googleProfile.email_verified &&
     googleProfile.email.endsWith('@getstream.io')
   );

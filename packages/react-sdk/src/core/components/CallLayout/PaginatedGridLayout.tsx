@@ -1,20 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useCall } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
-import { StreamVideoParticipant } from '@stream-io/video-client';
+import type { StreamVideoParticipant } from '@stream-io/video-client';
 import clsx from 'clsx';
 
-import {
-  DefaultParticipantViewUI,
-  ParticipantView,
-  ParticipantViewProps,
-} from '../ParticipantView';
+import type { ParticipantViewProps } from '../ParticipantView';
+import { DefaultParticipantViewUI, ParticipantView } from '../ParticipantView';
 import { ParticipantsAudio } from '../Audio';
 import { IconButton } from '../../../components';
 import { chunk } from '../../../utilities';
+import type { ParticipantFilter, ParticipantPredicate } from './hooks';
 import {
-  ParticipantFilter,
-  ParticipantPredicate,
   useFilteredParticipants,
   usePaginatedLayoutSortPreset,
   useRawRemoteParticipants,

@@ -1,69 +1,34 @@
 import clsx from 'clsx';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { GetServerSideProps } from 'next/types';
-import {
-  ChangeEventHandler,
-  KeyboardEventHandler,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import type { GetServerSideProps } from 'next/types';
+import type { ChangeEventHandler, KeyboardEventHandler } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import {
-  Icon,
-  StreamVideo,
-  StreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import { Icon, StreamVideo } from '@stream-io/video-react-sdk';
 
 import { DefaultAppHeader } from '../components/DefaultAppHeader';
 import {
-  useAppEnvironment,
   useIsDemoEnvironment,
   useIsRestrictedEnvironment,
 } from '../context/AppEnvironmentContext';
 import { useSettings } from '../context/SettingsContext';
-import { getClient } from '../helpers/client';
-import {
-  getServerSideCredentialsProps,
-  ServerSideCredentialsProps,
-} from '../lib/getServerSideCredentialsProps';
+import { useAppClient } from '../hooks/useAppClient';
+import { getCoordinatorUrl } from '../lib/coordinatorUrl';
+import type { ServerSideCredentialsProps } from '../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsProps } from '../lib/getServerSideCredentialsProps';
 import { meetingId } from '../lib/idGenerators';
 import { appTranslations as translations } from '../translations';
 import { RingingCallNotification } from '../components/Ringing/RingingCallNotification';
 import { useAppI18n } from '../hooks/useAppI18n';
 
-export default function Home({
-  apiKey,
-  user,
-  userToken,
-}: ServerSideCredentialsProps) {
+export default function Home(props: ServerSideCredentialsProps) {
   const {
     settings: { language },
   } = useSettings();
-  const [client, setClient] = useState<StreamVideoClient>();
-  const environment = useAppEnvironment();
-
   const router = useRouter();
-  const useLocalCoordinator = router.query['use_local_coordinator'] === 'true';
-  const coordinatorUrl = useLocalCoordinator
-    ? 'http://localhost:3030'
-    : (router.query['coordinator_url'] as string | undefined);
-
-  useEffect(() => {
-    const _client = getClient(
-      { apiKey, user, userToken, coordinatorUrl },
-      environment,
-    );
-    setClient(_client);
-    window.client = _client;
-
-    return () => {
-      setClient(undefined);
-      window.client = undefined;
-    };
-  }, [apiKey, coordinatorUrl, environment, user, userToken]);
+  const coordinatorUrl = getCoordinatorUrl(router.query);
+  const client = useAppClient({ ...props, coordinatorUrl });
 
   if (!client) {
     return null;

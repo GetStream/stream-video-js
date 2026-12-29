@@ -1,13 +1,23 @@
 import { useConnectedUser } from '@stream-io/video-react-sdk';
-import { createContext, PropsWithChildren, useContext } from 'react';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext } from 'react';
+import { getDeploymentRules } from '../lib/deployments';
 import type { AppEnvironment } from '../lib/environmentConfig';
 
-const environmentOverride =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('environment');
+/**
+ * The environment of this deployment, or the one from `?environment=`, which
+ * customer-facing deployments ignore.
+ */
+export const resolveAppEnvironment = (search: string): AppEnvironment => {
+  const override = getDeploymentRules().customerFacing
+    ? undefined
+    : new URLSearchParams(search).get('environment');
+  return override || process.env.NEXT_PUBLIC_APP_ENVIRONMENT || 'demo';
+};
 
-const environment: AppEnvironment =
-  environmentOverride || process.env.NEXT_PUBLIC_APP_ENVIRONMENT || 'demo';
+const environment = resolveAppEnvironment(
+  typeof window === 'undefined' ? '' : window.location.search,
+);
 
 const AppEnvironmentContext = createContext(environment);
 

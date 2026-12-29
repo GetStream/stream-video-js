@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCall } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../../i18n';
 import { useTheme } from '../../../contexts';
-import { ListRecordingsResponse } from '@stream-io/video-client';
+import type { ListRecordingsResponse } from '@stream-io/video-client';
 import {
   FlatList,
   Linking,

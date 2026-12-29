@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StreamVideoClient } from '../StreamVideoClient';
 import 'dotenv/config';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
-import { User } from '../coordinator/connection/types';
+import type { User } from '../coordinator/connection/types';
 import { StreamClient } from '@stream-io/node-sdk';
-import { ConnectedEvent } from '../gen/coordinator';
+import type { ConnectedEvent } from '../gen/coordinator';
 
 const apiKey = process.env.STREAM_API_KEY!;
 const secret = process.env.STREAM_SECRET!;

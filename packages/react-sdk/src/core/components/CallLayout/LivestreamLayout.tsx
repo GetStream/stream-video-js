@@ -1,20 +1,15 @@
 import clsx from 'clsx';
-import {
-  ComponentType,
-  ReactElement,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react';
+import type { ComponentType, ReactElement } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   useCall,
-  useParticipants,
-  useHasOngoingScreenShare,
-  useParticipantCount,
-  useCallStartsAt,
-  useSpeakerState,
-  useIsCallLive,
   useCallSession,
+  useCallStartsAt,
+  useHasOngoingScreenShare,
+  useIsCallLive,
+  useParticipantCount,
+  useParticipants,
+  useSpeakerState,
 } from '@stream-io/video-react-bindings';
 import {
   convertTimestampToDate,

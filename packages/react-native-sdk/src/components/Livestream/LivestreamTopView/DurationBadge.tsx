@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DurationIndicator } from '../../utility/DurationIndicator';
 import { useCall, useCallSession } from '@stream-io/video-react-bindings';
 import {
-  convertTimestampToDate,
   type CallSessionResponse,
+  convertTimestampToDate,
   type StreamCallEvent,
 } from '@stream-io/video-client';
 

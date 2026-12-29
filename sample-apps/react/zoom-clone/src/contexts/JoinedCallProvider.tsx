@@ -1,5 +1,6 @@
-import { createContext, PropsWithChildren, useContext, useState } from 'react';
-import { Call } from '@stream-io/video-react-sdk';
+import type { PropsWithChildren } from 'react';
+import { createContext, useContext, useState } from 'react';
+import type { Call } from '@stream-io/video-react-sdk';
 
 type JoinedCallContextValue = {
   joinedCall?: Call;

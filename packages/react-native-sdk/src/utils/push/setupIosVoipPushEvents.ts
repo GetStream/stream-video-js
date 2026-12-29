@@ -2,7 +2,7 @@
 
 import { Platform } from 'react-native';
 import { onVoipNotificationReceived } from './internal/ios';
-import { StreamVideoConfig } from '../StreamVideoRN/types';
+import type { StreamVideoConfig } from '../StreamVideoRN/types';
 import { videoLoggerSystem } from '@stream-io/video-client';
 import { getCallingxLib } from './libs';
 

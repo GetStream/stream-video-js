@@ -1,7 +1,7 @@
-import { Dispatcher } from '../rtc';
-import { Call } from '../Call';
-import { CallState } from '../store';
-import { StreamVideoParticipantPatches } from '../types';
+import type { Dispatcher } from '../rtc';
+import type { Call } from '../Call';
+import type { CallState } from '../store';
+import type { StreamVideoParticipantPatches } from '../types';
 import { pushToIfMissing, removeFromIfPresent } from '../helpers/array';
 import type {
   InboundStateNotification,

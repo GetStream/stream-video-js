@@ -1,14 +1,14 @@
+import type { RemoteMessage } from '@react-native-firebase/messaging';
 import {
   getMessaging,
-  setBackgroundMessageHandler,
   onMessage,
-  RemoteMessage,
+  setBackgroundMessageHandler,
 } from '@react-native-firebase/messaging';
 import { isFirebaseStreamVideoMessage } from '@stream-io/video-react-native-sdk';
 import notifee, { AndroidImportance } from '@notifee/react-native';
 import {
-  NON_RINGING_CHANNEL_ID,
   displayNonRingingNotification,
+  NON_RINGING_CHANNEL_ID,
 } from './notificationUtils';
 
 async function handleNonRingingMessage(msg: RemoteMessage): Promise<void> {

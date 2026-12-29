@@ -1,12 +1,12 @@
+import type { StreamVideoParticipant } from '@stream-io/video-react-native-sdk';
 import {
   Avatar,
   hasAudio,
   hasVideo,
   OwnCapability,
-  StreamVideoParticipant,
   useCall,
-  useTheme,
   useHasPermissions,
+  useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { Cross } from '../assets/Cross';
 import { Mic } from '../assets/Mic';
@@ -17,7 +17,8 @@ import { Video } from '../assets/Video';
 import { VideoDisabled } from '../assets/VideoDisabled';
 import { VideoSlash } from '../assets/VideoSlash';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import React, { useCallback, useMemo } from 'react';
+import type React from 'react';
+import { useCallback, useMemo } from 'react';
 import { generateParticipantTitle } from '../utils';
 import { useAppI18n } from '../hooks/useAppI18n';
 

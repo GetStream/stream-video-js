@@ -21,13 +21,16 @@ const config: SampleAppCallConfig = JSON.parse(
   process.env.SAMPLE_APP_CALL_CONFIG || '{}',
 );
 
-// 'pronto' is a special environment that we ensure it exists
-if (!config['pronto']) {
-  config.pronto = {
-    apiKey: process.env.STREAM_API_KEY!,
-    secret: process.env.STREAM_SECRET_KEY!,
-  };
+// 'pronto' stands for the app this deployment is configured with, so its own
+// keys win over an entry in the config. See lib/tokenPolicy.ts
+const apiKey = process.env.STREAM_API_KEY;
+const secret = process.env.STREAM_SECRET_KEY;
+if (apiKey && secret) {
+  config.pronto = { ...config.pronto, apiKey, secret };
 }
+
+// only the pronto-sales deployment creates pronto-sales tokens, with its own keys
+delete config['pronto-sales'];
 
 export const getEnvironmentConfig = (env: AppEnvironment) => {
   const appConfig = config[env];

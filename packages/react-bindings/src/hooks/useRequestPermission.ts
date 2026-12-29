@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { OwnCapability } from '@stream-io/video-client';
+import type { OwnCapability } from '@stream-io/video-client';
 import { useCall } from '../contexts';
 import { useHasPermissions } from './callStateHooks';
 

@@ -1,4 +1,3 @@
-import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useHlsPlaybackState } from '@stream-io/video-react-bindings';
 import { useTheme } from '../../../contexts';

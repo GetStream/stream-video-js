@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   hasScreenShare,
   type StreamVideoParticipant,
@@ -11,15 +11,15 @@ import { StyleSheet, View } from 'react-native';
 import { debounceTime } from 'rxjs';
 import { ComponentTestIds } from '../../../constants/TestIds';
 import {
-  CallParticipantsList as DefaultCallParticipantsList,
   type CallParticipantsListComponentProps,
+  CallParticipantsList as DefaultCallParticipantsList,
 } from '../CallParticipantsList/CallParticipantsList';
 import {
   ParticipantView as DefaultParticipantView,
   type ParticipantViewComponentProps,
 } from '../../Participant';
 import { useTheme } from '../../../contexts/ThemeContext';
-import { type CallContentProps } from '../CallContent';
+import type { CallContentProps } from '../CallContent';
 import { useIsInPiPMode } from '../../../hooks/useIsInPiPMode';
 
 /**

@@ -1,12 +1,15 @@
+import type { PropsWithChildren } from 'react';
 import {
   createContext,
-  PropsWithChildren,
   useCallback,
   useContext,
   useEffect,
   useState,
 } from 'react';
-import { StreamVideoClient, TokenProvider } from '@stream-io/video-react-sdk';
+import type {
+  StreamVideoClient,
+  TokenProvider,
+} from '@stream-io/video-react-sdk';
 import { SESSION_STORAGE_USER_KEY } from '../utils/constants';
 import { getURLCredentials } from '../utils/getURLCredentials';
 import { noop } from '../utils/noop';
@@ -14,22 +17,23 @@ import type { User } from '../types';
 import { getSelectedUser, storeUser } from '../utils/user';
 
 const envApiKey = import.meta.env.VITE_STREAM_API_KEY as string | undefined;
+const environment =
+  (import.meta.env.VITE_STREAM_ENVIRONMENT as string | undefined) || 'demo';
 const tokenProviderURL =
   (import.meta.env.VITE_TOKEN_PROVIDER_URL as string | undefined) ||
   'https://pronto.getstream.io/api/auth/create-token';
 
-/**
- * Targets an explicit API key when one is configured, otherwise the token
- * endpoint's demo environment (whose API key it returns).
- */
-const tokenProviderEndpoint = (explicitApiKey: string | undefined) => {
+const fetchAuthDetails = async (
+  userId: string,
+  explicitApiKey: string | undefined,
+) => {
   const url = new URL(tokenProviderURL);
-  if (explicitApiKey) {
-    url.searchParams.set('api_key', explicitApiKey);
-  } else {
-    url.searchParams.set('environment', 'demo');
-  }
-  return url;
+  url.searchParams.set('user_id', userId);
+  url.searchParams.set('environment', environment);
+  // only for custom token providers, `create-token` ignores it
+  if (explicitApiKey) url.searchParams.set('api_key', explicitApiKey);
+  const response = await fetch(url);
+  return (await response.json()) as { apiKey?: string; token: string };
 };
 
 export interface UserState {
@@ -54,15 +58,10 @@ export const UserContextProvider = ({ children }: PropsWithChildren) => {
   const urlCredentials = getURLCredentials();
   const explicitApiKey = urlCredentials.api_key || envApiKey;
   const token = urlCredentials.token;
-  const [apiKey, setApiKey] = useState(explicitApiKey);
-
-  useEffect(() => {
-    if (explicitApiKey) return;
-    fetch(tokenProviderEndpoint(undefined))
-      .then((res) => res.json())
-      .then((data) => setApiKey(data.apiKey))
-      .catch((err) => console.error('Failed to resolve the demo API key', err));
-  }, [explicitApiKey]);
+  // Tokens only work with the API key they were created for, so the key comes
+  // from the token endpoint unless the URL already has a token.
+  const ownApiKey = token ? explicitApiKey : undefined;
+  const [apiKey, setApiKey] = useState(ownApiKey);
 
   const [user, setUser] = useState<User | undefined>(() => {
     const selectedUser = getSelectedUser();
@@ -70,6 +69,13 @@ export const UserContextProvider = ({ children }: PropsWithChildren) => {
     return selectedUser;
   });
   const [authInProgress, setAuthInProgress] = useState(false);
+
+  useEffect(() => {
+    if (ownApiKey || !user) return;
+    fetchAuthDetails(user.id, explicitApiKey)
+      .then((data) => setApiKey(data.apiKey ?? explicitApiKey))
+      .catch((err) => console.error('Failed to resolve the API key', err));
+  }, [explicitApiKey, ownApiKey, user]);
 
   const selectUser = useCallback((selectedUser: User) => {
     storeUser(selectedUser);
@@ -87,12 +93,8 @@ export const UserContextProvider = ({ children }: PropsWithChildren) => {
       throw new Error('User is not selected');
     }
 
-    const url = tokenProviderEndpoint(explicitApiKey);
-    url.searchParams.set('user_id', user.id);
-
     setAuthInProgress(true);
-    const response = await fetch(url.toString());
-    const data = await response.json();
+    const data = await fetchAuthDetails(user.id, explicitApiKey);
     setAuthInProgress(false);
     return data.token;
   }, [explicitApiKey, user]);

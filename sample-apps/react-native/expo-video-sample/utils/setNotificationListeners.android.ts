@@ -1,6 +1,5 @@
-import messaging, {
-  FirebaseMessagingTypes,
-} from '@react-native-firebase/messaging';
+import type { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
+import messaging from '@react-native-firebase/messaging';
 import { isFirebaseStreamVideoMessage } from '@stream-io/video-react-native-sdk';
 import {
   displayNonRingingNotification,

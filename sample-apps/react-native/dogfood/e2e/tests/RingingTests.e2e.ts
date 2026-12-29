@@ -6,8 +6,8 @@ import {
 } from '../../src/utils/ignoreRingEventsFromWebSocket';
 import { seconds } from '../support/Element';
 import {
-  assertAndroidLocked,
   assertAndroidCallServiceRunning,
+  assertAndroidLocked,
   declineFromAndroidLockScreen,
   lockAndroidScreen,
   unlockAndroidScreen,

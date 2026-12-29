@@ -8,12 +8,23 @@ import { decodeBase64 } from '../lib/base64';
 export const maxTokenValidityInSeconds: number =
   Number(process.env.MAX_TOKEN_EXP_IN_SECONDS) || 7 * 24 * 60 * 60; // 7 days
 
+/**
+ * The validity of a token created for a signed-in session, in seconds.
+ * 4 hours, or the maximum validity when that is lower.
+ */
+export const sessionTokenValidityInSeconds: number = Math.min(
+  4 * 60 * 60,
+  maxTokenValidityInSeconds,
+);
+
 export const createToken = async (
   userId: string,
   apiKey: string,
   jwtSecret: string,
   params: Partial<Record<string, string | string[]>> = {},
 ) => {
+  if (!userId.trim()) throw new Error('A token requires a user id');
+
   const client = new StreamClient(apiKey, jwtSecret);
 
   const {
@@ -38,13 +49,13 @@ export const createToken = async (
   }
 
   return client.generateUserToken({
+    ...rest,
     iss: 'https://pronto.getstream.io',
     sub: `user/${userId}`,
     user_id: userId,
     validity_in_seconds: exp
       ? parseInt(exp as string, 10)
       : maxTokenValidityInSeconds,
-    ...rest,
   });
 };
 

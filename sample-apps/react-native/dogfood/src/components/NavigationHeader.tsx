@@ -6,14 +6,14 @@ import {
   useTheme,
 } from '@stream-io/video-react-native-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 import {
   useAppGlobalStoreSetState,
   useAppGlobalStoreValue,
 } from '../contexts/AppContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { NativeStackHeaderProps } from '@react-navigation/native-stack';
+import type { NativeStackHeaderProps } from '@react-navigation/native-stack';
 import { AVATAR_SIZE } from '../constants';
 import { ButtonTestIds } from '../constants/TestIds';
 import Close from '../assets/Close';

@@ -1,8 +1,8 @@
 import {
   Avatar,
   useCall,
-  useCallCustomData,
   useCallCreatedBy,
+  useCallCustomData,
   useCallEndedAt,
 } from '@stream-io/video-react-sdk';
 import type { User } from '../../types';

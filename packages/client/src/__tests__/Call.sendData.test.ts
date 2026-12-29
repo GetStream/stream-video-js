@@ -14,7 +14,7 @@ import { ErrorFromResponse } from '../coordinator/connection/types';
 import { ClientEventReporter } from '../reporting';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { CallingState, ClientState } from '../store';
-import { StreamSfuClient } from '../StreamSfuClient';
+import type { StreamSfuClient } from '../StreamSfuClient';
 
 describe('Call.sendData', () => {
   const callId = generateUUIDv4();

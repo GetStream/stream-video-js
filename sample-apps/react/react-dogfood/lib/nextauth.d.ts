@@ -24,5 +24,7 @@ declare module 'next-auth' {
 declare module 'next-auth/jwt' {
   interface JWT {
     stream: boolean;
+    /** When a Google user signed in, in seconds since the epoch. */
+    signedInAt?: number;
   }
 }

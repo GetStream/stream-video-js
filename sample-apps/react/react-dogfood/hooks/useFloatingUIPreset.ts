@@ -1,3 +1,4 @@
+import type { UseFloatingData } from '@floating-ui/react';
 import {
   autoUpdate,
   flip,
@@ -5,7 +6,6 @@ import {
   shift,
   size,
   useFloating,
-  UseFloatingData,
 } from '@floating-ui/react';
 import { useEffect } from 'react';
 

@@ -1,6 +1,6 @@
 import withStreamVideoReactNativeSDKAndroidPermissions from '../src/withAndroidPermissions';
-import { ExpoConfig } from '@expo/config-types';
-import { ConfigProps } from '../src/common/types';
+import type { ExpoConfig } from '@expo/config-types';
+import type { ConfigProps } from '../src/common/types';
 
 describe('withStreamVideoReactNativeSDKAndroidPermissions', () => {
   it('should add specified permissions to Android config', () => {

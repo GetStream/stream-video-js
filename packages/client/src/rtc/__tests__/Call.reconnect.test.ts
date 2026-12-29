@@ -12,18 +12,20 @@ import { NegotiationError } from '../NegotiationError';
 import { ReconnectReason } from '../types';
 import {
   AudioBitrateProfile,
+  ErrorCode,
   PeerType,
   TrackType,
   WebsocketReconnectStrategy,
-  ErrorCode,
 } from '../../gen/video/sfu/models/models';
 import * as connectionUtils from '../../coordinator/connection/utils';
+import * as rtc from '..';
 import { Publisher } from '../Publisher';
 import { Subscriber } from '../Subscriber';
 import { Dispatcher } from '../Dispatcher';
 import { StreamSfuClient } from '../../StreamSfuClient';
 import { IceTrickleBuffer } from '../IceTrickleBuffer';
 import { SfuJoinError } from '../../errors';
+import { ErrorFromResponse } from '../../coordinator/connection/types';
 import { FastReconnectRejectedError } from '../../errors/FastReconnectRejectedError';
 import { settled } from '../../helpers/concurrency';
 import { promiseWithResolvers } from '../../helpers/promise';
@@ -494,8 +496,28 @@ describe('Call reconnect rejoin SFU migration hints', () => {
     token: 'token',
     ice_servers: [],
   };
+  let sfuError: Error;
+  /** A JoinCall response that places the call on an SFU whose join then fails. */
+  const placeOnFailingSfu = (edge_name: string, error: Error) => {
+    sfuError = error;
+    return {
+      credentials: {
+        ...credentials,
+        server: { ...credentials.server, edge_name },
+      },
+      stats_options: {},
+    };
+  };
 
   beforeEach(() => {
+    vi.spyOn(rtc, 'getGenericSdp').mockResolvedValue('sdp');
+    // a `function`, not an arrow: the SDK calls it with `new`
+    vi.mocked(StreamSfuClient).mockImplementation(function () {
+      return {
+        join: () => Promise.reject(sfuError),
+        close: vi.fn(),
+      } as unknown as StreamSfuClient;
+    });
     call = makeCall();
     call['credentials'] = credentials;
     call['joinCallData'] = { create: true };
@@ -507,6 +529,8 @@ describe('Call reconnect rejoin SFU migration hints', () => {
   });
 
   afterEach(() => {
+    vi.mocked(StreamSfuClient).mockReset();
+    vi.mocked(rtc.getGenericSdp).mockRestore();
     vi.clearAllMocks();
   });
 
@@ -521,7 +545,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       )
       .mockImplementation(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
-        throw new Error('rejoin failed');
+        return placeOnFailingSfu('sfu-1', new Error('rejoin failed'));
       });
 
     await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
@@ -556,7 +580,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       )
       .mockImplementationOnce(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
-        throw sfuFullError;
+        return placeOnFailingSfu('sfu-1', sfuFullError);
       })
       .mockImplementation(async (data?: unknown) => {
         doJoinRequestArgs.push(JSON.parse(JSON.stringify(data)));
@@ -597,11 +621,7 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       sent.push(clone);
       const excluded = new Set<string>(clone.migrating_from_list ?? []);
       const assigned = pool.find((s) => !excluded.has(s)) ?? pool.at(-1)!;
-      call['credentials'] = {
-        ...credentials,
-        server: { ...credentials.server, edge_name: assigned },
-      };
-      throw new Error('connect failed');
+      return placeOnFailingSfu(assigned, new Error('connect failed'));
     });
 
     await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
@@ -623,6 +643,166 @@ describe('Call reconnect rejoin SFU migration hints', () => {
       }
     }
     expect(call['joinCallData']).toEqual({ create: true });
+  });
+
+  describe('failure attribution', () => {
+    type SentJoin = { migrating_from?: string; migrating_from_list?: string[] };
+    const credentialsFor = (edge_name: string) => ({
+      ...credentials,
+      server: { ...credentials.server, edge_name },
+    });
+    const networkError = () => new TypeError('Network Error');
+    // what the coordinator returns when no SFU is left to pick
+    const noServerAvailable = () =>
+      new ErrorFromResponse({
+        message:
+          'Stream error code 101: JoinCall failed with error: "could not find any available server for this call, try again"',
+        code: 101,
+        status: 500,
+        response: {} as never,
+        unrecoverable: null,
+      });
+
+    /**
+     * Scripts one `doJoinRequest` outcome per REJOIN attempt and records the
+     * JoinCall body each attempt sent. The attempt after the script succeeds.
+     */
+    const scriptRejoins = (script: Array<() => unknown>) => {
+      const sent: SentJoin[] = [];
+      vi.spyOn(
+        call as unknown as {
+          doJoinRequest: (data?: unknown) => Promise<unknown>;
+        },
+        'doJoinRequest',
+      ).mockImplementation(async (data?: unknown) => {
+        const req: SentJoin = JSON.parse(JSON.stringify(data ?? {}));
+        sent.push(req);
+        return script[sent.length - 1]();
+      });
+      // Past the end of the script the rejoin succeeds. The stubs can't build
+      // a real SFU client, so record the request and mark the call joined.
+      const internal = call as unknown as {
+        reconnectRejoin: (joinAttempt?: object) => Promise<void>;
+      };
+      const realRejoin = internal.reconnectRejoin;
+      vi.spyOn(internal, 'reconnectRejoin').mockImplementation(async (a) => {
+        if (sent.length < script.length) return realRejoin(a);
+        sent.push(JSON.parse(JSON.stringify(call['joinCallData'] ?? {})));
+        call.state.setCallingState(CallingState.JOINED);
+      });
+      return sent;
+    };
+
+    it('does not blame an SFU for network errors and coordinator 101s (the hands-free loop)', async () => {
+      // raised budget, as an app calling setRejoinAttemptLimit would have
+      call.setRejoinAttemptLimit(1000, 3600);
+      call['credentials'] = credentialsFor('sfu-a');
+      const sent = scriptRejoins([
+        // JoinCall never reached the coordinator, twice
+        () => {
+          throw networkError();
+        },
+        () => {
+          throw networkError();
+        },
+        // the coordinator placed us on sfu-b, whose WS join failed
+        () => placeOnFailingSfu('sfu-b', new Error('CALL_NOT_FOUND')),
+        // from here on the coordinator has no server to offer
+        ...Array.from({ length: 6 }, () => () => {
+          throw noServerAvailable();
+        }),
+      ]);
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(sent).toHaveLength(10);
+      // sfu-a never failed in this reconnect, so it is never excluded, and
+      // a single failure at sfu-b is not enough to exclude it either
+      for (const req of sent) {
+        expect(req.migrating_from_list).toBeUndefined();
+        expect(req.migrating_from).toBeUndefined();
+      }
+      expect(call.leave).not.toHaveBeenCalled();
+      expect(call['joinCallData']).toEqual({ create: true });
+    });
+
+    it('drops the exclusion list when the coordinator returns 101 for it', async () => {
+      call.setRejoinAttemptLimit(1000, 3600);
+      const sfuFull = new SfuJoinError({
+        error: { code: ErrorCode.SFU_FULL, message: 'SFU is full' },
+        reconnectStrategy: WebsocketReconnectStrategy.REJOIN,
+      } as never);
+      const sent = scriptRejoins([
+        // an SFU join error excludes sfu-b straight away
+        () => placeOnFailingSfu('sfu-b', sfuFull),
+        // nothing but sfu-b is left in the geofence
+        () => {
+          throw noServerAvailable();
+        },
+        () => placeOnFailingSfu('sfu-b', sfuFull),
+        () => {
+          throw noServerAvailable();
+        },
+      ]);
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        ['sfu-b'],
+        // the 101 cleared the list: the next attempt asks without it
+        undefined,
+        ['sfu-b'],
+        undefined,
+      ]);
+      expect(call['joinCallData']).toEqual({ create: true });
+    });
+
+    it('keeps the list through a network error', async () => {
+      call.setRejoinAttemptLimit(1000, 3600);
+      const sent = scriptRejoins([
+        () => placeOnFailingSfu('sfu-b', new Error('ws join timeout')),
+        () => placeOnFailingSfu('sfu-b', new Error('ws join timeout')),
+        () => {
+          throw networkError();
+        },
+      ]);
+
+      await call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      // two failures at sfu-b exclude it; the network error that followed
+      // neither clears the list nor counts against anything
+      expect(sent.map((req) => req.migrating_from_list)).toEqual([
+        undefined,
+        undefined,
+        ['sfu-b'],
+        ['sfu-b'],
+      ]);
+    });
+
+    it('still ends the call after 10 rejoins in 120 s with the default limits', async () => {
+      const fresh = makeCall();
+      fresh['credentials'] = credentialsFor('sfu-a');
+      fresh['joinCallData'] = { create: true };
+      primeForReconnect(fresh);
+      vi.spyOn(fresh, 'leave').mockResolvedValue(undefined);
+      vi.spyOn(fresh, 'get').mockResolvedValue({} as never);
+      const doJoinRequest = vi
+        .spyOn(
+          fresh as unknown as {
+            doJoinRequest: (data?: unknown) => Promise<unknown>;
+          },
+          'doJoinRequest',
+        )
+        .mockRejectedValue(noServerAvailable());
+
+      await fresh['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+
+      expect(doJoinRequest).toHaveBeenCalledTimes(10);
+      expect(fresh.leave).toHaveBeenCalledWith({
+        message: 'rejoin_attempt_limit_exceeded',
+      });
+    });
   });
 });
 
@@ -2474,5 +2654,347 @@ describe('Call SFU session id and the unified session id', () => {
 
     expect(await sfuSessionIdOfJoin(call)).toBeUndefined();
     expect(call['unifiedSessionId']).toBe('unified-1');
+  });
+});
+
+/**
+ * FAST keeps the peer connections, so it can't resolve what a REJOIN was asked
+ * for, and the call is already JOINED while a reconnect is finishing. Neither
+ * a REJOIN nor the death of the active SFU socket may be lost meanwhile.
+ */
+describe('Call reconnect requests during a running reconnect', () => {
+  let call: Call;
+  let sfuJoin: ReturnType<typeof promiseWithResolvers<void>>;
+  let stateRefresh: ReturnType<typeof promiseWithResolvers<never>>;
+  let reconnectRejoin: ReturnType<typeof vi.fn>;
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const setHealthy = (healthy: boolean) => {
+    const peerConnection = { isHealthy: () => healthy };
+    call['publisher'] = peerConnection as unknown as Publisher;
+    call['subscriber'] = peerConnection as unknown as Subscriber;
+  };
+  const setSfuClient = () => {
+    const sfuClient = {
+      isLeaving: false,
+      isClosingClean: false,
+    } as unknown as StreamSfuClient;
+    call['sfuClient'] = sfuClient;
+    return sfuClient;
+  };
+  const finishFast = async (fast: Promise<void>) => {
+    sfuJoin.resolve();
+    stateRefresh.resolve({} as never);
+    await fast;
+    await flush();
+  };
+
+  beforeEach(() => {
+    call = makeCall();
+    vi.spyOn(connectionUtils, 'sleep').mockResolvedValue(undefined);
+    vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+    sfuJoin = promiseWithResolvers<void>();
+    stateRefresh = promiseWithResolvers<never>();
+    vi.spyOn(call, 'get').mockImplementation(() => stateRefresh.promise);
+    vi.spyOn(
+      call as unknown as { doJoin: () => Promise<void> },
+      'doJoin',
+    ).mockImplementation(async () => {
+      await sfuJoin.promise;
+      call.state.setCallingState(CallingState.JOINED);
+    });
+    reconnectRejoin = vi.fn(async () => {
+      call.state.setCallingState(CallingState.JOINED);
+    });
+    call['reconnectRejoin'] = reconnectRejoin as never;
+    primeForReconnect(call);
+    call['fastReconnectDeadlineSeconds'] = 3600;
+    setHealthy(true);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('rejoins after FAST when asked to before the call is JOINED', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    expect(call.state.callingState).toBe(CallingState.RECONNECTING);
+
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.CONNECTION_FAILED,
+    );
+    expect(reconnectRejoin).not.toHaveBeenCalled();
+
+    await finishFast(fast);
+    expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+  });
+
+  it('rejoins after FAST when asked to while the JOINED call is still settling', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    sfuJoin.resolve();
+    await flush();
+    expect(call.state.callingState).toBe(CallingState.JOINED);
+
+    // several requests for one outage must not replay the REJOIN cycle
+    for (let i = 0; i < 3; i++) {
+      await call['reconnect'](
+        WebsocketReconnectStrategy.REJOIN,
+        ReconnectReason.SFU_ERROR,
+      );
+    }
+    await finishFast(fast);
+    expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a pending ICE failure toward the unsupported-network budget', async () => {
+    call.setMaxIceFailuresWithoutConnect(1);
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.ICE_NEVER_CONNECTED,
+    );
+    await finishFast(fast);
+    expect(call.leave).toHaveBeenCalledWith({
+      message: 'webrtc_unsupported_network',
+    });
+    expect(reconnectRejoin).not.toHaveBeenCalled();
+  });
+
+  it('keeps a successful FAST when only an ICE restart failed meanwhile', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    // closing the replaced SFU client aborts the ICE restarts in flight on it
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.RESTART_ICE_FAILED,
+    );
+    await finishFast(fast);
+    expect(reconnectRejoin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ReconnectReason.CONNECTION_FAILED,
+    ReconnectReason.ICE_NEVER_CONNECTED,
+  ])(
+    'keeps a FAST that brought the peer connection back after %s',
+    async (reason) => {
+      call.setMaxIceFailuresWithoutConnect(1);
+      const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+      await flush();
+      setHealthy(false);
+      call['handleReconnectionNeeded'](
+        WebsocketReconnectStrategy.REJOIN,
+        reason,
+        PeerType.SUBSCRIBER,
+      );
+      setHealthy(true);
+      await finishFast(fast);
+      expect(reconnectRejoin).not.toHaveBeenCalled();
+      expect(call.leave).not.toHaveBeenCalled();
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+    },
+  );
+
+  it('rejoins after FAST when the failed peer connection is still unhealthy', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    setHealthy(false);
+    call['handleReconnectionNeeded'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.CONNECTION_FAILED,
+      PeerType.SUBSCRIBER,
+    );
+    await finishFast(fast);
+    expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejoins after FAST for a failed negotiation, which peer connection health does not show', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    call['handleReconnectionNeeded'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.SUBSCRIBER_NEGOTIATION_FAILED,
+      PeerType.SUBSCRIBER,
+    );
+    await finishFast(fast);
+    expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejoins as the SFU asked, also when a peer connection that failed first is back', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    call['handleReconnectionNeeded'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.CONNECTION_FAILED,
+      PeerType.SUBSCRIBER,
+    );
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.SFU_ERROR,
+    );
+    await finishFast(fast);
+    expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+    expect(call['reconnectReason']).toBe(ReconnectReason.SFU_ERROR);
+  });
+
+  describe('when FAST ends because the call went offline', () => {
+    /** Runs a FAST that asks for a REJOIN and then loses the network. */
+    const goOfflineDuringFast = async () => {
+      const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+      await flush();
+      await call['reconnect'](
+        WebsocketReconnectStrategy.REJOIN,
+        ReconnectReason.SFU_ERROR,
+      );
+      call['offlineState'].goOffline();
+      sfuJoin.reject(new Error('network lost'));
+      await flush();
+      expect(call.state.callingState).toBe(CallingState.OFFLINE);
+      return fast;
+    };
+
+    afterEach(() => {
+      call['offlineState'].dispose();
+    });
+
+    it('does not count the outage toward the disconnection timeout of the REJOIN', async () => {
+      call.setDisconnectionTimeout(30);
+      const start = Date.now();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+      const fast = goOfflineDuringFast();
+      await flush();
+      await flush();
+      now.mockReturnValue(start + 60_000);
+      reconnectRejoin.mockImplementationOnce(async () => {
+        call.state.setCallingState(CallingState.RECONNECTING);
+        throw new Error('transient');
+      });
+      call['offlineState'].handleNetworkChanged(true);
+      await fast;
+      await flush();
+      expect(reconnectRejoin).toHaveBeenCalledTimes(2);
+      expect(call.state.callingState).toBe(CallingState.JOINED);
+    });
+
+    it('rejoins once and right away when the network is back within the fast deadline', async () => {
+      const reconnectFast = vi.spyOn(
+        call as unknown as { reconnectFast: () => Promise<void> },
+        'reconnectFast',
+      );
+      const fast = goOfflineDuringFast();
+      await flush();
+      await flush();
+      expect(reconnectRejoin).not.toHaveBeenCalled();
+      call['offlineState'].handleNetworkChanged(true);
+      await fast;
+      await flush();
+      expect(reconnectFast).toHaveBeenCalledTimes(1);
+      expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+      expect(call['pendingRejoins']).toEqual([]);
+    });
+
+    it('drops the REJOIN when the call is left while offline', async () => {
+      const fast = goOfflineDuringFast();
+      await flush();
+      await flush();
+      call['leaveGeneration'] += 1;
+      call['offlineState'].dispose();
+      await fast;
+      await flush();
+      expect(reconnectRejoin).not.toHaveBeenCalled();
+      expect(call['pendingRejoins']).toEqual([]);
+    });
+  });
+
+  it('rejoins once when FAST fails and escalates on its own', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.CONNECTION_FAILED,
+    );
+    sfuJoin.reject(new FastReconnectRejectedError('not resumed'));
+    await fast;
+    await flush();
+    expect(reconnectRejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a pending REJOIN when the call is left meanwhile', async () => {
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    await call['reconnect'](
+      WebsocketReconnectStrategy.REJOIN,
+      ReconnectReason.CONNECTION_FAILED,
+    );
+    call['leaveGeneration'] += 1;
+    await finishFast(fast);
+    expect(reconnectRejoin).not.toHaveBeenCalled();
+  });
+
+  it('reconnects when the active SFU socket closes while FAST is settling', async () => {
+    const reconnectFast = vi.spyOn(
+      call as unknown as { reconnectFast: () => Promise<void> },
+      'reconnectFast',
+    );
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    sfuJoin.resolve();
+    await flush();
+    call['handleSfuSignalClose'](setSfuClient(), '1006 ');
+    expect(reconnectFast).toHaveBeenCalledTimes(1);
+
+    await finishFast(fast);
+    expect(reconnectFast).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconnects when the active SFU socket closes while REJOIN restores the tracks', async () => {
+    const restoredTracks = promiseWithResolvers<void>();
+    reconnectRejoin.mockImplementationOnce(async () => {
+      call.state.setCallingState(CallingState.JOINED);
+      await restoredTracks.promise;
+    });
+    const rejoin = call['reconnect'](WebsocketReconnectStrategy.REJOIN, 'test');
+    await flush();
+    setHealthy(false);
+    call['handleSfuSignalClose'](setSfuClient(), '1006 ');
+
+    restoredTracks.resolve();
+    await rejoin;
+    await flush();
+    expect(reconnectRejoin).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes offline right away when the socket closes without network while FAST is settling', async () => {
+    const goOffline = vi
+      .spyOn(call['offlineState'], 'goOffline')
+      .mockReturnValue(undefined);
+    const { navigator } = globalThis;
+    vi.stubGlobal('navigator', { onLine: false });
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    sfuJoin.resolve();
+    await flush();
+    const settling = call.state.callingState;
+    call['handleSfuSignalClose'](setSfuClient(), '1006 ');
+    // `unstubAllGlobals` would also remove the WebRTC mocks
+    vi.stubGlobal('navigator', navigator);
+    expect(settling).toBe(CallingState.JOINED);
+    expect(goOffline).toHaveBeenCalledTimes(1);
+    await finishFast(fast);
+  });
+
+  it('ignores the closed SFU socket when the reconnect replaced its client', async () => {
+    const reconnect = vi.spyOn(
+      call as unknown as { reconnect: () => Promise<void> },
+      'reconnect',
+    );
+    const fast = call['reconnect'](WebsocketReconnectStrategy.FAST, 'test');
+    await flush();
+    call['handleSfuSignalClose'](setSfuClient(), '1006 ');
+    setSfuClient();
+    await finishFast(fast);
+    expect(reconnect).toHaveBeenCalledTimes(1);
   });
 });

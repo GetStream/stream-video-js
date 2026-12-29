@@ -1,4 +1,4 @@
-import { Call } from '@stream-io/video-client';
+import type { Call } from '@stream-io/video-client';
 
 export const renderAudioDeviceSelector = (call: Call) => {
   const element = document.createElement('select');

@@ -1,11 +1,10 @@
-import React from 'react';
 import { OwnCapability } from '@stream-io/video-client';
 import {
   Restricted,
-  useCameraState,
   useCallSettings,
+  useCameraState,
 } from '@stream-io/video-react-bindings';
-import { Video, VideoSlash, ControlButtonIcon } from '../../../../icons';
+import { ControlButtonIcon, Video, VideoSlash } from '../../../../icons';
 import { CallControlsButton } from './CallControlsButton';
 import { ButtonTestIds } from '../../../../constants/TestIds';
 

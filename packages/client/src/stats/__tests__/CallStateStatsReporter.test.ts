@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createStatsReporter, StatsReporter } from '../CallStateStatsReporter';
+import type { StatsReporter } from '../CallStateStatsReporter';
+import { createStatsReporter } from '../CallStateStatsReporter';
 import { CallState } from '../../store';
 import type { CallStatsReport } from '../types';
 import type { Publisher, Subscriber } from '../../rtc';

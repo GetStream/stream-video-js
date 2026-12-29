@@ -1,10 +1,7 @@
-import {
-  StreamVideo,
-  StreamVideoClient,
-  User,
-} from '@stream-io/video-react-sdk';
+import type { User } from '@stream-io/video-react-sdk';
+import { StreamVideo } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { TranslationLanguage } from 'stream-chat';
 
 import { CallScope } from '../../components/CallScope';
@@ -14,13 +11,13 @@ import {
   useAppEnvironment,
 } from '../../context/AppEnvironmentContext';
 import { useSettings } from '../../context/SettingsContext';
-import { getClient } from '../../helpers/client';
+import { createSessionTokenProvider } from '../../helpers/sessionToken';
 import { useCreateStreamChatClient, useLobbyCall } from '../../hooks';
+import { useAppClient } from '../../hooks/useAppClient';
 import { useGleap } from '../../hooks/useGleap';
-import {
-  getServerSideCredentialsPropsWithOptions,
-  ServerSideCredentialsProps,
-} from '../../lib/getServerSideCredentialsProps';
+import { getCoordinatorUrl } from '../../lib/coordinatorUrl';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import { getServerSideCredentialsPropsWithOptions } from '../../lib/getServerSideCredentialsProps';
 import appTranslations from '../../translations';
 
 const CallRoom = (props: ServerSideCredentialsProps) => {
@@ -30,12 +27,9 @@ const CallRoom = (props: ServerSideCredentialsProps) => {
   } = useSettings();
   const callId = router.query['callId'] as string;
   const callType = (router.query['type'] as string) || 'default';
-  const useLocalCoordinator = router.query['use_local_coordinator'] === 'true';
-  const coordinatorUrl = useLocalCoordinator
-    ? 'http://localhost:3030'
-    : (router.query['coordinator_url'] as string | undefined);
+  const coordinatorUrl = getCoordinatorUrl(router.query);
 
-  const { apiKey, userToken, user, gleapApiKey } = props;
+  const { apiKey, userToken, tokenEnvironment, user, gleapApiKey } = props;
 
   const environment = useAppEnvironment();
 
@@ -47,24 +41,15 @@ const CallRoom = (props: ServerSideCredentialsProps) => {
     string | undefined;
   const e2eeEnabled = isE2EEEnvironment(environment) && !!initialEncryptionKey;
 
-  const [client, setClient] = useState<StreamVideoClient>();
-  useEffect(() => {
-    const _client = getClient(
-      { apiKey, user, userToken, coordinatorUrl },
-      environment,
-    );
-    setClient(_client);
-    window.client = _client;
+  const client = useAppClient({ ...props, coordinatorUrl });
 
-    return () => {
-      setClient(undefined);
-      window.client = undefined;
-    };
-  }, [apiKey, coordinatorUrl, environment, user, userToken]);
-
+  const chatTokenOrProvider = useMemo(
+    () => createSessionTokenProvider(user.id!, tokenEnvironment) ?? userToken,
+    [user.id, tokenEnvironment, userToken],
+  );
   const chatClient = useCreateStreamChatClient({
     apiKey,
-    tokenOrProvider: userToken,
+    tokenOrProvider: chatTokenOrProvider,
     userData: {
       id: '!anon',
       ...(user as Omit<User, 'type' | 'push_notifications'>),

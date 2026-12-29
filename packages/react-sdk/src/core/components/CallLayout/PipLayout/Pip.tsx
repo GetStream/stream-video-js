@@ -4,14 +4,13 @@ import { useEffect, useState } from 'react';
 
 import { hasScreenShare } from '@stream-io/video-client';
 import { Icon } from '../../../../components';
+import type { ParticipantViewProps } from '../../ParticipantView';
 import {
   DefaultParticipantViewUI,
   ParticipantView,
-  ParticipantViewProps,
 } from '../../ParticipantView';
+import type { ParticipantFilter, ParticipantPredicate } from '../hooks';
 import {
-  ParticipantFilter,
-  ParticipantPredicate,
   useFilteredParticipants,
   usePaginatedLayoutSortPreset,
 } from '../hooks';

@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   Browsers,
   DeviceSelectorVideo,
@@ -7,7 +8,6 @@ import {
   MenuToggle,
   MenuVisualType,
   SfuModels,
-  ToggleMenuButtonProps,
   useCameraState,
   useLocalParticipant,
 } from '@stream-io/video-react-sdk';

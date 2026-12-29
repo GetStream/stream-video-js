@@ -1,12 +1,13 @@
 import { BehaviorSubject, map, shareReplay } from 'rxjs';
 import { DebounceType } from '../types';
 import type { TrackSubscriptionDetails } from '../gen/video/sfu/signal_rpc/signal';
-import { TrackType, VideoDimension } from '../gen/video/sfu/models/models';
-import { CallState } from '../store';
+import type { VideoDimension } from '../gen/video/sfu/models/models';
+import { TrackType } from '../gen/video/sfu/models/models';
+import type { CallState } from '../store';
 import { getCurrentValue, setCurrentValue } from '../store/rxUtils';
 import type { StreamSfuClient } from '../StreamSfuClient';
 import { videoLoggerSystem } from '../logger';
-import { Tracer } from '../stats';
+import type { Tracer } from '../stats';
 import {
   hasScreenShare,
   hasScreenShareAudio,

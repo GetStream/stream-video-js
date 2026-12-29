@@ -1,5 +1,5 @@
+import type { Call } from '@stream-io/video-react-native-sdk';
 import {
-  Call,
   CallingState,
   RingingCallContent,
   StreamCall,

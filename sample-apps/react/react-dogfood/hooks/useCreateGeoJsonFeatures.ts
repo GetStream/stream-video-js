@@ -1,5 +1,5 @@
-import { EdgeResponse } from '@stream-io/video-react-sdk';
-import { Feature, FeatureCollection } from 'geojson';
+import type { EdgeResponse } from '@stream-io/video-react-sdk';
+import type { Feature, FeatureCollection } from 'geojson';
 
 const continents: any = {
   AF: 'Africa',
@@ -39,6 +39,6 @@ export const createGeoJsonFeatures = (
 
   return {
     type: 'FeatureCollection',
-    features: features,
+    features,
   };
 };

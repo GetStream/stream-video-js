@@ -2,49 +2,27 @@ import {
   CallRecordingListItem,
   LoadingIndicator,
   StreamVideo,
-  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
-import { useEffect, useState } from 'react';
-import {
-  CallRecordingSearchForm,
-  CallRecordingSearchResult,
-} from './CallRecordingSearchForm';
-import { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import { useState } from 'react';
+import type { CallRecordingSearchResult } from './CallRecordingSearchForm';
+import { CallRecordingSearchForm } from './CallRecordingSearchForm';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { useSettings } from '../../context/SettingsContext';
 import { appTranslations } from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';
-import { getClient } from '../../helpers/client';
-import { useAppEnvironment } from '../../context/AppEnvironmentContext';
+import { useAppClient } from '../../hooks/useAppClient';
 import { useAppI18n } from '../../hooks/useAppI18n';
+import { ListErrorHint } from '../ListErrorHint';
 import { TranscriptionDownloadList } from '../TranscriptionDownloadList';
 
-export const CallRecordingsPage = ({
-  apiKey,
-  user,
-  userToken,
-}: ServerSideCredentialsProps) => {
+export const CallRecordingsPage = (props: ServerSideCredentialsProps) => {
   const {
     settings: { language },
   } = useSettings();
   const [result, setResult] = useState<CallRecordingSearchResult | undefined>();
   const [error, setError] = useState<Error | undefined>();
   const [loading, setLoading] = useState(false);
-  const [videoClient, setVideoClient] = useState<StreamVideoClient>();
-  const environment = useAppEnvironment();
-
-  useEffect(() => {
-    const _client = getClient({ apiKey, user, userToken }, environment);
-    setVideoClient(_client);
-
-    window.client = _client;
-
-    return () => {
-      _client
-        .disconnectUser()
-        .catch((e) => console.error(`Couldn't disconnect user`, e));
-      setVideoClient(undefined);
-    };
-  }, [apiKey, environment, user, userToken]);
+  const videoClient = useAppClient(props, { disconnectOnUnmount: true });
 
   if (!videoClient) {
     return null;
@@ -78,7 +56,7 @@ export const CallRecordingsPage = ({
 };
 
 const CallRecordingSearchResults = ({
-  result: { recordings, transcriptions },
+  result: { recordings, transcriptions, recordingsError, transcriptionsError },
 }: {
   result: CallRecordingSearchResult;
 }) => {
@@ -86,20 +64,28 @@ const CallRecordingSearchResults = ({
   return (
     <>
       <div className="rd__call-recordings-page__recordings-list">
-        {recordings.length
-          ? recordings.map((recording) => (
-              <CallRecordingListItem
-                recording={recording}
-                key={recording.filename}
-              />
-            ))
-          : 'No recordings found for the call'}
+        {recordings.length ? (
+          recordings.map((recording) => (
+            <CallRecordingListItem
+              recording={recording}
+              key={recording.filename}
+            />
+          ))
+        ) : recordingsError ? (
+          <ListErrorHint error={recordingsError} />
+        ) : (
+          'No recordings found for the call'
+        )}
       </div>
-      {transcriptions.length > 0 && (
+      {(transcriptions.length > 0 || !!transcriptionsError) && (
         <>
           <h4>{t('recordings.transcriptions.title', 'Transcripts')}</h4>
           <div className="rd__call-recordings-page__recordings-list">
-            <TranscriptionDownloadList transcriptions={transcriptions} />
+            {transcriptionsError ? (
+              <ListErrorHint error={transcriptionsError} />
+            ) : (
+              <TranscriptionDownloadList transcriptions={transcriptions} />
+            )}
           </div>
         </>
       )}

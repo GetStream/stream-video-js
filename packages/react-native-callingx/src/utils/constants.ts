@@ -1,7 +1,7 @@
 import type {
+  EndCallReason,
   InternalAndroidOptions,
   InternalIOSOptions,
-  EndCallReason,
 } from '../types';
 import type { DeepRequired } from './types';
 

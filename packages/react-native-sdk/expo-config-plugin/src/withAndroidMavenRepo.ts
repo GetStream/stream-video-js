@@ -1,5 +1,5 @@
+import type { AndroidConfig } from '@expo/config-plugins';
 import {
-  AndroidConfig,
   type ConfigPlugin,
   WarningAggregator,
   withGradleProperties,

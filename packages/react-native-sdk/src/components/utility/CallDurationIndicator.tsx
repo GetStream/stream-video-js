@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { convertTimestampToDate } from '@stream-io/video-client';
 import { useCallSession } from '@stream-io/video-react-bindings';
 import { DurationIndicator } from './DurationIndicator';

@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 
+import type { ToggleMenuButtonProps } from '@stream-io/video-react-sdk';
 import {
   Browsers,
   DeviceSelectorAudioInput,
@@ -8,10 +9,9 @@ import {
   MenuToggle,
   MenuVisualType,
   SfuModels,
-  ToggleMenuButtonProps,
   useI18n,
-  useMicrophoneState,
   useLocalParticipant,
+  useMicrophoneState,
 } from '@stream-io/video-react-sdk';
 import { isMobile } from '../helpers/isMobile';
 import { useSettings } from '../context/SettingsContext';

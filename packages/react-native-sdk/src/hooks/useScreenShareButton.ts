@@ -5,11 +5,12 @@ import {
 } from '@stream-io/video-client';
 import {
   useCall,
-  useLocalParticipant,
   useCallSettings,
+  useLocalParticipant,
   useOwnCapabilities,
 } from '@stream-io/video-react-bindings';
-import React, { useEffect, useRef } from 'react';
+import type React from 'react';
+import { useEffect, useRef } from 'react';
 import { findNodeHandle, NativeModules, Platform } from 'react-native';
 import { usePrevious } from '../utils/hooks';
 import { useIsIosScreenshareBroadcastStarted } from './useIsIosScreenshareBroadcastStarted';

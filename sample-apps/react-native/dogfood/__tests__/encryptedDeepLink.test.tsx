@@ -5,9 +5,9 @@ import {
   type StreamVideoClient,
 } from '@stream-io/video-react-native-sdk';
 import {
+  deeplinkCall$,
   useDeepLinkEffect,
   useEncryptedDeepLinkEffect,
-  deeplinkCall$,
 } from '../src/hooks/useDeepLinkEffect';
 
 const mockClient = {

@@ -2,9 +2,9 @@ import { vi } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { CallingState, CallState } from '../../store';
 import { OwnCapability } from '../../gen/coordinator';
-import { Call } from '../../Call';
+import type { Call } from '../../Call';
 import { of, ReplaySubject } from 'rxjs';
-import { BrowserPermission } from '../BrowserPermission';
+import type { BrowserPermission } from '../BrowserPermission';
 import { Tracer } from '../../stats';
 
 export const mockVideoDevices = [

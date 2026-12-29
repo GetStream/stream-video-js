@@ -1,6 +1,5 @@
-import React from 'react';
 import { View } from 'react-native';
-import { type LobbyProps } from './Lobby';
+import type { LobbyProps } from './Lobby';
 import { useTheme } from '../../../contexts/ThemeContext';
 
 /**

@@ -1,4 +1,3 @@
-import React from 'react';
 import { CallingState, SfuModels } from '@stream-io/video-client';
 import { act, fireEvent, render, screen } from '../utils/RNTLTools';
 import { VideoRenderer } from '../../src/components/Participant/ParticipantView/VideoRenderer';

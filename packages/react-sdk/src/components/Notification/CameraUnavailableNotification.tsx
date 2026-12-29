@@ -1,5 +1,6 @@
-import { PropsWithChildren, useEffect, useState } from 'react';
-import { Placement } from '@floating-ui/react';
+import type { PropsWithChildren } from 'react';
+import { useEffect, useState } from 'react';
+import type { Placement } from '@floating-ui/react';
 import { useCameraState } from '@stream-io/video-react-bindings';
 import { useI18n } from '../../i18n';
 import { Notification } from './Notification';

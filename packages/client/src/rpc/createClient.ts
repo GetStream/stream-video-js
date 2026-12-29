@@ -1,14 +1,12 @@
-import {
+import type {
   MethodInfo,
   NextUnaryFn,
   RpcInterceptor,
   RpcOptions,
   UnaryCall,
 } from '@protobuf-ts/runtime-rpc';
-import {
-  TwirpFetchTransport,
-  TwirpOptions,
-} from '@protobuf-ts/twirp-transport';
+import type { TwirpOptions } from '@protobuf-ts/twirp-transport';
+import { TwirpFetchTransport } from '@protobuf-ts/twirp-transport';
 import { SignalServerClient } from '../gen/video/sfu/signal_rpc/signal.client';
 import type { Trace } from '../stats';
 import type { SfuResponseWithError } from './retryable';

@@ -1,8 +1,8 @@
 import {
-  type StreamVideoProviderProps,
   StreamVideoProvider,
+  type StreamVideoProviderProps,
 } from '@stream-io/video-react-bindings';
-import React, { type PropsWithChildren, useEffect } from 'react';
+import { type PropsWithChildren, useEffect } from 'react';
 import NetInfo from '@react-native-community/netinfo';
 import { usePushRegisterEffect } from '../hooks/push';
 import {
@@ -11,7 +11,7 @@ import {
   type UseStreami18nParams,
 } from '../i18n';
 import { type DeepPartial, StreamTheme } from '../contexts/ThemeContext';
-import { type Theme, type ThemeColorScheme } from '../theme/theme';
+import type { Theme, ThemeColorScheme } from '../theme/theme';
 import { ScreenshotIosContextProvider } from '../contexts/internal/ScreenshotIosContext';
 import BusyTonePlayer from './BusyTonePlayer';
 

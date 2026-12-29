@@ -1,35 +1,31 @@
 import type { INoiseCancellation } from '@stream-io/audio-filters-web';
+import type { Call, User, UserResponse } from '@stream-io/video-react-sdk';
 import {
   BackgroundFiltersProvider,
   Browsers,
-  Call,
   CallingState,
   NoiseCancellationProvider,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
-  User,
-  UserResponse,
   useCallCustomData,
 } from '@stream-io/video-react-sdk';
-import { GetServerSidePropsContext } from 'next';
+import type { GetServerSidePropsContext } from 'next';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MeetingUI } from '../../../components';
-import { type UserMode } from '../../../components/Lobby';
-import { useAppEnvironment } from '../../../context/AppEnvironmentContext';
+import type { UserMode } from '../../../components/Lobby';
 import { useSettings } from '../../../context/SettingsContext';
 import { getSegmentationModelUrl } from '../../../hooks';
-import { getClient } from '../../../helpers/client';
-import { createToken } from '../../../helpers/jwt';
 import { getNoiseCancellationOptions } from '../../../helpers/noiseCancellation';
+import { useAppClient } from '../../../hooks/useAppClient';
 import { useGleap } from '../../../hooks/useGleap';
+import { getAppSession, redirectToSignIn } from '../../../lib/session';
+import { isStaffOnlyDeployment } from '../../../lib/tokenPolicy';
 
 type GuestCallRoomProps = {
   user: UserResponse;
   apiKey: string;
-  token: string;
   gleapApiKey?: string;
 };
 
@@ -47,8 +43,7 @@ const HeadComponent = ({ callId }: { callId: string }) => {
 };
 
 export default function GuestCallRoom(props: GuestCallRoomProps) {
-  const { apiKey, user, token, gleapApiKey } = props;
-  const environment = useAppEnvironment();
+  const { apiKey, user, gleapApiKey } = props;
   const {
     settings: { segmentationModel, noiseCancellationModel: liveNcModel },
   } = useSettings();
@@ -61,28 +56,17 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
   const mode = (router.query['mode'] as UserMode) || 'anon';
   const guestUserId = (router.query['guest_user_id'] as string) || 'Guest';
 
-  const [client, setClient] = useState<StreamVideoClient>();
-  useEffect(() => {
-    const userToConnect: User =
+  const userToConnect = useMemo<User>(
+    () =>
       mode === 'anon'
         ? { type: 'anonymous' }
-        : { id: guestUserId, name: guestUserId, type: 'guest' };
-    const tokenToUse = mode === 'anon' ? token : undefined;
-    const _client = getClient(
-      { apiKey, user: userToConnect, userToken: tokenToUse },
-      environment,
-    );
-    setClient(_client);
-
-    window.client = _client;
-
-    return () => {
-      _client
-        .disconnectUser()
-        .catch((e) => console.error('Failed to disconnect user', e));
-      setClient(undefined);
-    };
-  }, [apiKey, environment, guestUserId, mode, token]);
+        : { id: guestUserId, name: guestUserId, type: 'guest' },
+    [guestUserId, mode],
+  );
+  const client = useAppClient(
+    { apiKey, user: userToConnect },
+    { disconnectOnUnmount: true },
+  );
 
   const [call, setCall] = useState<Call>();
   useEffect(() => {
@@ -166,11 +150,11 @@ export default function GuestCallRoom(props: GuestCallRoomProps) {
 export const getServerSideProps = async (
   context: GetServerSidePropsContext,
 ) => {
-  const callId = context.query['guestCallId'] as string;
-  const callType = (context.query['type'] as string) || 'default';
+  if (isStaffOnlyDeployment() && !(await getAppSession(context))) {
+    return redirectToSignIn(context.resolvedUrl);
+  }
 
   const apiKey = process.env.STREAM_API_KEY as string;
-  const secretKey = process.env.STREAM_SECRET_KEY as string;
   const gleapApiKey = (process.env.GLEAP_API_KEY as string | undefined) || null;
   const user: User = {
     id: `anonymous-${Math.random().toString(36).substring(2, 15)}`,
@@ -178,16 +162,9 @@ export const getServerSideProps = async (
     language: '',
   };
 
-  // anonymous user tokens must have "!anon" as the user_id
-  const token = await createToken('!anon', apiKey, secretKey, {
-    user_id: '!anon',
-    call_cids: [`${callType}:${callId}`],
-  });
-
   return {
     props: {
       user,
-      token,
       apiKey,
       gleapApiKey,
     },

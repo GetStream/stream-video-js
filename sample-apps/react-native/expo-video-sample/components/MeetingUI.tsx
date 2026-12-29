@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
+  BackgroundFiltersProvider,
   CallContent,
   CallingState,
   Lobby,
   NoiseCancellationProvider,
-  BackgroundFiltersProvider,
   useCall,
   useCallCallingState,
 } from '@stream-io/video-react-native-sdk';

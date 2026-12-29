@@ -2,7 +2,7 @@ import '../rtc/__tests__/mocks/webrtc.mocks';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StreamVideoClient } from '../StreamVideoClient';
-import { Call } from '../Call';
+import type { Call } from '../Call';
 import { CallRingPayload } from './data';
 import { settled, withoutConcurrency } from '../helpers/concurrency';
 import { getCallInitConcurrencyTag } from '../helpers/clientUtils';

@@ -1,8 +1,6 @@
 import { useCallback } from 'react';
-import {
-  MemberRequest,
-  useStreamVideoClient,
-} from '@stream-io/video-react-sdk';
+import type { MemberRequest } from '@stream-io/video-react-sdk';
+import { useStreamVideoClient } from '@stream-io/video-react-sdk';
 import { useChannel } from 'stream-chat-react';
 import { LocalPhone } from '@mui/icons-material';
 import { meetingId } from '../../utils/meetingId';

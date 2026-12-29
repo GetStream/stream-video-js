@@ -2,8 +2,8 @@ import createTheme from '@mui/material/styles/createTheme';
 import ThemeProvider from '@mui/material/styles/ThemeProvider';
 import { CallSetup } from './CallSetup';
 import { useEffect, useState } from 'react';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   StreamCall,
   StreamTheme,
   StreamVideo,

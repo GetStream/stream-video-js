@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import clsx from 'clsx';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   CallingState,
   LoadingIndicator,
   ParticipantView,
@@ -19,6 +19,7 @@ import {
   useLocalParticipant,
   useParticipantCount,
 } from '@stream-io/video-react-sdk';
+import { createSessionTokenProvider } from '../../../helpers/sessionToken';
 import {
   getServerSideCredentialsPropsWithOptions,
   type ServerSideCredentialsProps,
@@ -31,7 +32,7 @@ import {
  * when the call type's `delivery.hls_percentage` sends the viewer there.
  */
 export default function HlsHostPage(props: ServerSideCredentialsProps) {
-  const { apiKey, user, userToken } = props;
+  const { apiKey, user, userToken, tokenEnvironment } = props;
   const router = useRouter();
   const callId = router.query.callId as string;
   const callType = (router.query.type as string) || 'livestream';
@@ -43,6 +44,7 @@ export default function HlsHostPage(props: ServerSideCredentialsProps) {
       apiKey,
       user: { id: user.id!, name: user.name },
       token: userToken,
+      tokenProvider: createSessionTokenProvider(user.id!, tokenEnvironment),
     });
     const _call = _client.call(callType, callId);
     setClient(_client);
@@ -58,7 +60,7 @@ export default function HlsHostPage(props: ServerSideCredentialsProps) {
         .catch(() => {})
         .finally(() => _client.disconnectUser());
     };
-  }, [apiKey, user, userToken, callType, callId]);
+  }, [apiKey, user, userToken, tokenEnvironment, callType, callId]);
 
   if (!client || !call) return null;
 

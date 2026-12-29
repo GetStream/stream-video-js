@@ -1,7 +1,5 @@
-import {
-  DefaultVideoPlaceholder,
-  StreamVideoParticipant,
-} from '@stream-io/video-react-sdk';
+import type { StreamVideoParticipant } from '@stream-io/video-react-sdk';
+import { DefaultVideoPlaceholder } from '@stream-io/video-react-sdk';
 import { useSession } from 'next-auth/react';
 
 export const DisabledVideoPreview = () => {

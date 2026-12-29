@@ -1,11 +1,10 @@
-import React from 'react';
 import {
-  Svg,
-  Rect,
   Defs,
   LinearGradient,
-  Stop,
   type NumberProp,
+  Rect,
+  Stop,
+  Svg,
 } from 'react-native-svg';
 
 type Props = {

@@ -1,8 +1,10 @@
-import { BehaviorSubject, distinctUntilChanged, Observable } from 'rxjs';
-import { AudioBitrateProfile } from '../gen/video/sfu/models/models';
-import { DeviceManagerState, TrackDisableMode } from './DeviceManagerState';
+import type { Observable } from 'rxjs';
+import { BehaviorSubject, distinctUntilChanged } from 'rxjs';
+import type { AudioBitrateProfile } from '../gen/video/sfu/models/models';
+import type { TrackDisableMode } from './DeviceManagerState';
+import { DeviceManagerState } from './DeviceManagerState';
 import { RxUtils } from './../store';
-import { BrowserPermission } from './BrowserPermission';
+import type { BrowserPermission } from './BrowserPermission';
 
 /**
  * Base state class for High Fidelity enabled device managers.

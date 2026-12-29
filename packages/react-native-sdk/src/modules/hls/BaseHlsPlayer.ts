@@ -1,10 +1,10 @@
 import {
   HlsPlaybackError,
-  HlsStatsTracer,
   type HlsPlaybackState,
   type HlsPlayer,
   type HlsPlayerCallbacks,
   type HlsPlayerMetrics,
+  HlsStatsTracer,
 } from '@stream-io/video-client';
 
 /**

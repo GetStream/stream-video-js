@@ -1,14 +1,14 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import type { ViewStyle } from 'react-native';
 import {
   Image,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
-  View,
-  ViewStyle,
   type TextInputInstance,
   TouchableWithoutFeedback,
+  View,
 } from 'react-native';
 import {
   useAppGlobalStoreSetState,

@@ -1,7 +1,6 @@
-import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import type { CallAppBarProps } from '@stream-io/video-react-native-sdk';
 import {
-  CallAppBarProps,
   CallControlsButton,
   CallDurationIndicator,
   HangUpCallButton,

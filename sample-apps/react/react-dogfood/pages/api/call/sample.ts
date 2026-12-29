@@ -1,8 +1,8 @@
-import { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiRequest, NextApiResponse } from 'next';
 import { meetingId } from '../../../lib/idGenerators';
 import { createToken } from '../../../helpers/jwt';
 import { getRandomName } from '../../../lib/names';
-import { getEnvironmentConfig } from '../../../lib/environmentConfig';
+import { getPublicEnvironmentConfig } from '../../../lib/publicEnvironmentConfig';
 
 type CreateSampleAppCallResponse = {
   apiKey: string;
@@ -43,7 +43,8 @@ async function createSampleAppCall(req: NextApiRequest, res: NextApiResponse) {
   }
 
   const data = req.query as CreateSampleAppCallRequest;
-  const appConfig = getEnvironmentConfig(data.app_type);
+  const appConfig = getPublicEnvironmentConfig(data.app_type, res);
+  if (!appConfig) return;
 
   const userName = getRandomName();
   // Feeds tutorial needs unique user ids (we use user id as feed id)

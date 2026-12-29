@@ -1,27 +1,22 @@
+import type { Call } from '@stream-io/video-react-sdk';
 import {
-  Call,
   Notification,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { useRouter } from 'next/router';
-import {
+import type {
   ChangeEvent,
   ClipboardEvent,
   FormEvent,
   KeyboardEvent,
-  useCallback,
-  useEffect,
-  useState,
 } from 'react';
-import {
-  useAppEnvironment,
-  useIsProntoEnvironment,
-} from '../../context/AppEnvironmentContext';
+import { useCallback, useState } from 'react';
+import { useIsProntoEnvironment } from '../../context/AppEnvironmentContext';
 import { useSettings } from '../../context/SettingsContext';
-import { getClient } from '../../helpers/client';
-import { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
+import { useAppClient } from '../../hooks/useAppClient';
+import { getCoordinatorUrl } from '../../lib/coordinatorUrl';
+import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { meetingId } from '../../lib/idGenerators';
 import appTranslations from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';
@@ -39,16 +34,11 @@ function findLastIndex<T>(
   return -1;
 }
 
-export const DialerPage = ({
-  apiKey,
-  user,
-  userToken,
-}: ServerSideCredentialsProps) => {
+export const DialerPage = (props: ServerSideCredentialsProps) => {
   const {
     settings: { language },
   } = useSettings();
   const [error, setError] = useState<Error | undefined>();
-  const [videoClient, setVideoClient] = useState<StreamVideoClient>();
   const router = useRouter();
   // `call_type` and `call_id` pin the ring to one call instance, so repeated
   // rings reuse it. `type` is the name the rest of the app uses.
@@ -57,30 +47,12 @@ export const DialerPage = ({
     (router.query['type'] as string) ||
     'default';
   const pinnedCallId = router.query['call_id'] as string | undefined;
-  const useLocalCoordinator = router.query['use_local_coordinator'] === 'true';
-  const coordinatorUrl = useLocalCoordinator
-    ? 'http://localhost:3030'
-    : (router.query['coordinator_url'] as string | undefined);
+  const coordinatorUrl = getCoordinatorUrl(router.query);
+  const videoClient = useAppClient({ ...props, coordinatorUrl });
   const [userIds, setUserIds] = useState(['']);
   const [ringingCall, setRingingCall] = useState<Call | undefined>(undefined);
-  const environment = useAppEnvironment();
   const isProntoEnvironment = useIsProntoEnvironment();
   const { t } = useAppI18n();
-
-  useEffect(() => {
-    const _client = getClient(
-      { apiKey, user, userToken, coordinatorUrl },
-      environment,
-    );
-    setVideoClient(_client);
-
-    window.client = _client;
-
-    return () => {
-      setVideoClient(undefined);
-      window.client = undefined;
-    };
-  }, [apiKey, user, userToken, environment, coordinatorUrl]);
 
   const handleUserIdChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>, index: number) => {

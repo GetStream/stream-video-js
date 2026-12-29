@@ -1,12 +1,11 @@
-import React from 'react';
 import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { CallControlsButton, useCall } from '@stream-io/video-react-native-sdk';
 import { ControlButtonIcon } from '@stream-io/video-react-native-sdk/src/icons';
 import { BadgeCountIndicator } from './BadgeCountIndicator';
 import { MessageBubbles } from '../../../assets/MessageBubbles';
 import { useUnreadCount } from '../../../hooks/useUnreadCount';
-import { MeetingStackParamList } from '../../../../types';
+import type { MeetingStackParamList } from '../../../../types';
 
 /**
  * Button to open the Chat window while in the call.

@@ -1,10 +1,11 @@
+import type { MockInstance } from 'vitest';
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
   it,
-  MockInstance,
   vi,
 } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
@@ -13,9 +14,9 @@ import 'dotenv/config';
 import { StreamClient } from '@stream-io/node-sdk';
 import { generateUUIDv4 } from '../coordinator/connection/utils';
 import { CallingState } from '../store';
-import { Dispatcher } from '../rtc';
-import { Call } from '../Call';
-import { StreamVideoParticipant } from '../types';
+import type { Dispatcher } from '../rtc';
+import type { Call } from '../Call';
+import type { StreamVideoParticipant } from '../types';
 import { TrackType } from '../gen/video/sfu/models/models';
 import type { E2EEManager } from '../rtc/e2ee/E2EEManager';
 import { nowNs } from '../helpers/time';
@@ -28,6 +29,12 @@ const tokenProvider = async () =>
   serverClient.generateUserToken({ user_id: userId, role: 'user' });
 
 let client: StreamVideoClient;
+
+beforeAll(async () => {
+  // these users are added as call members but never connect, and the backend
+  // rejects calls that reference users that don't exist
+  await serverClient.upsertUsers([{ id: 'sara' }, { id: 'jack' }]);
+});
 
 beforeEach(async () => {
   client = new StreamVideoClient({

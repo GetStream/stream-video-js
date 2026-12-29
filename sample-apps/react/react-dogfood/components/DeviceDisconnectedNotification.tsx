@@ -1,11 +1,11 @@
-import { PropsWithChildren, useCallback, useEffect, useState } from 'react';
-import {
-  DeviceDisconnectedEvent,
-  Notification,
-  useCall,
-} from '@stream-io/video-react-sdk';
+import type { PropsWithChildren } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Notification, useCall } from '@stream-io/video-react-sdk';
 import { useAppI18n } from '../hooks/useAppI18n';
-import type { LooseTranslateFunction } from '@stream-io/video-react-sdk';
+import type {
+  DeviceDisconnectedEvent,
+  LooseTranslateFunction,
+} from '@stream-io/video-react-sdk';
 
 const getDeviceDisconnectedMessage = (
   kinds: Set<MediaDeviceKind>,

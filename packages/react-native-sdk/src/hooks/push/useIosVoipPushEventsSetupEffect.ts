@@ -7,7 +7,8 @@ import {
   useStreamVideoClient,
 } from '@stream-io/video-react-bindings';
 import { setPushLogoutCallback } from '../../utils/internal/pushLogoutCallback';
-import { StreamVideoClient, videoLoggerSystem } from '@stream-io/video-client';
+import type { StreamVideoClient } from '@stream-io/video-client';
+import { videoLoggerSystem } from '@stream-io/video-client';
 import { getCallingxLibIfAvailable } from '../../utils/push/libs';
 
 const logger = videoLoggerSystem.getLogger('useIosVoipPushEventsSetupEffect');

@@ -1,6 +1,6 @@
+import type { DefaultParticipantViewUIProps } from '@stream-io/video-react-sdk';
 import {
   DefaultParticipantViewUI,
-  DefaultParticipantViewUIProps,
   StreamTheme,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,

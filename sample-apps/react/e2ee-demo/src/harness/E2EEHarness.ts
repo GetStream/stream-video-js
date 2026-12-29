@@ -1,23 +1,23 @@
 import {
+  type Call,
   CallingState,
   EncryptionManager,
-  StreamVideoClient,
-  type Call,
   type EncryptionSettingsResponse,
   type KeyStateReport,
   type PerfReport,
+  StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import {
-  TOKEN_ENDPOINT,
   CALL_TYPE,
-  PARTICIPANT_NAMES,
-  PARTICIPANT_COLORS,
   MAX_PARTICIPANTS,
-  SPY_NAME,
+  PARTICIPANT_COLORS,
+  PARTICIPANT_NAMES,
   SPY_COLOR,
+  SPY_NAME,
+  TOKEN_ENDPOINT,
 } from '../config';
 import { resolveEnvironment } from './url';
-import { generateKey, toHex, parseKeyInput } from './keys';
+import { generateKey, parseKeyInput, toHex } from './keys';
 import type { SendKeyFn } from './keyTransport';
 import type {
   HarnessConfig,
