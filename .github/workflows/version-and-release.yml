@@ -80,6 +80,24 @@ jobs:
           git config user.email "<>"
           yarn release
 
+  # Pushes don't deploy pronto-sales, only this and starting the workflow by hand.
+  deploy-sample-apps:
+    name: Deploy the sample apps
+    needs: version-and-release
+    if: github.ref_name == 'main'
+    timeout-minutes: 5
+    # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
+    runs-on:
+      group: stream-public-amd64
+      labels: public-amd64-2core
+    permissions:
+      actions: write # start the deploy workflow
+    steps:
+      - name: Start the deploy workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy-react-sample-apps.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   # A job of its own, so that the SBOM tool runs without the npm publishing permission.
   sbom:
     name: Attach the SBOMs
