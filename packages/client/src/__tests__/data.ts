@@ -11,12 +11,10 @@ export const CallCreatedPayload: CallCreatedEvent = {
     current_session_id: '',
     created_by: {
       id: 'oliver_1',
-      name: 'Oliver Lazoroski',
-      image:
-        'https://lh3.googleusercontent.com/a/ACg8ocJLHHaOnen-0xmJir7r65nPKpIVnF6TTvpX0QbFSXjGa8WWF9Y=s96-c',
+      name: 'Oliver',
+      image: 'https://example.com/oliver.png',
       custom: {
-        imageUrl:
-          'https://ca.slack-edge.com/T02RM6X6B-U03HJKTMSQZ-cdf636547793-512',
+        imageUrl: 'https://example.com/oliver.png',
       },
       language: '',
       role: 'user',
@@ -26,7 +24,7 @@ export const CallCreatedPayload: CallCreatedEvent = {
       // @ts-expect-error outdated types
       banned: false,
       online: false,
-      last_active: '2025-08-12T11:50:03.973174Z',
+      last_active: '2025-08-01T00:00:00Z',
       blocked_user_ids: [],
     },
     custom: {},
@@ -243,8 +241,7 @@ export const CallCreatedPayload: CallCreatedEvent = {
       frame_recording: null,
     },
     thumbnails: {
-      image_url:
-        'https://us-east.stream-io-cdn.com/1270131/images/default/h6c44o00NeFTH6IvsGGgM/preview/thumbnail.jpg?Key-Pair-Id=APKAIHG36VEWPDULE23Q&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy1lYXN0LnN0cmVhbS1pby1jZG4uY29tLzEyNzAxMzEvaW1hZ2VzL2RlZmF1bHQvaDZjNDRvMDBOZUZUSDZJdnNHR2dNL3ByZXZpZXcvdGh1bWJuYWlsLmpwZyoiLCJDb25kaXRpb24iOnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3NTU0NDIxMTl9fX1dfQ__&Signature=ladoiTTWl8bbnSqEDswKUIQ1hbY1kVbDFuHS4mZgHBcv-L1hJ13q1UE5fKBCMbqGvrL~9AzLTYFpX2AwhX85JYRvTESHxfqqQyrSiFf9FLMmZMbi2ro-YBJOeFRE3Iz2~jVcqr~HAw26mHfcM74CMMv3cCQGBToXtYgdfUuN-snPWQidfnRGReDN6slb8mga0gufw4UoJr~WLWLc6nNYPyuYRcGMj4dghRtQiCcyfGXtuOc~Hjlnh8DTZgPY09QZlX7HwqyENfP4~qEHnMsRyZBfzqFk4mT-T~HDd3v26Ruf3clVETjdKTH4xzd2D1fpFF0Q8YjtWrS0NK1qW3pc9w__',
+      image_url: 'https://example.com/thumbnail.jpg',
     },
     join_ahead_time_seconds: 0,
     channel_cid: null,
@@ -253,11 +250,10 @@ export const CallCreatedPayload: CallCreatedEvent = {
     {
       user: {
         id: 'marcelo',
-        name: 'marcelo',
-        image:
-          'https://getstream.io/static/aaf5fb17dcfd0a3dd885f62bd21b325a/802d2/marcelo-pires.webp',
+        name: 'Marcelo',
+        image: 'https://example.com/marcelo.png',
         custom: {
-          imageUrl: 'https://getstream.io/random_png/?id=marcelo&name=marcelo',
+          imageUrl: 'https://example.com/marcelo.png',
         },
         language: '',
         role: 'user',
@@ -267,7 +263,7 @@ export const CallCreatedPayload: CallCreatedEvent = {
         // @ts-expect-error outdated types
         banned: false,
         online: false,
-        last_active: '2025-08-07T04:30:50.670932Z',
+        last_active: '2025-08-01T00:00:00Z',
         blocked_user_ids: [],
       },
       user_id: 'marcelo',
@@ -278,12 +274,10 @@ export const CallCreatedPayload: CallCreatedEvent = {
     {
       user: {
         id: 'oliver',
-        name: 'Oliver Lazoroski',
-        image:
-          'https://lh3.googleusercontent.com/a/ACg8ocJLHHaOnen-0xmJir7r65nPKpIVnF6TTvpX0QbFSXjGa8WWF9Y=s96-c',
+        name: 'Oliver',
+        image: 'https://example.com/oliver.png',
         custom: {
-          imageUrl:
-            'https://ca.slack-edge.com/T02RM6X6B-U03HJKTMSQZ-cdf636547793-512',
+          imageUrl: 'https://example.com/oliver.png',
         },
         language: '',
         role: 'user',
@@ -293,7 +287,7 @@ export const CallCreatedPayload: CallCreatedEvent = {
         // @ts-expect-error outdated types
         banned: false,
         online: false,
-        last_active: '2025-08-12T11:50:03.973174Z',
+        last_active: '2025-08-01T00:00:00Z',
         blocked_user_ids: [],
       },
       user_id: 'oliver',
@@ -317,12 +311,10 @@ export const CallRingPayload: CallRingEvent = {
     current_session_id: 'b8a44039-41f3-4570-a438-187d6df65671',
     created_by: {
       id: 'oliver_1',
-      name: 'Oliver Lazoroski',
-      image:
-        'https://lh3.googleusercontent.com/a/ACg8ocJLHHaOnen-0xmJir7r65nPKpIVnF6TTvpX0QbFSXjGa8WWF9Y=s96-c',
+      name: 'Oliver',
+      image: 'https://example.com/oliver.png',
       custom: {
-        imageUrl:
-          'https://ca.slack-edge.com/T02RM6X6B-U03HJKTMSQZ-cdf636547793-512',
+        imageUrl: 'https://example.com/oliver.png',
       },
       language: '',
       role: 'user',
@@ -332,7 +324,7 @@ export const CallRingPayload: CallRingEvent = {
       // @ts-expect-error outdated types
       banned: false,
       online: false,
-      last_active: '2025-08-12T11:50:03.973174Z',
+      last_active: '2025-08-01T00:00:00Z',
       blocked_user_ids: [],
     },
     custom: {},
@@ -563,8 +555,7 @@ export const CallRingPayload: CallRingEvent = {
       frame_recording: null,
     },
     thumbnails: {
-      image_url:
-        'https://us-east.stream-io-cdn.com/1270131/images/default/h6c44o00NeFTH6IvsGGgM/preview/thumbnail.jpg?Key-Pair-Id=APKAIHG36VEWPDULE23Q&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy1lYXN0LnN0cmVhbS1pby1jZG4uY29tLzEyNzAxMzEvaW1hZ2VzL2RlZmF1bHQvaDZjNDRvMDBOZUZUSDZJdnNHR2dNL3ByZXZpZXcvdGh1bWJuYWlsLmpwZyoiLCJDb25kaXRpb24iOnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3NTU0NDIxMTl9fX1dfQ__&Signature=ladoiTTWl8bbnSqEDswKUIQ1hbY1kVbDFuHS4mZgHBcv-L1hJ13q1UE5fKBCMbqGvrL~9AzLTYFpX2AwhX85JYRvTESHxfqqQyrSiFf9FLMmZMbi2ro-YBJOeFRE3Iz2~jVcqr~HAw26mHfcM74CMMv3cCQGBToXtYgdfUuN-snPWQidfnRGReDN6slb8mga0gufw4UoJr~WLWLc6nNYPyuYRcGMj4dghRtQiCcyfGXtuOc~Hjlnh8DTZgPY09QZlX7HwqyENfP4~qEHnMsRyZBfzqFk4mT-T~HDd3v26Ruf3clVETjdKTH4xzd2D1fpFF0Q8YjtWrS0NK1qW3pc9w__',
+      image_url: 'https://example.com/thumbnail.jpg',
     },
     join_ahead_time_seconds: 0,
     channel_cid: null,
@@ -573,11 +564,10 @@ export const CallRingPayload: CallRingEvent = {
     {
       user: {
         id: 'marcelo',
-        name: 'marcelo',
-        image:
-          'https://getstream.io/static/aaf5fb17dcfd0a3dd885f62bd21b325a/802d2/marcelo-pires.webp',
+        name: 'Marcelo',
+        image: 'https://example.com/marcelo.png',
         custom: {
-          imageUrl: 'https://getstream.io/random_png/?id=marcelo&name=marcelo',
+          imageUrl: 'https://example.com/marcelo.png',
         },
         language: '',
         role: 'user',
@@ -587,7 +577,7 @@ export const CallRingPayload: CallRingEvent = {
         // @ts-expect-error outdated types
         banned: false,
         online: false,
-        last_active: '2025-08-07T04:30:50.670932Z',
+        last_active: '2025-08-01T00:00:00Z',
         blocked_user_ids: [],
       },
       user_id: 'marcelo',
@@ -598,12 +588,10 @@ export const CallRingPayload: CallRingEvent = {
   ],
   user: {
     id: 'oliver',
-    name: 'Oliver Lazoroski',
-    image:
-      'https://lh3.googleusercontent.com/a/ACg8ocJLHHaOnen-0xmJir7r65nPKpIVnF6TTvpX0QbFSXjGa8WWF9Y=s96-c',
+    name: 'Oliver',
+    image: 'https://example.com/oliver.png',
     custom: {
-      imageUrl:
-        'https://ca.slack-edge.com/T02RM6X6B-U03HJKTMSQZ-cdf636547793-512',
+      imageUrl: 'https://example.com/oliver.png',
     },
     language: '',
     role: 'user',
@@ -613,7 +601,7 @@ export const CallRingPayload: CallRingEvent = {
     // @ts-expect-error outdated types
     banned: false,
     online: false,
-    last_active: '2025-08-12T11:50:03.973174Z',
+    last_active: '2025-08-01T00:00:00Z',
     blocked_user_ids: [],
   },
   video: false,
