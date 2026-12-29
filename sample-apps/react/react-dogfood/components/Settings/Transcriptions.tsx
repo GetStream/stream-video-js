@@ -12,6 +12,7 @@ import {
   useIsCallTranscribingInProgress,
 } from '@stream-io/video-react-sdk';
 import { StatCard, StatCardGrid, StatCardTag } from '../StatCard';
+import { ListErrorHint } from '../ListErrorHint';
 import { TranscriptionDownloadList } from '../TranscriptionDownloadList';
 import { useAppI18n } from '../../hooks/useAppI18n';
 import type {
@@ -196,6 +197,7 @@ const TranscriptionDownloads = () => {
   const call = useCall();
   const { t } = useAppI18n();
   const [transcriptions, setTranscriptions] = useState<CallTranscription[]>([]);
+  const [error, setError] = useState<unknown>();
 
   useEffect(() => {
     if (!call) return;
@@ -206,8 +208,14 @@ const TranscriptionDownloads = () => {
       ]);
     call
       .listTranscriptions()
-      .then(({ transcriptions: listed }) => addTranscriptions(listed))
-      .catch((err) => console.warn('Failed to list transcriptions', err));
+      .then(({ transcriptions: listed }) => {
+        addTranscriptions(listed);
+        setError(undefined);
+      })
+      .catch((err) => {
+        console.warn('Failed to list transcriptions', err);
+        setError(err);
+      });
     return call.on('call.transcription_ready', (e) =>
       addTranscriptions([e.call_transcription]),
     );
@@ -218,6 +226,8 @@ const TranscriptionDownloads = () => {
       <h4>{t('recordings.transcriptions.title', 'Transcripts')}</h4>
       {transcriptions.length ? (
         <TranscriptionDownloadList transcriptions={transcriptions} />
+      ) : error ? (
+        <ListErrorHint error={error} />
       ) : (
         <p className="rd__transcriptions__hint">
           {t(

@@ -1,6 +1,5 @@
 import { Icon, LoadingIndicator } from '@stream-io/video-react-sdk';
 import type { GetServerSidePropsContext } from 'next';
-import { getServerSession } from 'next-auth';
 import { signIn } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect } from 'react';
@@ -10,7 +9,9 @@ import {
 } from '../../context/AppEnvironmentContext';
 import { getSavedDisplayName } from '../../hooks/useSavedDisplayName';
 
-import { authOptions, signsInAutomatically } from '../api/auth/[...nextauth]';
+import { getAppSession, hasExpiredStaffSession } from '../../lib/session';
+import { isAutomaticGuestSignInAllowed } from '../../lib/tokenPolicy';
+import { authOptions } from '../api/auth/[...nextauth]';
 import clsx from 'clsx';
 import { useAppI18n } from '../../hooks/useAppI18n';
 
@@ -152,7 +153,7 @@ const GuestLoginItem = (props: { callbackUrl: string }) => {
 };
 
 export async function getServerSideProps(context: GetServerSidePropsContext) {
-  const session = await getServerSession(context.req, context.res, authOptions);
+  const session = await getAppSession(context);
   if (session) {
     const { query } = context;
     const params = new URLSearchParams(query as Record<string, string>);
@@ -175,7 +176,9 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
   return {
     props: {
       providers,
-      autoSignInAllowed: signsInAutomatically,
+      autoSignInAllowed:
+        isAutomaticGuestSignInAllowed() &&
+        !(await hasExpiredStaffSession(context)),
     },
   };
 }

@@ -116,9 +116,10 @@ Releases are **not** automatic. Run the `Version and release` workflow manually
 - Deploy documentation to the [production site](https://getstream.io/video/docs/). An exception is the Node.js documentation, which needs to be deployed separately ([see Client section](#client) for more details).
 - Trigger a sample-app deploy on the same branch. Whether an app reaches
   production depends on its `production-branch` in
-  `.github/workflows/deploy-react-sample-apps.yml`: pronto and pronto-staging
-  deploy from `main` so they dogfood v2, and the public-facing demos deploy from
-  `release-v1` so they stay on v1. Every other ref gets a preview deployment.
+  `.github/workflows/deploy-react-sample-apps.yml`: pronto, pronto-staging and
+  the video demo deploy from `main` on every push, and pronto-sales after a
+  release from `main`. The other sample apps deploy from `release-v1`, so they
+  stay on v1. Every other ref gets a preview deployment.
 
 App-store releases of the React Native dogfood app run only from `release-v1`,
 since the app builds the SDKs from workspace source and store builds must ship

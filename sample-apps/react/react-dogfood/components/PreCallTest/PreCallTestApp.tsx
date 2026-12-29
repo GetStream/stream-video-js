@@ -4,38 +4,19 @@ import {
   StreamCall,
   StreamTheme,
   StreamVideo,
-  type StreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { useSettings } from '../../context/SettingsContext';
 import { PreCallTest } from './PreCallTest';
-import { useAppEnvironment } from '../../context/AppEnvironmentContext';
-import { getClient } from '../../helpers/client';
+import { useAppClient } from '../../hooks/useAppClient';
 import { meetingId } from '../../lib/idGenerators';
 import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 
-export const PreCallTestApp = ({
-  apiKey,
-  user,
-  userToken,
-}: ServerSideCredentialsProps) => {
-  const environment = useAppEnvironment();
-  const [client, setClient] = useState<StreamVideoClient>();
+export const PreCallTestApp = (props: ServerSideCredentialsProps) => {
+  const client = useAppClient(props, { disconnectOnUnmount: true });
   const [call, setCall] = useState<Call>();
   const {
     settings: { themeMode },
   } = useSettings();
-
-  useEffect(() => {
-    const _client = getClient({ apiKey, user, userToken }, environment);
-    setClient(_client);
-
-    return () => {
-      setClient(undefined);
-      _client
-        .disconnectUser()
-        .catch((e) => console.error('Failed to disconnect user', e));
-    };
-  }, [apiKey, user, userToken, environment]);
 
   useEffect(() => {
     if (!client) return;
