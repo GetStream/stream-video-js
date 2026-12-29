@@ -120,6 +120,12 @@ jobs:
       - name: Select XCode version
         run: sudo xcode-select --switch /Applications/Xcode_27.2.app
 
+      - name: Test iOS call audio policy
+        working-directory: packages/react-native-sdk
+        run: |
+          swiftc ios/CallAudioSessionPolicy.swift __tests__/ios/CallAudioSessionPolicyTests.swift -o "$RUNNER_TEMP/CallAudioSessionPolicyTests"
+          "$RUNNER_TEMP/CallAudioSessionPolicyTests"
+
       - uses: ./.github/actions/rn-bootstrap
         timeout-minutes: 20
         env:

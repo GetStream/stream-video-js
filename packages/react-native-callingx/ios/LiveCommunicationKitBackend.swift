@@ -379,6 +379,7 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         }
 
         call.markEnded()
+        AudioSessionManager.shared.endScreenShareAudio(for: call.uuid)
 
         reportConversationEnded(
             .conversationEnded(call.endedAt ?? Date(), conversationEndedReason(reason)),
@@ -614,6 +615,7 @@ final class LiveCommunicationKitBackend: CallingxBackend {
         guard let call = uuidStorage?.getCall(forCid: callId), call.uuid == uuid else { return }
         CallingxLog.core.debugPublic("[removeFailedJoinCall] callId = \(callId)")
         call.markEnded()
+        AudioSessionManager.shared.endScreenShareAudio(for: call.uuid)
         uuidStorage?.removeCid(callId)
         applyPendingConversationManagerConfiguration()
     }
@@ -692,7 +694,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
         // (conversationManager:didActivate:). Prevents the engine starting on the wrong,
         // system-restricted timing.
         setDesiredEngineAvailability(.none)
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
+        AudioSessionManager.shared.applySystemCallConfigurationSync(for: call.uuid)
 
         let phoneNumber = pendingActionsQueue.sync {
             outgoingCallPhoneNumbers.removeValue(forKey: action.conversationUUID)
@@ -820,7 +822,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
         // (conversationManager:didActivate:). Prevents the engine starting on the wrong,
         // system-restricted timing.
         setDesiredEngineAvailability(.none)
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
+        AudioSessionManager.shared.applySystemCallConfigurationSync(for: call.uuid)
 
         let source = call.isSelfAnswered ? "app" : "sys"
         sendEvent(CallingxEvents.performAnswerCallAction, body: [
@@ -874,6 +876,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
 
         call.resetSelfEnded()
         call.markEnded()
+        AudioSessionManager.shared.endScreenShareAudio(for: call.uuid)
         uuidStorage?.removeCid(call.cid)
         applyPendingConversationManagerConfiguration()
         // Forget this call's mute intent so its stale value can't be read as an echo next call.
@@ -942,6 +945,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
         // Do NOT "fix" this to handle multi-call semantics — the product does not support
         // concurrent system calls. See plan: critically-review-the-implementation-zesty-spindle.
         if let storage = uuidStorage, storage.count() == 0 {
+            AudioSessionManager.shared.endScreenShareAudio()
             CallingxSessionOwnership.callingxOwnsSession = false
             AudioSessionManager.shared.stopRouteObserver()
             applyPendingConversationManagerConfiguration()
@@ -989,6 +993,7 @@ extension LiveCommunicationKitBackend: ConversationManagerDelegate {
 
         // Snapshot the tracked cids before wiping storage: JS leaves exactly the calls the system was tracking.
         let trackedCids = uuidStorage?.allCids() ?? []
+        AudioSessionManager.shared.endScreenShareAudio()
         CallingxSessionOwnership.callingxOwnsSession = false
         uuidStorage?.removeAllObjects()
         AudioSessionManager.shared.stopRouteObserver()

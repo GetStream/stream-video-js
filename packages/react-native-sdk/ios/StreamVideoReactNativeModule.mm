@@ -1,4 +1,5 @@
 #import "StreamVideoReactNativeModule.h"
+#import "StreamInCallManagerModule.h"
 
 #import <React/RCTInvalidating.h>
 
@@ -57,6 +58,11 @@ static __weak StreamVideoReactNativeModule *sCurrentModule = nil;
     };
     _impl.webRTCModuleProvider = ^WebRTCModule * {
       return [weakSelf.moduleRegistry moduleForName:"WebRTCModule"];
+    };
+    _impl.screenShareAudioMixingHandler = ^(BOOL enabled, NSObject *source) {
+      StreamInCallManagerModule *manager =
+          [weakSelf.moduleRegistry moduleForName:"StreamInCallManager" lazilyLoadIfNecessary:NO];
+      [manager setScreenShareAudioMixing:enabled source:source];
     };
     sCurrentModule = self;
   }

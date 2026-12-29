@@ -60,6 +60,10 @@
   [_impl invalidate];
 }
 
+- (void)setScreenShareAudioMixing:(BOOL)enabled source:(NSObject *)source {
+  [_impl setScreenShareAudioMixing:enabled source:source];
+}
+
 #pragma mark - Event Emission
 
 // The generated emitOn* calls _eventEmitterCallback without a check, and it is only set after init.

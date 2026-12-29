@@ -169,6 +169,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
         }
 
         call.markEnded()
+        AudioSessionManager.shared.endScreenShareAudio(for: call.uuid)
 
         // CXCallEndedReason raw values: failed=1, remoteEnded=2, unanswered=3, answeredElsewhere=4, declinedElsewhere=5
         let endedReason = CXCallEndedReason(rawValue: reason) ?? .failed
@@ -430,6 +431,7 @@ final class CallKitBackend: NSObject, CallingxBackend {
         guard let call = uuidStorage?.getCall(forCid: callId), call.uuid == uuid else { return }
         CallingxLog.core.debugPublic("[removeFailedAnswerCall] callId = \(callId)")
         call.markEnded()
+        AudioSessionManager.shared.endScreenShareAudio(for: call.uuid)
         uuidStorage?.removeCid(callId)
     }
 
@@ -500,7 +502,7 @@ extension CallKitBackend: CXProviderDelegate {
         // (provider:didActivate:). Prevents the engine starting on the wrong,
         // CallKit-restricted timing.
         setDesiredEngineAvailability(.none)
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
+        AudioSessionManager.shared.applySystemCallConfigurationSync(for: call.uuid)
 
         sendEvent(CallingxEvents.didReceiveStartCallAction, body: [
             "callId": call.cid,
@@ -530,7 +532,7 @@ extension CallKitBackend: CXProviderDelegate {
         // (provider:didActivate:). Prevents the engine starting on the wrong,
         // CallKit-restricted timing.
         setDesiredEngineAvailability(.none)
-        AudioSessionManager.shared.applySystemCallConfigurationSync()
+        AudioSessionManager.shared.applySystemCallConfigurationSync(for: call.uuid)
 
         let source = call.isSelfAnswered ? "app" : "sys"
         sendEvent(CallingxEvents.performAnswerCallAction, body: [
@@ -582,6 +584,7 @@ extension CallKitBackend: CXProviderDelegate {
 
         call.resetSelfEnded()
         call.markEnded()
+        AudioSessionManager.shared.endScreenShareAudio(for: call.uuid)
         uuidStorage?.removeCid(call.cid)
         // Forget this call's mute intent so its stale value can't be read as an echo next call.
         pendingActionsQueue.sync { lastAppRequestedMute = nil }
@@ -713,6 +716,7 @@ extension CallKitBackend: CXProviderDelegate {
         // Do NOT "fix" this to handle multi-call semantics — the product does not support
         // concurrent CallKit calls. See plan: critically-review-the-implementation-zesty-spindle.
         if let storage = uuidStorage, storage.count() == 0 {
+            AudioSessionManager.shared.endScreenShareAudio()
             CallingxSessionOwnership.callingxOwnsSession = false
             AudioSessionManager.shared.stopRouteObserver()
         }
@@ -763,6 +767,7 @@ extension CallKitBackend: CXProviderDelegate {
 
         // Snapshot the tracked cids before wiping storage: JS leaves exactly the calls CallKit was tracking.
         let trackedCids = uuidStorage?.allCids() ?? []
+        AudioSessionManager.shared.endScreenShareAudio()
         CallingxSessionOwnership.callingxOwnsSession = false
         uuidStorage?.removeAllObjects()
         AudioSessionManager.shared.stopRouteObserver()

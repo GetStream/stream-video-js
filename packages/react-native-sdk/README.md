@@ -112,6 +112,15 @@ yarn add @stream-io/react-native-callingx@beta
 Installing the `latest` builds of these packages alongside the v2 beta pulls the
 v1 line and will report an unmet peer dependency.
 
+### iOS call audio mixing
+
+During a call, the SDK enables iOS audio mixing with other apps only while a
+local screen share is active with audio enabled. Other app audio may pause when
+call recording starts or screen-share audio is disabled or stopped. The SDK
+clears the mixing option when screen-share audio ends or the call ends. iOS may
+still silence another call held by the system; simultaneous playback with a
+held call is not guaranteed.
+
 ## **Contributing** 🤝
 
 - How can I submit a sample app?
