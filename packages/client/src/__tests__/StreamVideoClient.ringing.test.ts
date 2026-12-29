@@ -200,14 +200,33 @@ describe('StreamVideoClient Ringing', () => {
   });
 
   describe('ringing concurrently', async () => {
+    // the SDK fetches the ringing call from the backend, so the recorded events
+    // have to point to a call that exists. oliver isn't a member of it, so the
+    // only events oliver gets are the ones dispatched by the test.
+    const createCallEvents = async () => {
+      const call = serverClient.video.call('default', crypto.randomUUID());
+      await call.create({ data: { created_by_id: sachaId } });
+
+      const { id, cid } = call;
+      const createdEvent = {
+        ...CallCreatedPayload,
+        call_cid: cid,
+        call: { ...CallCreatedPayload.call, id, cid },
+      } as StreamVideoEvent;
+      const ringEvent = {
+        ...CallRingPayload,
+        call_cid: cid,
+        call: { ...CallRingPayload.call, id, cid },
+      } as StreamVideoEvent;
+
+      return { cid, createdEvent, ringEvent };
+    };
+
     it('dispatches `call.ring` before `call.created`', async () => {
-      oliverClient.streamClient.dispatchEvent(
-        CallRingPayload as StreamVideoEvent,
-      );
-      oliverClient.streamClient.dispatchEvent(
-        CallCreatedPayload as StreamVideoEvent,
-      );
-      await settled(getCallInitConcurrencyTag(CallCreatedPayload.call_cid));
+      const { cid, createdEvent, ringEvent } = await createCallEvents();
+      oliverClient.streamClient.dispatchEvent(ringEvent);
+      oliverClient.streamClient.dispatchEvent(createdEvent);
+      await settled(getCallInitConcurrencyTag(cid));
       expect(oliverClient.state.calls.length).toBe(1);
       expect(oliverClient.state.calls[0].state.callingState).toBe(
         CallingState.RINGING,
@@ -215,14 +234,11 @@ describe('StreamVideoClient Ringing', () => {
     });
 
     it('dispatches `call.created` then `call.ring`', async () => {
-      oliverClient.streamClient.dispatchEvent(
-        CallCreatedPayload as StreamVideoEvent,
-      );
-      oliverClient.streamClient.dispatchEvent(
-        CallRingPayload as StreamVideoEvent,
-      );
+      const { cid, createdEvent, ringEvent } = await createCallEvents();
+      oliverClient.streamClient.dispatchEvent(createdEvent);
+      oliverClient.streamClient.dispatchEvent(ringEvent);
 
-      await settled(getCallInitConcurrencyTag(CallCreatedPayload.call_cid));
+      await settled(getCallInitConcurrencyTag(cid));
       expect(oliverClient.state.calls.length).toBe(1);
       expect(oliverClient.state.calls[0].state.callingState).toBe(
         CallingState.RINGING,
@@ -230,14 +246,11 @@ describe('StreamVideoClient Ringing', () => {
     });
 
     it('receives a push notification followed by `call.ring` then `call.created`', async () => {
-      const call = await oliverClient.onRingingCall(CallRingPayload.call_cid);
-      oliverClient.streamClient.dispatchEvent(
-        CallRingPayload as StreamVideoEvent,
-      );
-      oliverClient.streamClient.dispatchEvent(
-        CallCreatedPayload as StreamVideoEvent,
-      );
-      await settled(getCallInitConcurrencyTag(CallRingPayload.call_cid));
+      const { cid, createdEvent, ringEvent } = await createCallEvents();
+      const call = await oliverClient.onRingingCall(cid);
+      oliverClient.streamClient.dispatchEvent(ringEvent);
+      oliverClient.streamClient.dispatchEvent(createdEvent);
+      await settled(getCallInitConcurrencyTag(cid));
       expect(oliverClient.state.calls.length).toBe(1);
       expect(oliverClient.state.calls[0]).toBe(call);
       expect(call.ringing).toBe(true);

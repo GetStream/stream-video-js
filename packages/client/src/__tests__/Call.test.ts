@@ -1,5 +1,13 @@
 import type { MockInstance } from 'vitest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { StreamVideoClient } from '../StreamVideoClient';
 import 'dotenv/config';
@@ -21,6 +29,12 @@ const tokenProvider = async () =>
   serverClient.generateUserToken({ user_id: userId, role: 'user' });
 
 let client: StreamVideoClient;
+
+beforeAll(async () => {
+  // these users are added as call members but never connect, and the backend
+  // rejects calls that reference users that don't exist
+  await serverClient.upsertUsers([{ id: 'sara' }, { id: 'jack' }]);
+});
 
 beforeEach(async () => {
   client = new StreamVideoClient({
