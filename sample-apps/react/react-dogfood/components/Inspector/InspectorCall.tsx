@@ -8,11 +8,8 @@ import {
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useAppEnvironment } from '../../context/AppEnvironmentContext';
-import { inspectorUserId, meetingId } from '../../lib/idGenerators';
-import type {
-  CreateJwtTokenRequest,
-  CreateJwtTokenResponse,
-} from '../../pages/api/auth/create-token';
+import { fetchSessionToken } from '../../helpers/sessionToken';
+import { meetingId } from '../../lib/idGenerators';
 import { CallingState } from './CallingState';
 import { copyReport } from './copyReport';
 import { CredentialsForm, parseConnectionString } from './CredentialsForm';
@@ -174,8 +171,6 @@ function CopyReportButton() {
   );
 }
 
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
-
 function useInspectorCall() {
   const environment = useAppEnvironment();
   const [client, setClient] = useState<StreamVideoClient | undefined>();
@@ -304,14 +299,7 @@ function useAutoJoinDemoCall(flag: boolean, join: () => void) {
 }
 
 async function getDemoCredentials(environment: string): Promise<Credentials> {
-  const params = new URLSearchParams({
-    user_id: inspectorUserId(),
-    environment,
-    exp: String(4 * 60 * 60), // 4 hours
-  } satisfies CreateJwtTokenRequest);
-
-  const res = await fetch(`${basePath}/api/auth/create-token?${params}`);
-  const credentials = (await res.json()) as CreateJwtTokenResponse;
+  const credentials = await fetchSessionToken({ environment });
   return {
     apiKey: credentials.apiKey,
     userId: credentials.userId,

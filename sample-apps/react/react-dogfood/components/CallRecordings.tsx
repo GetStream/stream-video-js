@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CallRecording } from '@stream-io/video-react-sdk';
 import { CallRecordingList, useCall } from '@stream-io/video-react-sdk';
+import { ListErrorHint } from './ListErrorHint';
 
 const TIMEOUT_INTERVAL = 1200000;
 
@@ -8,6 +9,7 @@ export const CallRecordings = () => {
   const call = useCall();
   const [callRecordings, setCallRecordings] = useState<CallRecording[]>([]);
   const [loadingCallRecordings, setLoadingCallRecordings] = useState(false);
+  const [error, setError] = useState<unknown>();
 
   const fetchCallRecordings = useCallback(() => {
     if (!call) return;
@@ -16,8 +18,12 @@ export const CallRecordings = () => {
       .then(({ recordings }) => {
         setCallRecordings(recordings);
         setLoadingCallRecordings(false);
+        setError(undefined);
       })
-      .catch((err) => console.error(`Failed to query recordings`, err));
+      .catch((err) => {
+        console.warn('Failed to list recordings', err);
+        setError(err);
+      });
   }, [call]);
 
   useEffect(() => {
@@ -49,6 +55,8 @@ export const CallRecordings = () => {
       unsubscribeRecordingStopped();
     };
   }, [call]);
+
+  if (error && !callRecordings.length) return <ListErrorHint error={error} />;
 
   return (
     <CallRecordingList

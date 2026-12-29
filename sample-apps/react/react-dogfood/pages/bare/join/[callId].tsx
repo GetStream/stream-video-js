@@ -1,4 +1,4 @@
-import type { Call, StreamVideoClient } from '@stream-io/video-react-sdk';
+import type { Call } from '@stream-io/video-react-sdk';
 import {
   CallingState,
   CancelCallButton,
@@ -20,8 +20,7 @@ import {
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
-import { useAppEnvironment } from '../../../context/AppEnvironmentContext';
-import { getClient } from '../../../helpers/client';
+import { useAppClient } from '../../../hooks/useAppClient';
 import type { ServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { getServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { IncomingVideoSettingsButton } from '../../../components/IncomingVideoSettings';
@@ -30,25 +29,8 @@ import { publishRemoteFile } from '../../../components/RemoteFilePublisher';
 import { applyQueryConfigParams } from '../../../lib/queryConfigParams';
 
 export default function BareCallRoom(props: ServerSideCredentialsProps) {
-  const { apiKey, userToken, user } = props;
-  const [client, setClient] = useState<StreamVideoClient>();
+  const client = useAppClient(props, { disconnectOnUnmount: true });
   const [call, setCall] = useState<Call>();
-  const environment = useAppEnvironment();
-
-  useEffect(() => {
-    const _client = getClient({ apiKey, user, userToken }, environment);
-    setClient(_client);
-    window.client = _client;
-
-    return () => {
-      _client
-        .disconnectUser()
-        .catch((e) => console.error('Failed to disconnect user', e));
-      setClient(undefined);
-
-      window.client = undefined;
-    };
-  }, [apiKey, user, userToken, environment]);
 
   const router = useRouter();
   const callId = router.query['callId'] as string;
