@@ -78,11 +78,11 @@ jobs:
           - name: react-dogfood - https://getstream.io/video/demos
             project-id: prj_tTLn3XMVal4D1Nnel9nPJ0hoI9wA
             base-path: /video/demos
-            production-branch: release-v1
+            production-branch: main
           - name: pronto-sales - https://hello.getstream.io
             project-id: prj_iviLZfey1DBTO2wKCiBCXzCOMpm0
             manual-only: true
-            production-branch: release-v1
+            production-branch: main
 
     env:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
