@@ -12,6 +12,18 @@ const isFlagSet = (value: string | null): boolean =>
   value !== null && value !== 'false' && value !== '0';
 
 /**
+ * Parses the text of the Slack command. yargs is built for command line
+ * tools: by default `--help` and `--version` print and end the process, which
+ * here would stop the server. Both are turned off, so they are plain flags.
+ */
+const parseCommandText = (text: unknown) =>
+  yargs()
+    .help(false)
+    .version(false)
+    .exitProcess(false)
+    .parse(typeof text === 'string' ? text : '');
+
+/**
  * Flags reach this endpoint two ways: as real query params on a direct request
  * (`/api/call/create?cid=default:standup&e2ee`), or inside the Slack slash
  * command text (`/call --cid=default:standup --e2ee`), which yargs parses.
@@ -28,7 +40,7 @@ const collectFlags = async (req: NextApiRequest) => {
     flags.set(key, firstValue);
   }
 
-  const { _, $0, ...args } = await yargs().parse(req.body?.text || '');
+  const { _, $0, ...args } = await parseCommandText(req.body?.text);
   for (const [key, value] of Object.entries(args)) {
     flags.set(key, String(value));
   }
