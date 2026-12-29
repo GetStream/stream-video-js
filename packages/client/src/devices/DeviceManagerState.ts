@@ -204,6 +204,17 @@ export abstract class DeviceManagerState<C = MediaTrackConstraints> {
   }
 
   /**
+   * Puts the device back to "never touched", so the next join applies the
+   * default (or persisted) device settings again.
+   *
+   * @internal
+   */
+  resetStatus = () => {
+    this.setStatus(undefined);
+    this.setPendingStatus(undefined);
+  };
+
+  /**
    * Updates the `mediaStream` state variable.
    *
    * @internal

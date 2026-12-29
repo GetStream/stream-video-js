@@ -1558,6 +1558,71 @@ describe('Call lifecycle wiring', () => {
     expect(doJoin).toHaveBeenCalledTimes(1);
   });
 
+  describe('device status after leave()', () => {
+    const devices = ['camera', 'microphone'] as const;
+
+    // what a join does with the devices once it has the call settings
+    const applyDefaults = async (device: (typeof devices)[number]) => {
+      // saved preferences would win over the defaults
+      localStorage.clear();
+      vi.spyOn(call.permissionsContext, 'canPublish').mockReturnValue(true);
+      const enable = vi.spyOn(call[device], 'enable').mockResolvedValue();
+      if (device === 'camera') {
+        await call.camera.apply(
+          fromPartial({
+            enabled: true,
+            camera_default_on: true,
+            target_resolution: { width: 1280, height: 720 },
+          }),
+          false,
+        );
+      } else {
+        await call.microphone.apply(
+          fromPartial({ mic_default_on: true }),
+          false,
+        );
+      }
+      return enable;
+    };
+
+    it.each(devices)('applies the %s defaults again', async (device) => {
+      call[device].state.setStatus('enabled');
+      call[device].state.setPendingStatus('enabled');
+
+      await call.leave();
+
+      expect(call[device].state.status).toBeUndefined();
+      expect(call[device].state.optimisticStatus).toBeUndefined();
+      const enable = await applyDefaults(device);
+      expect(enable).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(devices)(
+      'keeps the %s off when it is turned off after the leave',
+      async (device) => {
+        await call.leave();
+        await call[device].disable();
+
+        const enable = await applyDefaults(device);
+        expect(enable).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(devices)(
+      'keeps the %s status when it is not stopped on leave',
+      async (device) => {
+        call[device].stopOnLeave = false;
+        call[device].state.setStatus('enabled');
+        call[device].state.setPendingStatus('enabled');
+
+        await call.leave();
+
+        expect(call[device].state.status).toBe('enabled');
+        expect(call[device].state.optimisticStatus).toBe('enabled');
+      },
+    );
+  });
+
   describe('microphone release (the iOS silent audio element)', () => {
     const setup = () => {
       const onReleased = vi.spyOn(
