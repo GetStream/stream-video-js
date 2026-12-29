@@ -6,30 +6,31 @@ import type {
 import { StreamVideoClient } from '@stream-io/video-react-sdk';
 import { isRecentDeviceSelectionEnabled } from '../hooks/useDeviceSelectionPreference';
 import type { AppEnvironment } from '../lib/environmentConfig';
-import type {
-  CreateJwtTokenRequest,
-  CreateJwtTokenResponse,
-} from '../pages/api/auth/create-token';
 import {
   defaultRequestTransformers,
   defaultResponseTransformers,
 } from './axiosApiTransformers';
 import { customSentryLogger } from './logger';
+import { createSessionTokenProvider } from './sessionToken';
 
 let client: StreamVideoClient | undefined;
 let connection: { user: User; tokenOrProvider: TokenOrProvider } | undefined;
+
+export type ClientCredentials = {
+  apiKey: string;
+  user: User;
+  userToken?: string;
+  /** The environment to renew the token for. Tokens are not renewed without it. */
+  tokenEnvironment?: string | null;
+  coordinatorUrl?: string;
+};
 
 /**
  * Lazily initializes video client. Credentials are captured on the first
  * call, and ignored for subsequent calls.
  */
 export const getClient = (
-  creds: {
-    apiKey: string;
-    user: User;
-    userToken?: string;
-    coordinatorUrl?: string;
-  },
+  creds: ClientCredentials,
   environment: AppEnvironment,
 ) => {
   if (!client) {
@@ -54,7 +55,10 @@ export const getClient = (
         options,
       });
     } else {
-      const tokenProvider = createTokenProvider(creds.user.id, environment);
+      const tokenProvider = createSessionTokenProvider(
+        creds.user.id,
+        creds.tokenEnvironment,
+      );
       if (!creds.userToken && !tokenProvider) {
         throw new Error(
           'Cannot initialize StreamVideoClient with an authenticated user without token or tokenProvider',
@@ -108,27 +112,4 @@ export const applyDisplayName = async (name: string) => {
   await client.disconnectUser();
   await client.connectUser(nextUser, tokenOrProvider);
   connection = { user: nextUser, tokenOrProvider };
-};
-
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-
-export const createTokenProvider = (
-  userId: string | undefined,
-  environment: AppEnvironment,
-) => {
-  if (process.env.NEXT_PUBLIC_APP_ENVIRONMENT === 'pronto-sales') {
-    return undefined;
-  }
-
-  return async () => {
-    const params = new URLSearchParams({
-      user_id: userId || '!anon',
-      environment,
-      exp: String(4 * 60 * 60), // 4 hours
-    } satisfies CreateJwtTokenRequest);
-
-    const res = await fetch(`${basePath}/api/auth/create-token?${params}`);
-    const json = await ((await res.json()) as Promise<CreateJwtTokenResponse>);
-    return json.token;
-  };
 };

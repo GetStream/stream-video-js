@@ -1,10 +1,15 @@
 import type { GetServerSidePropsContext, GetServerSidePropsResult } from 'next';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../pages/api/auth/[...nextauth]';
-import { createToken, decodeToken } from '../helpers/jwt';
+import {
+  createToken,
+  decodeToken,
+  sessionTokenValidityInSeconds,
+} from '../helpers/jwt';
 import type { User } from '@stream-io/video-react-sdk';
+import { getDeploymentRules } from './deployments';
 import { getEnvironmentConfig } from './environmentConfig';
 import { getRandomName, sanitizeUserId } from './names';
+import { getAppSession, redirectToSignIn } from './session';
+import { resolveSessionIdentity, singleQueryParam } from './tokenPolicy';
 
 export type ServerSideCredentialOptions = {
   signInAutomatically?: boolean;
@@ -15,13 +20,11 @@ export type ServerSideCredentialsProps = {
   userToken: string;
   apiKey: string;
   gleapApiKey: string | null;
-};
-
-type QueryParams = {
-  api_key?: string;
-  token?: string;
-  user_id?: string;
-  environment?: string;
+  /**
+   * The environment to renew the token for, or `null` when the token came with
+   * the URL and can't be renewed.
+   */
+  tokenEnvironment: string | null;
 };
 
 export const getServerSideCredentialsPropsWithOptions =
@@ -29,42 +32,12 @@ export const getServerSideCredentialsPropsWithOptions =
   async (
     context: GetServerSidePropsContext,
   ): Promise<GetServerSidePropsResult<ServerSideCredentialsProps>> => {
-    const session = await getServerSession(
-      context.req,
-      context.res,
-      authOptions,
-    );
-    if (!session) {
-      const url = context.req.url;
-      const params = new URLSearchParams();
-      if (url) params.append('callbackUrl', url);
-      if (options.signInAutomatically) params.append('signIn', '1');
-      return {
-        redirect: {
-          destination: `/auth/signin?${params}`,
-          permanent: false,
-        },
-      };
-    }
+    const session = await getAppSession(context);
+    if (!session) return redirectToSignIn(context.resolvedUrl, options);
 
-    const query = context.query as QueryParams;
-
-    const environment = query.environment || 'pronto';
-    const appConfig = getEnvironmentConfig(environment);
-
-    const apiKey =
-      query.api_key ||
-      appConfig.apiKey ||
-      (process.env.STREAM_API_KEY as string);
-    const secretKey =
-      appConfig.secret || (process.env.STREAM_SECRET_KEY as string);
-    const gleapApiKey = (process.env.GLEAP_API_KEY as string) || null;
-
-    const userIdOverride = query.token && decodeToken(query.token)['user_id'];
-    const userId =
-      userIdOverride || query.user_id || session.user?.streamUserId;
-
-    if (!userId) {
+    const tokenFromUrl = singleQueryParam(context.query.token);
+    const sessionUserId = session.user?.streamUserId ?? '';
+    if (!sessionUserId && !tokenFromUrl) {
       return {
         redirect: {
           destination: `/auth/signout`,
@@ -73,26 +46,41 @@ export const getServerSideCredentialsPropsWithOptions =
       };
     }
 
-    // Chat does not allow for Id's to include special characters
-    const streamUserId = sanitizeUserId(userId);
+    const identity = resolveSessionIdentity(
+      { stream: session.user?.stream, streamUserId: sessionUserId },
+      context.query,
+    );
+    if (!identity) return { notFound: true };
 
-    const isProntoSales =
-      process.env.NEXT_PUBLIC_APP_ENVIRONMENT === 'pronto-sales';
+    const appConfig = getEnvironmentConfig(identity.environment);
+
+    const apiKey =
+      singleQueryParam(context.query.api_key) ||
+      appConfig.apiKey ||
+      (process.env.STREAM_API_KEY as string);
+    const secretKey =
+      appConfig.secret || (process.env.STREAM_SECRET_KEY as string);
+    const gleapApiKey = (process.env.GLEAP_API_KEY as string) || null;
+
+    // Chat does not allow for Id's to include special characters
+    const streamUserId = sanitizeUserId(
+      (tokenFromUrl && decodeToken(tokenFromUrl)['user_id']) || identity.userId,
+    );
+
+    const { customerFacing } = getDeploymentRules();
     const token =
-      query.token ||
-      (await createToken(
-        streamUserId,
-        apiKey,
-        secretKey,
-        session.user?.stream
+      tokenFromUrl ||
+      (await createToken(streamUserId, apiKey, secretKey, {
+        exp: String(sessionTokenValidityInSeconds),
+        ...(session.user?.stream
           ? {
-              ...(isProntoSales ? { role: 'stream' } : {}),
+              ...(customerFacing ? { role: 'stream' } : {}),
               name: session.user?.name,
               image: session.user?.image,
               email: session.user?.email,
             }
-          : undefined,
-      ));
+          : {}),
+      }));
 
     return {
       props: {
@@ -102,10 +90,11 @@ export const getServerSideCredentialsPropsWithOptions =
           id: streamUserId,
           ...(session.user?.name
             ? { name: session.user.name }
-            : { name: isProntoSales ? '' : getRandomName() }),
+            : { name: customerFacing ? '' : getRandomName() }),
           ...(session.user?.image ? { image: session.user.image } : {}),
         },
         gleapApiKey,
+        tokenEnvironment: tokenFromUrl ? null : identity.environment,
       },
     };
   };

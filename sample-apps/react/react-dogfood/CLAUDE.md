@@ -29,13 +29,26 @@ yarn start:client              # Watch @stream-io/video-client
    - Optional: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` for OAuth
 
 3. Multi-environment configuration via `SAMPLE_APP_CALL_CONFIG` JSON:
+
    ```json
    {
      "demo": { "apiKey": "...", "secret": "..." },
-     "pronto": { "apiKey": "...", "secret": "..." },
-     "pronto-sales": { "apiKey": "...", "secret": "..." }
+     "pronto-staging": { "apiKey": "...", "secret": "..." }
    }
    ```
+
+   A `pronto-sales` entry is ignored: only the `pronto-sales` deployment creates tokens for that app, with its own keys.
+
+## Tokens
+
+- Pages get their first token from `getServerSideCredentialsProps`, and renew it through `/api/auth/session-token`. Both create 4-hour tokens for the signed-in session, following the identity rules in `lib/tokenPolicy.ts`.
+- `?user_id=` picks another user on public environments and on the demo deployment, and is ignored on `pronto-sales`. `pronto` and `pronto-staging` count as public on their own deployments unless `STAFF_ONLY_SIGN_IN=true`. Other environments need a Stream employee session or local development.
+- Connect the client with `useAppClient(props)`, which takes the page props as they are and renews the token for the same app. When you create a client another way, pass `tokenEnvironment` along with `userToken`. It is `null` when the page was opened with `?token=`, as that token can't be renewed.
+- Pronto and pronto-staging accept guests unless `STAFF_ONLY_SIGN_IN=true`. With it, people sign in with a `@getstream.io` account of Stream's Google Workspace, guest sessions count as signed out, and `create-token` refuses both environments. This includes `/guest/join` and Vercel previews, where Google sign-in does not work. Read the session with `getAppSession`, not `getServerSession`.
+- `STAFF_ONLY_SIGN_IN` is off wherever it is missing. To close pronto and pronto-staging, set it in both Vercel projects, for Production and Preview, and redeploy. Otherwise their previews stay open.
+- Employees have to sign in with Google again after 7 days. Older staff sessions count as signed out.
+- What each deployment allows is listed in `lib/deployments.ts`. Add a rule there instead of comparing `NEXT_PUBLIC_APP_ENVIRONMENT` to a name.
+- `/api/auth/create-token` is for other apps only, and only serves the public environments of `lib/tokenPolicy.ts`. Don't use it here.
 
 ## Call state hooks
 
@@ -63,8 +76,15 @@ For local/custom coordinator testing:
 
 ```
 ?coordinator_url=http://localhost:3030
-?use_local_coordinator=true  (uses env NEXT_PUBLIC_STREAM_API_URL)
+?use_local_coordinator=true  (same as above, wins when both are set)
 ```
+
+`coordinator_url` accepts `localhost` and `127.0.0.1` on any port over http or https, and
+`getstream.io`, `stream-io-api.com` and their subdomains over https. Only the origin is used.
+Any other value, or a repeated param, is ignored and the default URL is used:
+`NEXT_PUBLIC_STREAM_API_URL` when set, otherwise the SDK default.
+
+Read these params with `getCoordinatorUrl(router.query)` from `lib/coordinatorUrl.ts`, never directly.
 
 ### Pinning a Ring to One Call
 
