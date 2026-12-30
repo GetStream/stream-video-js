@@ -72,8 +72,12 @@ Call events:
 - `didToggleHoldCallAction`
 - `didPerformSetMutedCallAction`
 - `didReceiveStartCallAction`
-- `didActivateAudioSession`
-- `didDeactivateAudioSession`
+- `didActivateAudioSession` (iOS)
+- `didDeactivateAudioSession` (iOS)
+- `didChangeAudioRoute`
+- `didAudioInterruption` (iOS)
+- `providerReset` (iOS)
+- `ringCallPushReceived` (Android)
 
 VoIP events:
 

@@ -6,7 +6,14 @@ Low-level Video SDK client for browser and Node.js integrations.
 
 ## **Quick Links**
 
-- [Register](https://getstream.io/chat/trial/) to get an API key for Stream Video
+- [Register](https://dashboard.getstream.io/signup/?product=video) to get an API key for Stream Video
+- [JavaScript Video Tutorial](https://getstream.io/video/sdk/javascript/tutorial/video-calling/)
+- [AI Agent Skills](https://getstream.io/agent-skills/docs/skills/stream-video/) for Claude Code, Cursor, and Codex
+- [MCP Server](https://mcp.getstream.io/mcp)
+
+## Documentation
+
+Read the [documentation](https://getstream.io/video/docs/javascript/), and find the latest release on the [releases page](https://github.com/GetStream/stream-video-js/releases).
 
 ## What is Stream?
 
@@ -18,11 +25,11 @@ The best place to get started is with the tutorials:
 - [Audio Rooms Tutorial](https://getstream.io/video/sdk/javascript/tutorial/audio-room/)
 - [Livestream Tutorial](https://getstream.io/video/sdk/javascript/tutorial/livestreaming/)
 
-Stream provides UI components and state handling that make it easy to build video calling for your app. All calls run on Stream's network of edge servers around the world, ensuring optimal latency and reliability.
+This package handles calls, media and call state, and leaves the UI to you. For ready-made UI components, use the [React](../react-sdk) or [React Native](../react-native-sdk) SDK. All calls run on Stream's network of edge servers around the world, ensuring optimal latency and reliability.
 
-## 👩‍💻 Free for Makers 👨‍💻
+## 👩‍💻 Free for Makers 👨‍💻
 
-Stream is free for most side and hobby projects. To qualify, your project/company needs to have < 5 team members and < $10k in monthly revenue. Makers get $100 in monthly credit for video for free.
+Stream is free for most side and hobby projects. To qualify for a [Maker Account](https://getstream.io/maker-account/), your project or company needs to have 5 or fewer team members, less than $10k in monthly revenue and less than $100k in funding. On every plan, the first $100 of video usage each month is free.
 
 ## 💡Supported Features💡
 
@@ -55,6 +62,6 @@ Here are some of the features we support:
 ## Contributing
 
 - How can I submit a sample app?
-  - Apps submissions are always welcome. 🥳 Open a PR with a proper description and we'll review it as soon as possible.
+  - App submissions are always welcome. 🥳 Open a PR with a proper description and we'll review it as soon as possible.
 - Spot a bug 🕷 ?
   - We welcome code changes that improve the apps or fix a problem. Please make sure to follow all best practices and add tests if applicable before submitting a Pull Request on Github.
