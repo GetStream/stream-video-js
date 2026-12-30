@@ -34,7 +34,11 @@ import { LobbyEncryption } from './LobbyEncryption';
 
 import { useEdges } from '../hooks/useEdges';
 import { DefaultAppHeader } from './DefaultAppHeader';
-import { useLayoutSwitcher, useSavedDisplayName } from '../hooks';
+import {
+  useIsWaitingForLive,
+  useLayoutSwitcher,
+  useSavedDisplayName,
+} from '../hooks';
 import {
   useAppEnvironment,
   useIsDemoEnvironment,
@@ -75,6 +79,8 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
   // An `auto-on` call requires E2EE of every participant, so the backend rejects
   // a non-e2ee join: gate the Join button until a key is provided.
   const needsEncryptionKey = isCallEncrypted(settings) && !e2ee?.encryptionKey;
+  // Anonymous users get no call events, so they would never see the call go live.
+  const isWaitingForLive = useIsWaitingForLive() && mode !== 'anon';
   const { savedDisplayName } = useSavedDisplayName();
   const [displayNameOverride, setDisplayNameOverride] = useState<string | null>(
     null,
@@ -105,14 +111,14 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
   }, [status]);
 
   useEffect(() => {
-    if (!skipLobby) return;
+    if (!skipLobby || isWaitingForLive) return;
     const id = setTimeout(() => {
       onJoin();
     }, 500);
     return () => {
       clearTimeout(id);
     };
-  }, [onJoin, skipLobby]);
+  }, [onJoin, skipLobby, isWaitingForLive]);
 
   const [shouldRenderMobileAppBanner, setShouldRenderMobileAppBanner] =
     useState(isDemoEnvironment && (isAndroid || (isIOS && !isSafari)));
@@ -198,7 +204,9 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
                     </div>
 
                     <div className="rd__lobby-settings">
-                      <ToggleParticipantsPreviewButton onJoin={onJoin} />
+                      {!isWaitingForLive && (
+                        <ToggleParticipantsPreviewButton onJoin={onJoin} />
+                      )}
                       <ToggleHiFiButton />
                       <ToggleNoiseCancellationButton />
                       <ToggleEffectsButton inMeeting={false} />
@@ -272,7 +280,11 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
                 <button
                   className="rd__button rd__button--primary rd__lobby-join"
                   type="button"
-                  disabled={!toDisplayName(displayName) || needsEncryptionKey}
+                  disabled={
+                    !toDisplayName(displayName) ||
+                    needsEncryptionKey ||
+                    isWaitingForLive
+                  }
                   data-testid="join-call-button"
                   title={
                     needsEncryptionKey
@@ -284,9 +296,14 @@ export const Lobby = ({ onJoin, mode = 'regular' }: LobbyProps) => {
                   }
                   onClick={() => onJoin(displayName)}
                 >
-                  {hasOtherParticipants
-                    ? t('lobby.join.label', 'Join')
-                    : t('lobby.startCall.label', 'Start Call')}
+                  {isWaitingForLive
+                    ? t(
+                        'lobby.waitingForLive.label',
+                        'Waiting for the livestream to start...',
+                      )
+                    : hasOtherParticipants
+                      ? t('lobby.join.label', 'Join')
+                      : t('lobby.startCall.label', 'Start Call')}
                 </button>
               )}
             </div>

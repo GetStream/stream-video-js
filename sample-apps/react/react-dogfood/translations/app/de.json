@@ -132,6 +132,7 @@
   "lobby.participantsPreview.readyToJoin.title": "Bereit beizutreten?",
   "lobby.setUpYourCallEdgeNetwork.title": "Richte deinen Anruf vor dem Beitreten ein, während unser Edge-Netzwerk den besten Server für deinen Anruf auswählt...",
   "lobby.startCall.label": "Anruf starten",
+  "lobby.waitingForLive.label": "Warten auf den Beginn des Livestreams...",
   "meeting.error.backToLobby.label": "Zurück zur Lobby",
   "meeting.error.disconnect.title": "Fehler beim Trennen der Verbindung",
   "meeting.error.lostConnection.title": "Verbindung zum aktiven Anruf verloren",
