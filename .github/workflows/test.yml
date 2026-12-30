@@ -14,17 +14,16 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# Least-privilege token: read code, comment on PRs, and read prior runs to fetch
-# the base branch's bundle-size baseline artifact.
+# Least-privilege token. `bundle-size-comment` asks for the extra scopes it needs.
 permissions:
   contents: read
-  pull-requests: write
-  actions: read
 
 jobs:
   test-and-build:
     timeout-minutes: 30
     runs-on: ubuntu-latest
+    outputs:
+      bundle-sizes: ${{ steps.upload-bundle-sizes.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -68,27 +67,75 @@ jobs:
             packages/react-native-sdk/src/i18n/keys.ts \
             packages/react-native-sdk/__tests__/i18n/catalog.fixture.json
 
-      # --- Bundle-size report (auxiliary, never fails CI) ---
+      # --- Bundle sizes (auxiliary, never fails CI) ---
 
-      # PR: find the most recent successful run on the PR's own base branch that
-      # published a baseline. Resolved per-PR rather than pinned to main, so a
-      # release-v1 PR is measured against v1 rather than against v2 on main.
+      # On a PR, `bundle-size-comment` reports these sizes. On a push, they are the
+      # baseline that future PRs into this branch are compared against.
+      - name: Measure bundle sizes
+        continue-on-error: true
+        run: node scripts/bundle-size/measure.mts --out bundle-sizes.json
+
+      - name: Upload bundle sizes
+        id: upload-bundle-sizes
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-sizes
+          path: bundle-sizes.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Test RN SDK
+        run: yarn test:react-native:sdk
+
+  # Posts the bundle-size report on the PR (auxiliary, never fails CI).
+  bundle-size-comment:
+    name: Bundle size comment
+    needs: test-and-build
+    # Report even when a later step, such as the RN tests, failed.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.test-and-build.outputs.bundle-sizes == 'success' }}
+    # Calls the GitHub API, and the org IP allow list only admits static-IP runners.
+    runs-on:
+      group: stream-public-amd64
+      labels: public-amd64-2core
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+
+      - name: Download this PR's bundle sizes
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-sizes
+          path: current
+
+      # Find the most recent successful push run on the PR's own base branch.
+      # Resolved per-PR rather than pinned to main, so a release-v1 PR is measured
+      # against v1 rather than against v2 on main.
       - name: Resolve base branch bundle-size baseline run
         id: bundle-size-baseline
-        if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
           BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
-          latest=$(gh run list --workflow test.yml --branch "$BASE_BRANCH" --status success \
-            --limit 1 --json databaseId,headSha)
+          latest=$(gh run list --workflow test.yml --branch "$BASE_BRANCH" --event push \
+            --status success --limit 1 --json databaseId,headSha)
           run_id=$(echo "$latest" | jq -r '.[0].databaseId // empty')
           sha=$(echo "$latest" | jq -r '.[0].headSha // empty' | cut -c1-7)
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
           echo "baseline-ref=${sha:+$BASE_BRANCH@$sha}" >> "$GITHUB_OUTPUT"
 
       - name: Download base branch bundle-size baseline
-        if: github.event_name == 'pull_request' && steps.bundle-size-baseline.outputs.run-id != ''
+        if: steps.bundle-size-baseline.outputs.run-id != ''
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -97,28 +144,9 @@ jobs:
           run-id: ${{ steps.bundle-size-baseline.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # PR: measure, diff the minified size vs the baseline, post/update a comment.
+      # Diff the minified size vs the baseline, post/update a comment.
       - name: Report bundle-size delta
-        if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
           BASELINE_REF: ${{ steps.bundle-size-baseline.outputs.baseline-ref }}
-        run: node scripts/bundle-size/measure.mts --out bundle-sizes.json --baseline baseline/bundle-sizes.json --pr ${{ github.event.pull_request.number }}
-
-      # main: measure and publish the baseline for future PRs to compare against.
-      - name: Measure bundle sizes (baseline)
-        if: github.event_name == 'push'
-        continue-on-error: true
-        run: node scripts/bundle-size/measure.mts --out bundle-sizes.json
-
-      - name: Upload bundle-size baseline
-        if: github.event_name == 'push'
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bundle-sizes
-          path: bundle-sizes.json
-          retention-days: 90
-
-      - name: Test RN SDK
-        run: yarn test:react-native:sdk
+        run: node scripts/bundle-size/measure.mts --sizes current/bundle-sizes.json --baseline baseline/bundle-sizes.json --pr ${{ github.event.pull_request.number }}
