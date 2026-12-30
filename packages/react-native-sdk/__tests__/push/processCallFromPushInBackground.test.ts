@@ -2,6 +2,8 @@
  * Accepting a ringing call from the system UI. A reported failure ends the call natively on
  * Android, so a call that JS still owns (joining, joined or reconnecting) must not be reported as
  * failed there. iOS keeps reporting the failure, which settles its pending answer action.
+ *
+ * Hanging up from the system UI must leave the call the user is in, whether or not it rang.
  */
 
 const CALL_CID = 'default:accepted';
@@ -102,4 +104,80 @@ describe('processCallFromPushInBackground — accept', () => {
     expect(onFulfill).toHaveBeenCalledWith(false);
     expect(call.join).toHaveBeenCalled();
   });
+});
+
+describe('processCallFromPushInBackground — decline', () => {
+  afterEach(() => {
+    jest.resetModules();
+  });
+
+  it.each(['android', 'ios'])(
+    'on %s, leaves a joined call that did not ring when the user hangs up from the system call UI',
+    async (os) => {
+      const call = {
+        cid: 'default:livestream',
+        ringing: false,
+        currentUserId: 'current-user',
+        state: {
+          callingState: CallingState.JOINED,
+          members: [{ user_id: 'current-user' }],
+        },
+        leave: jest.fn().mockResolvedValue(undefined),
+      };
+      const client = {
+        onRingingCall: jest.fn().mockResolvedValue(call),
+        state: { calls: [call] },
+      };
+      const onFulfill = jest.fn();
+
+      await setup(os)(
+        { createStreamVideoClient: async () => client },
+        call.cid,
+        'decline',
+        onFulfill,
+      );
+
+      expect(client.onRingingCall).not.toHaveBeenCalled();
+      expect(call.leave).toHaveBeenCalledWith({
+        reject: false,
+        reason: 'decline',
+      });
+      expect(onFulfill).toHaveBeenCalledWith(false);
+    },
+  );
+
+  it.each(['android', 'ios'])(
+    'on %s, rejects a ringing call that the app has not loaded yet when the user declines it',
+    async (os) => {
+      const call = {
+        cid: 'default:incoming',
+        ringing: true,
+        currentUserId: 'current-user',
+        state: {
+          callingState: CallingState.RINGING,
+          members: [{ user_id: 'current-user' }],
+        },
+        leave: jest.fn().mockResolvedValue(undefined),
+      };
+      const client = {
+        onRingingCall: jest.fn().mockResolvedValue(call),
+        state: { calls: [] },
+      };
+      const onFulfill = jest.fn();
+
+      await setup(os)(
+        { createStreamVideoClient: async () => client },
+        call.cid,
+        'decline',
+        onFulfill,
+      );
+
+      expect(client.onRingingCall).toHaveBeenCalledWith(call.cid);
+      expect(call.leave).toHaveBeenCalledWith({
+        reject: true,
+        reason: 'decline',
+      });
+      expect(onFulfill).toHaveBeenCalledWith(false);
+    },
+  );
 });
