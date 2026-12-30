@@ -2,6 +2,22 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.49.3](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.49.2...@stream-io/video-react-native-sdk-1.49.3) (2026-12-30)
+
+### Dependency Updates
+
+- `@stream-io/noise-cancellation-react-native` updated to version `0.15.0`
+- `@stream-io/react-native-callingx` updated to version `0.13.0`
+- `@stream-io/video-filters-react-native` updated to version `0.18.1`
+- `@stream-io/video-client` updated to version `1.69.1`
+- `@stream-io/video-react-bindings` updated to version `1.24.2`
+
+### Bug Fixes
+
+- **react-native:** end the call when the user closes the Android PiP window (v1) (RN-601) ([#2779](https://github.com/GetStream/stream-video-js/issues/2779)) ([7516826](https://github.com/GetStream/stream-video-js/commit/75168261db44cdad1226fba30c700fb3ad83b223)), closes [#2769](https://github.com/GetStream/stream-video-js/issues/2769) [#2770](https://github.com/GetStream/stream-video-js/issues/2770) [#2769](https://github.com/GetStream/stream-video-js/issues/2769) [#2769](https://github.com/GetStream/stream-video-js/issues/2769)
+- **react-native:** leave a call that did not ring when the user hangs up from the call notification ([#2772](https://github.com/GetStream/stream-video-js/issues/2772)) ([04a562b](https://github.com/GetStream/stream-video-js/commit/04a562b28d186659ae3b147de915e50d0565d0cf)), closes [#2682](https://github.com/GetStream/stream-video-js/issues/2682)
+- **react-native:** leave a call that did not ring when the user hangs up from the iOS system call screen ([#2777](https://github.com/GetStream/stream-video-js/issues/2777)) ([6c301cd](https://github.com/GetStream/stream-video-js/commit/6c301cd31a0b08ce727ac8fa292b13f76a394dcb)), closes [#2772](https://github.com/GetStream/stream-video-js/issues/2772)
+
 ## [1.49.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-native-sdk-1.49.1...@stream-io/video-react-native-sdk-1.49.2) (2026-12-18)
 
 ### Dependency Updates
