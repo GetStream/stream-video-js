@@ -2,6 +2,8 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.1.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-codemod-0.1.0...@stream-io/video-codemod-0.1.1) (2026-12-30)
+
 ## [0.1.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-codemod-0.0.2...@stream-io/video-codemod-0.1.0) (2026-08-07)
 
 ### Features
