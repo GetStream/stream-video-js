@@ -12,12 +12,16 @@
  * files via vite's Rolldown/Oxc minifier (`minifySync`); the packages still ship
  * unminified.
  * Nothing here is allowed to fail CI: `main()` swallows errors and exits 0, and
- * the GitHub steps that call it run with `continue-on-error`.
+ * the GitHub steps that call it run with `continue-on-error`. On GitHub Actions,
+ * a failure still shows up as a warning annotation on the run.
  *
  * Usage:
  *   node scripts/bundle-size/measure.mts --out bundle-sizes.json
- *   node scripts/bundle-size/measure.mts --out bundle-sizes.json \
+ *   node scripts/bundle-size/measure.mts --sizes bundle-sizes.json \
  *     --baseline baseline/bundle-sizes.json --pr <N> [--dry-run]
+ *
+ * `--sizes` reports sizes measured earlier instead of measuring `dist/`, so it
+ * needs neither a build nor installed dependencies.
  *
  * Written as TypeScript executed natively via Node's type stripping (Node 24+).
  */
@@ -479,7 +483,7 @@ function buildInstallGroups(repoRoot: string): InstallGroup[] {
   return groups;
 }
 
-function loadBaseline(path: string | undefined): SizeReport | undefined {
+function loadReport(path: string | undefined): SizeReport | undefined {
   if (!path || !existsSync(path)) return undefined;
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as SizeReport;
@@ -537,6 +541,7 @@ function upsertComment(pr: number, body: string): void {
 
 interface Args {
   out?: string;
+  sizes?: string;
   baseline?: string;
   pr?: number;
   dryRun: boolean;
@@ -547,6 +552,7 @@ function parseArgs(argv: string[]): Args {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') args.out = argv[++i];
+    else if (a === '--sizes') args.sizes = argv[++i];
     else if (a === '--baseline') args.baseline = argv[++i];
     else if (a === '--pr') args.pr = Number(argv[++i]);
     else if (a === '--dry-run') args.dryRun = true;
@@ -556,7 +562,10 @@ function parseArgs(argv: string[]): Args {
 
 async function run(args: Args): Promise<void> {
   const repoRoot = process.cwd();
-  const report = await measureAll(repoRoot);
+  const report = args.sizes
+    ? loadReport(args.sizes)
+    : await measureAll(repoRoot);
+  if (!report) throw new Error(`no readable size report at ${args.sizes}`);
 
   if (args.out) {
     writeFileSync(
@@ -572,7 +581,7 @@ async function run(args: Args): Promise<void> {
     return;
   }
 
-  const baseline = loadBaseline(args.baseline);
+  const baseline = loadReport(args.baseline);
   const measured = new Set(report.targets.map((t) => t.package));
   const omitted = CONFIG.map((c) => c.package).filter((p) => !measured.has(p));
   const body = renderComment(report, {
@@ -593,9 +602,13 @@ function main(): void {
   const args = parseArgs(process.argv.slice(2));
   run(args).catch((error) => {
     // Non-fatal: a size report must never fail CI.
-    console.warn(
-      `WARN: bundle-size measure failed: ${(error as Error).message}`,
-    );
+    const { message } = error as Error;
+    console.warn(`WARN: bundle-size report failed: ${message}`);
+    // Annotations are single-line; the last line of a failed command says why.
+    if (process.env.GITHUB_ACTIONS) {
+      const reason = message.trim().split('\n').pop();
+      console.log(`::warning title=Bundle size report failed::${reason}`);
+    }
   });
 }
 
