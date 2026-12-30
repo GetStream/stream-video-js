@@ -1,54 +1,63 @@
-This config plugin is built to auto configure the `@stream-io/video-react-native-sdk` with the native changes.
+# Expo config plugin
 
-After installing the `@stream-io/video-react-native-sdk` you can simply add the plugin in the `app.json` or `app.config.js` of your project as:
+This config plugin applies the native changes that `@stream-io/video-react-native-sdk` needs in an Expo app.
+
+After installing `@stream-io/video-react-native-sdk`, add the plugin to the `app.json` or `app.config.js` of your project:
 
 ```json
 {
   "expo": {
-    "plugins": ["@stream-io/video-react-native-sdk"]
+    "plugins": [
+      [
+        "@stream-io/video-react-native-sdk",
+        {
+          "ringing": true,
+          "androidKeepCallAlive": true
+        }
+      ]
+    ]
   }
 }
 ```
 
-Next you can run the code using `yarn run android` and `yarn run ios`.
+All options are optional; without any, add the plugin by name only. Then regenerate the native projects and run the app:
+
+```sh
+npx expo prebuild --clean
+npx expo run:android
+npx expo run:ios
+```
+
+Run `npx expo prebuild --clean` again whenever you change the options. See the [Expo installation guide](https://getstream.io/video/docs/react-native/setup/installation/expo/) for the full setup.
+
+## Options
+
+The options are described in the guide of the feature they belong to:
+
+- [Ringing calls](https://getstream.io/video/docs/react-native/advanced/incoming-calls/ringing-setup/expo/)
+- [Custom CallKit ringtone and icon](https://getstream.io/video/docs/react-native/advanced/incoming-calls/callkit-optional-setup/)
+- [Custom Android ringtone](https://getstream.io/video/docs/react-native/advanced/incoming-calls/android-custom-ringtone/)
+- [Keeping the call alive in the background](https://getstream.io/video/docs/react-native/guides/keeping-call-alive/)
+- [Screen sharing](https://getstream.io/video/docs/react-native/guides/screensharing/expo/)
+- [Picture in picture](https://getstream.io/video/docs/react-native/ui-cookbook/picture-in-picture/)
+- [Noise cancellation](https://getstream.io/video/docs/react-native/guides/noise-cancellation/)
 
 ## Changes
 
-The plugin adds the following native changes to the code.
+The plugin makes the following changes to the native projects.
 
 ### Android
 
-#### `MainApplication.java`
+#### Permissions
 
-Adds the import and setup for StreamVideoReactNative in your `MainApplication.java` file:
+| When                                          | Permissions                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Always                                        | `BLUETOOTH`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADMIN`, `WAKE_LOCK`                                  |
+| `androidKeepCallAlive` or `enableScreenshare` | `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`                                                        |
+| `androidKeepCallAlive`                        | `FOREGROUND_SERVICE_CAMERA`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
+| `enableScreenshare`                           | `FOREGROUND_SERVICE_MEDIA_PROJECTION`                                                             |
 
-Read more about it [here](https://getstream.io/video/docs/reactnative/setup/installation/react-native/#add-stream-video-sdks-setup-method).
-
-```java
-// Adds this
-import com.streamvideo.reactnative.StreamVideoReactNative;
-
-public class MainApplication extends Application implements ReactApplication {
-
-  @Override
-  public void onCreate() {
-    super.onCreate();
-    // Adds this
-    StreamVideoReactNative.setup();
-    // the rest..
-  }
-}
-```
-
-#### `AndroidManifest.xml`
-
-Add service named `app.notifee.core.ForegroundService`.
-
-```xml
-<service android:name="app.notifee.core.ForegroundService" android:stopWithTask="true" android:foregroundServiceType="shortService"/>
-```
-
-The `@stream-io/video-react-native-sdk` also adds the appropriate android permissions such as `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `BLUETOOTH`, `BLUETOOTH_ADMIN` and `BLUETOOTH_CONNECT` to the `AndroidManifest.xml`.
+The foreground service that keeps calls alive is declared in the SDK's own manifest, so the plugin doesn't add it.
 
 #### `gradle.properties`
 
@@ -60,34 +69,13 @@ android.extraMavenRepos=[{"url":"https://stream-io-repo.com"}]
 
 ### iOS
 
-#### `AppDelegate.mm`
+#### `Info.plist`
 
-Adds the import and setup for StreamVideoReactNative in your `AppDelegate.mm` file:
+Adds these `UIBackgroundModes`:
 
-Read more about it [here](https://getstream.io/video/docs/reactnative/setup/installation/react-native/#add-stream-video-sdks-setup-method).
-
-```c
-// Adds this
-#import "StreamVideoReactNative.h"
-
-@implementation AppDelegate
-
-- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
-{
-  // Adds this
-  [StreamVideoReactNative setup];
-
-  // the rest..
-}
-```
-
-### `Info.plist`
-
-Adds `audio` to the `UIBackgroundModes` in Info.plist as:
-
-```xml
-<key>UIBackgroundModes</key>
-<array>
-  <string>audio</string>
-</array>
-```
+| When                                      | Background modes                                     |
+| ----------------------------------------- | ---------------------------------------------------- |
+| Always                                    | `audio`                                              |
+| `ringing`                                 | `voip`, `fetch`, `processing`, `remote-notification` |
+| `iosKeepCallAlive` or `enableScreenshare` | `voip`                                               |
+| `enableNonRingingPushNotifications`       | `remote-notification`                                |

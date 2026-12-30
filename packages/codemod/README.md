@@ -6,8 +6,9 @@ This package contains codemods to help migrate your codebase when upgrading Stre
 
 This codemod transforms `useCallStateHooks()` usage for React Compiler compatibility.
 
-The React Compiler requires that hooks are called at the module level, not inside components. This codemod hoists
-`useCallStateHooks()` calls from inside React components to module scope.
+The React Compiler can't verify that a hook read from the object returned by `useCallStateHooks()` is the same function
+on every render, so it skips optimizing components that read hooks this way. This codemod hoists `useCallStateHooks()`
+calls from inside React components to module scope.
 
 ### Before
 
