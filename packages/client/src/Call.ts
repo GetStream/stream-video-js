@@ -1026,12 +1026,19 @@ export class Call {
       this.deviceSettingsAppliedOnce = false;
       this.callManagerStarted = false;
 
+      // The SDK stops these devices, not the user. Without the reset, a later
+      // join on this instance would take the "disabled" status for the user's
+      // choice and skip the default device settings.
       const stopOnLeavePromises: Promise<void>[] = [];
       if (this.camera.stopOnLeave) {
-        stopOnLeavePromises.push(this.camera.disable(true));
+        stopOnLeavePromises.push(
+          this.camera.disable(true).then(this.camera.state.resetStatus),
+        );
       }
       if (this.microphone.stopOnLeave) {
-        stopOnLeavePromises.push(this.microphone.disable(true));
+        stopOnLeavePromises.push(
+          this.microphone.disable(true).then(this.microphone.state.resetStatus),
+        );
       }
       if (this.screenShare.stopOnLeave) {
         stopOnLeavePromises.push(this.screenShare.disable(true));
