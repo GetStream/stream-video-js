@@ -2,6 +2,8 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.12.3](https://github.com/GetStream/stream-video-js/compare/@stream-io/audio-filters-web-0.12.2...@stream-io/audio-filters-web-0.12.3) (2026-12-30)
+
 ## [0.12.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/audio-filters-web-0.12.1...@stream-io/audio-filters-web-0.12.2) (2026-11-10)
 
 ### Bug Fixes
