@@ -132,6 +132,7 @@
   "lobby.participantsPreview.readyToJoin.title": "¿Listo para unirte?",
   "lobby.setUpYourCallEdgeNetwork.title": "Configura tu llamada antes de unirte, mientras nuestra Edge Network selecciona el mejor servidor para tu llamada...",
   "lobby.startCall.label": "Iniciar llamada",
+  "lobby.waitingForLive.label": "Esperando a que comience el livestream...",
   "meeting.error.backToLobby.label": "Volver a la sala de espera",
   "meeting.error.disconnect.title": "Error al desconectar",
   "meeting.error.lostConnection.title": "Se perdió la conexión con la llamada activa",

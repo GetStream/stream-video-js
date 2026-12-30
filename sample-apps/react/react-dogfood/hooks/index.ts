@@ -6,5 +6,6 @@ export * from './useWakeLock';
 export * from './useBreakpoints';
 export * from './useLayoutSwitcher';
 export * from './useLobbyCall';
+export * from './useIsWaitingForLive';
 export * from './useThemeMode';
 export * from './useSavedDisplayName';
