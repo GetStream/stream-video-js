@@ -1,6 +1,6 @@
 {
   "name": "@stream-io/video-react-sdk",
-  "version": "1.48.1",
+  "version": "1.48.2",
   "description": "React components and hooks for building video calls, audio rooms and livestreams with Stream Video",
   "keywords": [
     "react",

@@ -2,6 +2,14 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.48.2](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.48.1...@stream-io/video-react-sdk-1.48.2) (2026-12-30)
+
+### Dependency Updates
+
+- `@stream-io/audio-filters-web` updated to version `0.12.3`
+- `@stream-io/video-client` updated to version `1.69.1`
+- `@stream-io/video-react-bindings` updated to version `1.24.2`
+
 ## [1.48.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-react-sdk-1.48.0...@stream-io/video-react-sdk-1.48.1) (2026-12-18)
 
 ### Dependency Updates
