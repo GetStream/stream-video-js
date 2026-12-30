@@ -2,6 +2,8 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [0.18.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-filters-react-native-0.18.0...@stream-io/video-filters-react-native-0.18.1) (2026-12-30)
+
 ## [0.18.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-filters-react-native-0.17.0...@stream-io/video-filters-react-native-0.18.0) (2026-12-11)
 
 ### Features
