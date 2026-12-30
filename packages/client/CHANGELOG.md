@@ -2,6 +2,19 @@
 
 This file was generated using [@jscutlery/semver](https://github.com/jscutlery/semver).
 
+## [1.69.1](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.69.0...@stream-io/video-client-1.69.1) (2026-12-30)
+
+### Bug Fixes
+
+- **client:** apply device defaults again when rejoining a left call ([#2789](https://github.com/GetStream/stream-video-js/issues/2789)) ([ee109af](https://github.com/GetStream/stream-video-js/commit/ee109af288d8b128228826fd5d6275174ab6e9ab))
+- **client:** avoid unhandled rejections when connectUser retries ([#2757](https://github.com/GetStream/stream-video-js/issues/2757)) ([37e649a](https://github.com/GetStream/stream-video-js/commit/37e649a810209ab245541889ab38817cd21f7b51))
+- **client:** blame an SFU only for failures that happened there ([#2689](https://github.com/GetStream/stream-video-js/issues/2689)) ([f05f5a3](https://github.com/GetStream/stream-video-js/commit/f05f5a305348c8059b7cf738fa7d18dde759b32d))
+- **client:** force play remote video in iOS WKWebViews ([#2758](https://github.com/GetStream/stream-video-js/issues/2758)) ([47a4707](https://github.com/GetStream/stream-video-js/commit/47a4707176e0e2ecf090f0b7ec2e026910f23c4b)), closes [#2755](https://github.com/GetStream/stream-video-js/issues/2755)
+- **client:** keep rejoin requests and socket closes during a reconnect ([#2768](https://github.com/GetStream/stream-video-js/issues/2768)) ([76236a7](https://github.com/GetStream/stream-video-js/commit/76236a74093dbf72c7441f5e7c5688db1365fae9))
+- **client:** keep the microphone after a rejoin that needed a retry ([#2781](https://github.com/GetStream/stream-video-js/issues/2781)) ([8518c81](https://github.com/GetStream/stream-video-js/commit/8518c810257827a3b12739e7e3dcc278580a9c0c))
+- **client:** SFU close reason limit, publish after rejoin, leave hook cleanup ([#2759](https://github.com/GetStream/stream-video-js/issues/2759)) ([38db810](https://github.com/GetStream/stream-video-js/commit/38db8101cba1e568265758d58ed2e836e55f8b5b))
+- **client:** stay in joining between join retries ([#2771](https://github.com/GetStream/stream-video-js/issues/2771)) ([a7f58d9](https://github.com/GetStream/stream-video-js/commit/a7f58d9d069b41951902659eafd7c6e1fa4c75b4)), closes [#2767](https://github.com/GetStream/stream-video-js/issues/2767) [#2422](https://github.com/GetStream/stream-video-js/issues/2422)
+
 ## [1.69.0](https://github.com/GetStream/stream-video-js/compare/@stream-io/video-client-1.68.2...@stream-io/video-client-1.69.0) (2026-12-18)
 
 ### Features
