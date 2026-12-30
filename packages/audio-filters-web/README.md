@@ -12,6 +12,12 @@ engines that share the same interface, plus a router that picks one of them:
 All of them load their runtime lazily, on first use, so importing the package
 doesn't add the SDKs or the models to your initial bundle.
 
+## Installation
+
+```bash
+yarn add @stream-io/audio-filters-web
+```
+
 ## Usage with React
 
 Create the instance once and pass it to `NoiseCancellationProvider`:
