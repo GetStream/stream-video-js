@@ -24,8 +24,15 @@ const mockCamera = {
   disable: jest.fn().mockResolvedValue(undefined),
 };
 const mockTrace = jest.fn();
+const mockLeave = jest.fn().mockResolvedValue(undefined);
+const mockCallState = { callingState: 'joined' };
 jest.mock('@stream-io/video-react-bindings', () => ({
-  useCall: () => ({ camera: mockCamera, tracer: { trace: mockTrace } }),
+  useCall: () => ({
+    camera: mockCamera,
+    tracer: { trace: mockTrace },
+    state: mockCallState,
+    leave: mockLeave,
+  }),
   useCallCallingState: () => 'joined',
 }));
 
@@ -116,6 +123,23 @@ describe('native module consumers', () => {
     unmount();
     expect(pip.remove).toHaveBeenCalledTimes(1);
     expect(appState.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the call in progress, but not a ringing one, when PiP is closed', () => {
+    setPlatform('android', 33);
+    const { unmount } = render(<AppStateListener />);
+    const closed = lastSubscription<void>(mockNative.onPiPClosed);
+
+    mockCallState.callingState = 'ringing';
+    closed.emit();
+    expect(mockLeave).not.toHaveBeenCalled();
+
+    mockCallState.callingState = 'joined';
+    closed.emit();
+    expect(mockLeave).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(closed.remove).toHaveBeenCalledTimes(1);
   });
 
   it('RTCViewPipNative dispatches commands on iOS only', () => {

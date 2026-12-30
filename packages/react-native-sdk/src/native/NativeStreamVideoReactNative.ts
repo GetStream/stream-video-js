@@ -86,6 +86,9 @@ export interface Spec extends TurboModule {
   /** Android only. */
   readonly onPiPChange: EventEmitter<boolean>;
 
+  /** Android only. The PiP window was closed, not expanded to full screen. */
+  readonly onPiPClosed: EventEmitter<void>;
+
   /** iOS only. Payload `name` is `iOS_BroadcastStarted` or `iOS_BroadcastStopped`. */
   readonly onScreenShareEvent: EventEmitter<{ name: string }>;
 
