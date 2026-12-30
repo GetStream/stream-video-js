@@ -341,6 +341,9 @@ export class Call {
   public readonly clientEventReporter: ClientEventReporter;
   private sfuClient?: StreamSfuClient;
   private sfuClientTag = 0;
+  // Clients a join attempt has replaced, but that aren't closed yet. They stay
+  // open until a join completes, which can take several attempts.
+  private readonly replacedSfuClients = new Set<StreamSfuClient>();
   private unifiedSessionId?: string;
 
   private readonly reconnectConcurrencyTag = Symbol('reconnectConcurrencyTag');
@@ -959,7 +962,13 @@ export class Call {
 
       this.clientEventReporter.unregisterCall(this.cid);
 
-      await this.sfuClient?.leaveAndClose(leaveReason);
+      // a reconnect may not have closed the clients it replaced yet
+      const sfuClients = new Set(this.replacedSfuClients);
+      if (this.sfuClient) sfuClients.add(this.sfuClient);
+      this.replacedSfuClients.clear();
+      await Promise.all(
+        Array.from(sfuClients, (client) => client.leaveAndClose(leaveReason)),
+      );
       this.sfuClient = undefined;
       this.trackSubscriptionManager.setSfuClient(undefined);
       this.trackSubscriptionManager.dispose();
@@ -1731,6 +1740,16 @@ export class Call {
               this.handleSfuSignalClose(sfuClient, reason),
           })
         : previousSfuClient;
+    // `reconnectMigrate` closes the client it migrates away from, and a client
+    // that failed to join is already closed
+    if (
+      previousSfuClient &&
+      previousSfuClient !== sfuClient &&
+      !previousSfuClient.isClosingClean &&
+      !performingMigration
+    ) {
+      this.replacedSfuClients.add(previousSfuClient);
+    }
     this.sfuClient = sfuClient;
     this.unifiedSessionId ??= sfuClient.sessionId;
     this.trackSubscriptionManager.setSfuClient(sfuClient);
@@ -1900,17 +1919,7 @@ export class Call {
       );
     }
 
-    if (performingRejoin && isWsHealthy) {
-      const strategy = WebsocketReconnectStrategy[this.reconnectStrategy];
-      await previousSfuClient?.leaveAndClose(
-        `Closing previous WS after reconnect with strategy: ${strategy}`,
-      );
-    } else if (!isWsHealthy) {
-      previousSfuClient?.close(
-        StreamSfuClient.DISPOSE_OLD_SOCKET,
-        'Closing unhealthy WS after reconnect',
-      );
-    }
+    await this.closeReplacedSfuClients(sfuClient);
 
     // React Native: start the native call manager once per join, before the
     // first publish (fire-and-forget; on iOS the native engine gate makes the
@@ -1955,6 +1964,38 @@ export class Call {
     this.consecutiveNegotiationFailures = 0;
 
     this.logger.info(`Joined call ${this.cid}`);
+  };
+
+  /**
+   * Closes the SFU clients that `activeSfuClient` replaced, including the ones
+   * from earlier attempts that failed.
+   */
+  private closeReplacedSfuClients = async (
+    activeSfuClient: StreamSfuClient,
+  ) => {
+    // A newer join took over and is responsible for cleanup.
+    if (activeSfuClient !== this.sfuClient) return;
+    const strategy = WebsocketReconnectStrategy[this.reconnectStrategy];
+    const replaced = Array.from(this.replacedSfuClients);
+    await Promise.all(
+      replaced.map(async (client) => {
+        // a leave request would also end the active session if they share it
+        if (
+          client.isHealthy &&
+          client.sessionId !== activeSfuClient.sessionId
+        ) {
+          await client.leaveAndClose(
+            `Closing previous WS after reconnect with strategy: ${strategy}`,
+          );
+        } else {
+          client.close(
+            StreamSfuClient.DISPOSE_OLD_SOCKET,
+            'Closing unhealthy WS after reconnect',
+          );
+        }
+        this.replacedSfuClients.delete(client);
+      }),
+    );
   };
 
   /**
