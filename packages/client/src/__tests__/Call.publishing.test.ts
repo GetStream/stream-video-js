@@ -45,6 +45,43 @@ describe('Publishing and Unpublishing tracks', () => {
     call['permissionsContext'] = ctx;
   });
 
+  describe('Preferred publish options', () => {
+    it('sends nothing when no preferences are set', () => {
+      expect(call['getPreferredPublishOptions']()).toEqual([]);
+    });
+
+    it('sends the screen share limits without any camera preference', () => {
+      call.screenShare.setSettings({ maxFramerate: 15, maxBitrate: 1_000_000 });
+      expect(call['getPreferredPublishOptions']()).toEqual([
+        expect.objectContaining({
+          trackType: TrackType.SCREEN_SHARE,
+          fps: 15,
+          bitrate: 1_000_000,
+        }),
+      ]);
+    });
+
+    it('sends nothing when only the content hint is set', () => {
+      call.screenShare.setSettings({ contentHint: 'text' });
+      expect(call['getPreferredPublishOptions']()).toEqual([]);
+    });
+
+    it('sends both camera and screen share preferences', () => {
+      call.updatePublishOptions({ preferredCodec: 'vp9' });
+      call.screenShare.setSettings({ maxFramerate: 15 });
+      expect(call['getPreferredPublishOptions']()).toEqual([
+        expect.objectContaining({
+          trackType: TrackType.VIDEO,
+          codec: expect.objectContaining({ name: 'vp9' }),
+        }),
+        expect.objectContaining({
+          trackType: TrackType.SCREEN_SHARE,
+          fps: 15,
+        }),
+      ]);
+    });
+  });
+
   describe('Validations', () => {
     it('publishing is not allowed only when call is not joined', async () => {
       const ms = new MediaStream();
