@@ -54,6 +54,9 @@ const DEVICES_PATH = '/api/v2/devices';
 // Android's internal cleanup has a 2s grace period; allow an extra 300ms here.
 const NATIVE_CLIENT_TERMINATION_TIMEOUT_MS = 2_300;
 
+// The most calls a single query returns, and therefore watches.
+const REWATCH_PAGE_SIZE = 100;
+
 export class StreamVideoClient {
   /**
    * The reactive state of this client.
@@ -175,14 +178,18 @@ export class StreamVideoClient {
       this.on('connection.changed', (event) => {
         if (!event.online) return;
 
-        const callsToReWatch = this.state.calls
+        const callsToReWatch = this.state
+          .getAllCalls()
           .filter((call) => call.watching)
           .map((call) => call.cid);
         if (callsToReWatch.length <= 0) return;
 
-        this.rewatchCalls(callsToReWatch).catch((err) => {
-          this.logger.error('Failed to re-watch calls', err);
-        });
+        for (let i = 0; i < callsToReWatch.length; i += REWATCH_PAGE_SIZE) {
+          const page = callsToReWatch.slice(i, i + REWATCH_PAGE_SIZE);
+          this.rewatchCalls(page).catch((err) => {
+            this.logger.error('Failed to re-watch calls', err);
+          });
+        }
       }),
     );
 
@@ -198,46 +205,42 @@ export class StreamVideoClient {
       const concurrencyTag = getCallInitConcurrencyTag(e.call_cid);
       await withoutConcurrency(concurrencyTag, async () => {
         const ringing = e.type === 'call.ring';
-        let call = this.state.findCall(e.call.type, e.call.id);
+        let call = this.state.getCall(e.call_cid);
         if (call) {
           if (ringing) {
             if (this.shouldRejectCall(call.cid)) {
               this.logger.info(
-                `Leaving call with busy reject reason ${call.cid} because user is busy`,
+                `Rejecting call ${call.cid} because user is busy`,
               );
-              // remove the instance from the state store
-              await call.leave();
-              // leave() cleared the ring id: the reject must name this ring
-              call.setRingId((e as CallRingEvent).ring_id);
-              // explicitly reject the call with busy reason as calling state was not ringing before and leave would not call it therefore
-              await call.reject({ reason: 'busy' });
+              // only `call.created` listed it: the app hasn't loaded this call
+              if (!call.watching) this.state.unregisterCall(call);
+              await call.reject({
+                reason: 'busy',
+                ringId: (e as CallRingEvent).ring_id,
+              });
             } else {
               await call.updateFromRingingEvent(e as CallRingEvent);
               await call.get();
             }
           } else {
+            if (!call.state.members.length) call.state.setMembers(e.members);
             call.state.updateFromCallResponse(e.call);
+            this.state.registerCall(call);
           }
           return;
         }
 
-        call = new Call({
-          videoApi: this.api,
-          streamClient: this.streamClient,
-          clientEventReporter: this.clientEventReporter,
-          type: e.call.type,
-          id: e.call.id,
-          members: e.members,
-          clientState: this.state,
-          ringing,
-        });
+        const busy = ringing && this.shouldRejectCall(e.call_cid);
+        call = this.call(e.call.type, e.call.id, { reuseInstance: !busy });
+        call.state.setMembers(e.members);
 
         if (ringing) {
-          if (this.shouldRejectCall(call.cid)) {
+          if (busy) {
             this.logger.info(`Rejecting call ${call.cid} because user is busy`);
-            // call is not in the state store yet, so just reject api is enough
-            call.setRingId((e as CallRingEvent).ring_id);
-            await call.reject({ reason: 'busy' });
+            await call.reject({
+              reason: 'busy',
+              ringId: (e as CallRingEvent).ring_id,
+            });
           } else {
             await call.updateFromRingingEvent(e as CallRingEvent);
             await call.get();
@@ -294,11 +297,12 @@ export class StreamVideoClient {
 
         const response = await this.doQueryCalls({
           watch: true,
+          limit: REWATCH_PAGE_SIZE,
           filter_conditions: { cid: { $in: callsToReWatch } },
         });
 
         for (const c of response.calls) {
-          const call = this.state.findCall(c.call.type, c.call.id);
+          const call = this.state.getCall(c.call.cid);
 
           if (call) {
             call.updateFromCallStateResponse(c);
@@ -408,12 +412,10 @@ export class StreamVideoClient {
    * backend.
    */
   private leaveAllCalls = async () => {
-    for (const call of this.state.calls) {
-      if (call.state.callingState === CallingState.LEFT) continue;
-
+    for (const call of this.state.getAllCalls()) {
       this.logger.info(`User disconnected, leaving call: ${call.cid}`);
       await call
-        .leave({ message: 'client.disconnectUser() called' })
+        .dispose({ message: 'client.disconnectUser() called' })
         .catch((err) => {
           this.logger.error(`Error leaving call: ${call.cid}`, err);
         });
@@ -422,7 +424,7 @@ export class StreamVideoClient {
 
   /**
    * Disconnects the currently connected user from the client.
-   * Leaves every call the user is still in, and updates `client.state`accordingly.
+   * Disposes all cached calls and updates `client.state`.
    *
    * @param timeout Max number of ms, to wait for close event of websocket, before forcefully assuming successful disconnection.
    */
@@ -493,7 +495,14 @@ export class StreamVideoClient {
   };
 
   /**
-   * Creates a new call.
+   * Returns the call with the given type and id.
+   *
+   * Returns the same {@link Call} object every time, also after
+   * {@link Call.leave}, until {@link Call.dispose} or `disconnectUser()`.
+   * Pass `reuseInstance: false` for a separate object, for example to join
+   * the same call twice. Such a call isn't in the list of calls, and ring
+   * events go to the shared one. Dispose separate calls explicitly because
+   * disconnectUser() only disposes cached calls.
    *
    * @param type the type of the call.
    * @param id the id of the call.
@@ -502,22 +511,28 @@ export class StreamVideoClient {
   call = (
     type: string,
     id: string,
-    options: { reuseInstance?: boolean } = {},
+    options: {
+      /**
+       * `true` by default. Pass `false` to get a separate {@link Call} object
+       * instead of the one this client shares for the call.
+       */
+      reuseInstance?: boolean;
+    } = {},
   ) => {
-    const call = options.reuseInstance
-      ? this.state.findCall(type, id)
-      : undefined;
-    return (
-      call ??
-      new Call({
+    const { reuseInstance = true } = options;
+    let call = reuseInstance ? this.state.getCall(`${type}:${id}`) : undefined;
+    if (!call) {
+      call = new Call({
         videoApi: this.api,
         streamClient: this.streamClient,
         clientEventReporter: this.clientEventReporter,
-        id,
-        type,
         clientState: this.state,
-      })
-    );
+        type,
+        id,
+      });
+      if (reuseInstance) this.state.addCall(call);
+    }
+    return call;
   };
 
   /**
@@ -544,23 +559,22 @@ export class StreamVideoClient {
     const response = await this.doQueryCalls(data);
     const calls = [];
     for (const c of response.calls) {
-      const call = new Call({
-        videoApi: this.api,
-        streamClient: this.streamClient,
-        clientEventReporter: this.clientEventReporter,
-        id: c.call.id,
-        type: c.call.type,
-        members: c.members,
-        ownCapabilities: c.own_capabilities,
-        watching: data.watch,
-        clientState: this.state,
-      });
+      const existing = this.state.getCall(c.call.cid);
+      const call = existing ?? this.call(c.call.type, c.call.id);
       call.state.updateFromCallResponse(c.call);
-      await call.applyDeviceConfig(c.call.settings, {
-        publish: false,
-        withDisabledDevices,
-      });
+      if (!existing) {
+        call.state.setMembers(c.members);
+        call.state.setOwnCapabilities(c.own_capabilities);
+        await call.applyDeviceConfig(c.call.settings, {
+          publish: false,
+          withDisabledDevices,
+        });
+      } else if (call.state.members.length === 0) {
+        // a query returns only the first members: keep the loaded ones
+        call.state.setMembers(c.members);
+      }
       if (data.watch) {
+        call.watching = true;
         await call.setup();
         this.state.registerCall(call);
       }
@@ -638,16 +652,9 @@ export class StreamVideoClient {
       if (!call) {
         // if not it means that WS is not alive when receiving the push notifications and we need to fetch the call
         const [callType, callId] = call_cid.split(':');
-        call = new Call({
-          videoApi: this.api,
-          streamClient: this.streamClient,
-          clientEventReporter: this.clientEventReporter,
-          type: callType,
-          id: callId,
-          clientState: this.state,
-          ringing: true,
-        });
+        call = this.call(callType, callId);
         await call.get();
+        call.setRinging();
       }
       return call;
     });

@@ -102,12 +102,6 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
       return;
     }
-    if (pushConfig.publishOptions) {
-      callFromPush.updatePublishOptions(pushConfig.publishOptions);
-    }
-    logger.debug(
-      `joining call from push notification with callCid: ${callFromPush.cid}`,
-    );
     const callingState = callFromPush.state.callingState;
     if (
       callingState !== CallingState.RINGING &&
@@ -124,6 +118,12 @@ export const processCallFromPushInBackground = async (
       onIOSActionCanBeFulfilled(true);
       return;
     }
+    if (pushConfig.publishOptions) {
+      callFromPush.updatePublishOptions(pushConfig.publishOptions);
+    }
+    logger.debug(
+      `joining call from push notification with callCid: ${callFromPush.cid}`,
+    );
     // Don't await anything before join(): the state could change and the failure path would end a live call.
     try {
       onIOSActionCanBeFulfilled(false);

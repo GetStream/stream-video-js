@@ -71,7 +71,7 @@ it('can reuse call instance', async () => {
   expect(call.state.callingState).toBe(CallingState.LEFT);
 });
 
-it('stops reacting to events when not watching', async () => {
+it('keeps reacting to events after leaving, until disposed', async () => {
   const call = client.call('default', generateUUIDv4());
   await call.getOrCreate();
   expect(call.state.transcribing).toBeFalsy();
@@ -91,7 +91,16 @@ it('stops reacting to events when not watching', async () => {
       created_at: nowNs(),
     }),
   );
-  expect(call.state.transcribing).toBeTruthy();
+  expect(call.state.transcribing).toBeFalsy();
+  await call.dispose();
+  call.streamClient.dispatchEvent(
+    fromPartial({
+      type: 'call.transcription_started',
+      call_cid: call.cid,
+      created_at: nowNs(),
+    }),
+  );
+  expect(call.state.transcribing).toBeFalsy();
 });
 
 it('keeps user handlers for SFU and coordinator events', async () => {

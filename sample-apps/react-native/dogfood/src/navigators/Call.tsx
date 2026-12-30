@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import JoinCallScreen from '../screens/Call/JoinCallScreen';
 
 import type { Call as StreamCallType } from '@stream-io/video-react-native-sdk';
@@ -30,26 +30,31 @@ const Calls = () => {
     (store) => store.showRingStateDebugPane,
   );
 
-  const firstCall = calls.at(-1);
+  // Switching the displayed call runs its leave cleanup. Keep it selected
+  // while another incoming call is waiting, regardless of list order.
+  const [selected, setSelected] = useState<StreamCallType>();
+  const currentCall =
+    selected && calls.includes(selected) ? selected : calls[0];
+  if (selected !== currentCall) setSelected(currentCall);
 
   const customCallContent = useCallback(() => {
     return (
       <LayoutProvider>
         <ActiveCall
           onCallEnded={() => {}}
-          onHangupCallHandler={() => firstCall?.leave()}
+          onHangupCallHandler={() => currentCall?.leave()}
         />
       </LayoutProvider>
     );
-  }, [firstCall]);
+  }, [currentCall]);
 
-  if (!firstCall) {
+  if (!currentCall) {
     return null;
   }
 
   return (
-    <StreamCall call={firstCall}>
-      <CallLeaveOnUnmount call={firstCall} />
+    <StreamCall call={currentCall}>
+      <CallLeaveOnUnmount call={currentCall} />
       <View style={StyleSheet.absoluteFill}>
         <RingingCallContent
           landscape={orientation === 'landscape'}

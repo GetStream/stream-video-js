@@ -1,8 +1,14 @@
+import { distinctUntilChanged, map } from 'rxjs';
 import { getCurrentValue, type Patch, setCurrentValue } from './rxUtils';
 import { subject } from './subjects';
 import type { Call } from '../Call';
 import type { OwnUserResponse } from '../gen/coordinator';
 import { videoLoggerSystem } from '../logger';
+
+type CallEntry = {
+  readonly call: Call;
+  readonly registered: boolean;
+};
 
 /**
  * Holds the state of the client, and the calls it created or tracks.
@@ -12,13 +18,18 @@ export class ClientState {
   readonly logger = videoLoggerSystem.getLogger('ClientState');
 
   private connectedUserSubject = subject<OwnUserResponse>();
-  private callsSubject = subject<Call[]>([]);
+  private readonly callsSubject = subject<Call[]>([]);
+
+  private readonly callsByCid = new Map<string, CallEntry>();
 
   /** Data describing a user successfully connected over WS to the coordinator. */
   connectedUser$ = this.connectedUserSubject.asObservable();
 
   /** A list of {@link Call} objects created/tracked by this client. */
-  calls$ = this.callsSubject.asObservable();
+  calls$ = this.callsSubject.pipe(
+    map(() => this.callsSubject.value),
+    distinctUntilChanged(),
+  );
 
   /** The currently connected user. */
   get connectedUser() {
@@ -40,62 +51,65 @@ export class ClientState {
     return setCurrentValue(this.connectedUserSubject, user);
   };
 
-  /**
-   * Sets the list of {@link Call} objects created/tracked by this client.
-   *
-   * @internal
-   * @param calls the calls to set.
-   */
-  setCalls = (calls: Patch<Call[]>) => {
-    return setCurrentValue(this.callsSubject, calls);
-  };
+  private setCall = (cid: string, entry?: CallEntry): void => {
+    const previous = this.callsByCid.get(cid);
+    if (entry) this.callsByCid.set(cid, entry);
+    else this.callsByCid.delete(cid);
 
-  /**
-   * Adds a {@link Call} object to the list of calls tracked by this client.
-   *
-   * @internal
-   * @param call the call to add.
-   */
-  registerCall = (call: Call) => {
-    if (!this.calls.find((c) => c.cid === call.cid)) {
-      this.setCalls((calls) => [...calls, call]);
+    if (!previous?.registered && !entry?.registered) return;
+
+    const calls: Call[] = [];
+    for (const { call, registered } of this.callsByCid.values()) {
+      if (registered) calls.push(call);
     }
+    this.callsSubject.next(calls);
   };
 
-  /**
-   * Registers a {@link Call} object if it doesn't exist, otherwise updates it.
-   *
-   * @internal
-   * @param call the call to register or update.
-   */
-  registerOrUpdateCall = (call: Call) => {
-    if (this.calls.find((c) => c.cid === call.cid)) {
-      return this.setCalls((calls) =>
-        calls.map((c) => (c.cid === call.cid ? call : c)),
-      );
-    } else {
-      return this.registerCall(call);
-    }
-  };
-
-  /**
-   * Removes a {@link Call} object from the list of calls tracked by this client.
-   *
-   * @internal
-   * @param call the call to remove.
-   */
-  unregisterCall = (call: Call) => {
-    this.logger.trace(`Unregistering call: ${call.cid}`);
-    return this.setCalls((calls) => calls.filter((c) => c !== call));
-  };
-
-  /**
-   * Finds a {@link Call} object in the list of calls tracked by this client.
-   *
-   * @param type the type of call to find.
-   * @param id the id of the call to find.
-   */
+  /** Finds a registered call in the list exposed by calls$. */
   findCall = (type: string, id: string) => {
-    return this.calls.find((c) => c.type === type && c.id === id);
+    const entry = this.callsByCid.get(`${type}:${id}`);
+    return entry?.registered ? entry.call : undefined;
   };
+
+  /** @internal Returns the current instance, including unloaded calls. */
+  getCall = (cid: string) => {
+    return this.callsByCid.get(cid)?.call;
+  };
+
+  /** @internal A CID belongs to the same instance until disposal. */
+  addCall = (call: Call) => {
+    if (this.callsByCid.has(call.cid)) return;
+    this.setCall(call.cid, { call, registered: false });
+  };
+
+  /** @internal Publish the current instance once it is loaded. */
+  registerCall = (call: Call): void => {
+    const entry = this.callsByCid.get(call.cid);
+    if (entry?.call !== call || entry.registered || call.isLeaving) return;
+    this.setCall(call.cid, { call, registered: true });
+  };
+
+  /** @internal Publishes the list again so subscribers re-read a listed
+   * call, e.g. when a lobby starts ringing. Changes no data. */
+  updateCall = (call: Call): void => {
+    const entry = this.callsByCid.get(call.cid);
+    if (entry?.call !== call || !entry.registered || call.isLeaving) return;
+    this.setCall(call.cid, entry);
+  };
+
+  /** @internal Hide a left call without releasing its identity. */
+  unregisterCall = (call: Call): void => {
+    const entry = this.callsByCid.get(call.cid);
+    if (entry?.call === call && entry.registered) {
+      this.setCall(call.cid, { call, registered: false });
+    }
+  };
+
+  /** @internal Release only the instance being disposed. */
+  removeCall = (call: Call): void => {
+    if (this.callsByCid.get(call.cid)?.call === call) this.setCall(call.cid);
+  };
+
+  /** @internal Includes unloaded and previously left calls. */
+  getAllCalls = () => Array.from(this.callsByCid.values(), ({ call }) => call);
 }

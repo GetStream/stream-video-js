@@ -28,6 +28,7 @@ const setup = (
     }),
   };
   const callingx = {
+    isOngoingCallsEnabled: false,
     log: jest.fn(),
     endCallWithReason: jest.fn(() => {
       calls.push('end');
@@ -153,7 +154,9 @@ describe('onRingNotificationReceived — closing an already-ended ring', () => {
   });
 
   it('still leaves the call when the synchronous endCallWithReason throws', async () => {
-    const callFromPush = { leave: jest.fn().mockResolvedValue(undefined) };
+    const callFromPush = {
+      leave: jest.fn().mockResolvedValue(undefined),
+    };
     const client = {
       onRingingCall: jest.fn().mockResolvedValue(callFromPush),
     };

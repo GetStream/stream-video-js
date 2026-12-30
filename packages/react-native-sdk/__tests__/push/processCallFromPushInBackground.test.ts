@@ -51,7 +51,10 @@ const accept = async (os: string, callingState: string) => {
     updatePublishOptions: jest.fn(),
   };
   const client = { onRingingCall: jest.fn().mockResolvedValue(call) };
-  const pushConfig = { createStreamVideoClient: async () => client };
+  const pushConfig = {
+    createStreamVideoClient: async () => client,
+    publishOptions: {},
+  };
   const onFulfill = jest.fn();
 
   await setup(os)(pushConfig, CALL_CID, 'accept', onFulfill);
@@ -76,6 +79,7 @@ describe('processCallFromPushInBackground — accept', () => {
       const { call, onFulfill } = await accept('android', state);
 
       expect(onFulfill).not.toHaveBeenCalled();
+      expect(call.updatePublishOptions).not.toHaveBeenCalled();
       expect(call.join).not.toHaveBeenCalled();
     },
   );

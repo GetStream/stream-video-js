@@ -94,8 +94,8 @@ export default function App() {
       cancelled = true;
       setCall(undefined);
       setClient(undefined);
-      myCall?.leave().catch((err) => {
-        console.error(`Failed to leave the call`, err);
+      myCall?.dispose().catch((err) => {
+        console.error(`Failed to dispose the call`, err);
       });
       myClient?.disconnectUser().catch((err) => {
         console.error(`Failed to disconnect the user`, err);

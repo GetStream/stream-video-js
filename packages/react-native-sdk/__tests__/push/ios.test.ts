@@ -8,6 +8,10 @@ const CALL_CID = 'default:voip';
 /** Loads the handler with a client factory that resolves to no client. */
 const setup = () => {
   const createStreamVideoClient = jest.fn().mockResolvedValue(undefined);
+  const callingx = {
+    isOngoingCallsEnabled: false,
+    endCallWithReason: jest.fn(),
+  };
   const logger = { debug: jest.fn(), error: jest.fn() };
 
   let handler!: (notification: unknown, pushConfig: unknown) => Promise<void>;
@@ -21,7 +25,7 @@ const setup = () => {
       videoLoggerSystem: { getLogger: () => logger },
     }));
     jest.doMock('../../src/utils/push/libs/callingx', () => ({
-      getCallingxLib: () => ({}),
+      getCallingxLib: () => callingx,
     }));
     jest.doMock('../../src/utils/push/internal/utils', () => ({
       canListenToWS: () => true,
@@ -36,7 +40,7 @@ const setup = () => {
     createStreamVideoClient,
   };
 
-  return { handler, pushConfig, createStreamVideoClient };
+  return { handler, pushConfig, createStreamVideoClient, callingx };
 };
 
 describe('onVoipNotificationReceived — payload filtering', () => {

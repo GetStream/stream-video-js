@@ -352,9 +352,9 @@ describe('RTCViewPipIOS', () => {
   );
 
   it('keeps the demand of each Call instance apart, even with the same cid', () => {
-    const client = mockClientWithUser({ id: 'test-user-id' });
-    const call = joinedCall([remoteParticipant()], client);
-    const otherCall = joinedCall([remoteParticipant()], client);
+    const call = joinedCall();
+    const otherCall = joinedCall();
+    expect(otherCall).not.toBe(call);
     expect(otherCall.cid).toBe(call.cid);
     mockSfuClient(call);
     mockSfuClient(otherCall);

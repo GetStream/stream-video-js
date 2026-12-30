@@ -234,6 +234,19 @@ describe('Call ring id', () => {
       });
     });
 
+    it.each(['ring-2', undefined])(
+      'rejects an incoming ring (%s) without changing the current ring',
+      async (ringId) => {
+        const { reject } = mockRequests(call);
+        call.setRingId('ring-1');
+        await call.reject({ reason: 'busy', ringId });
+        expect(reject).toHaveBeenCalledWith(
+          ringId ? { reason: 'busy', ring_id: ringId } : { reason: 'busy' },
+        );
+        expect(call.ringId).toBe('ring-1');
+      },
+    );
+
     it('sends it on the join request', async () => {
       const { join } = mockRequests(call);
       call.setRingId('ring-1');
@@ -318,7 +331,10 @@ describe('Call ring id', () => {
         clientState: client.state,
       });
       stored.setRingId('ring-earlier');
-      client.state.setCalls([ongoing, stored]);
+      client.state.addCall(ongoing);
+      client.state.registerCall(ongoing);
+      client.state.addCall(stored);
+      client.state.registerCall(stored);
       const rejectCall = vi
         .spyOn(VideoApi.prototype, 'rejectCall')
         .mockResolvedValue(fromPartial({ duration: '1ms' }));
@@ -358,7 +374,10 @@ describe('Call ring id', () => {
         clientState: client.state,
       });
       stored.setRingId('ring-earlier');
-      client.state.setCalls([ongoing, stored]);
+      client.state.addCall(ongoing);
+      client.state.registerCall(ongoing);
+      client.state.addCall(stored);
+      client.state.registerCall(stored);
       const rejectCall = vi
         .spyOn(VideoApi.prototype, 'rejectCall')
         .mockResolvedValue(fromPartial({ duration: '1ms' }));
@@ -382,7 +401,8 @@ describe('Call ring id', () => {
         ringing: true,
         state: { callingState: CallingState.JOINED },
       });
-      client.state.setCalls([ongoing]);
+      client.state.addCall(ongoing);
+      client.state.registerCall(ongoing);
       const rejectCall = vi
         .spyOn(VideoApi.prototype, 'rejectCall')
         .mockResolvedValue(fromPartial({ duration: '1ms' }));

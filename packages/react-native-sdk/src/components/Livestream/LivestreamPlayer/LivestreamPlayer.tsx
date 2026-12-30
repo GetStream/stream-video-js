@@ -6,7 +6,7 @@ import {
   type ViewerLivestreamProps,
 } from '../ViewerLivestream';
 import type { Call } from '@stream-io/video-client';
-import { CallingState, videoLoggerSystem } from '@stream-io/video-client';
+import { videoLoggerSystem } from '@stream-io/video-client';
 import { StreamCall } from '../../../providers/StreamCall';
 import { useStreamVideoClient } from '@stream-io/video-react-bindings';
 import type { Insets } from '../../../theme/types';
@@ -70,12 +70,10 @@ export const LivestreamPlayer = ({
     const myCall = client.call(callType, callId);
     setCall(myCall);
     return () => {
-      if (myCall.state.callingState !== CallingState.LEFT) {
-        myCall.leave().catch((e) => {
-          const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
-          logger.error('Error leaving call:', e);
-        });
-      }
+      myCall.dispose().catch((e) => {
+        const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
+        logger.error('Error leaving call:', e);
+      });
       setCall(undefined);
     };
   }, [callId, callType, client]);
@@ -83,12 +81,10 @@ export const LivestreamPlayer = ({
   useEffect(() => {
     return () => {
       // this handles unmount on metro reloads
-      if (call?.state.callingState !== CallingState.LEFT) {
-        call?.leave().catch((e) => {
-          const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
-          logger.error('Error leaving call:', e);
-        });
-      }
+      call?.dispose().catch((e) => {
+        const logger = videoLoggerSystem.getLogger('LivestreamPlayer');
+        logger.error('Error leaving call:', e);
+      });
     };
   }, [call]);
 

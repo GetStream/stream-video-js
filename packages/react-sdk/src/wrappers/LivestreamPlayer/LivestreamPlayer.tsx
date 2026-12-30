@@ -66,7 +66,7 @@ export const LivestreamPlayer = (
       onError(e);
     });
     return () => {
-      myCall.leave().catch((e) => {
+      myCall.dispose().catch((e) => {
         console.error('Failed to leave call', e);
       });
       setCall(undefined);

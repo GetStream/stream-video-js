@@ -3,12 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StreamVideoClient } from '../StreamVideoClient';
 import { CallingState } from '../store';
 
-const fakeCall = (cid: string, callingState: CallingState) => ({
-  cid,
-  state: { callingState },
-  leave: vi.fn().mockResolvedValue(undefined),
-  watching: false,
-});
+const fakeCall = (
+  client: StreamVideoClient,
+  cid: string,
+  callingState: CallingState,
+) => {
+  const [type, id] = cid.split(':');
+  const call = client.call(type, id);
+  call.state.setCallingState(callingState);
+  vi.spyOn(call, 'leave').mockResolvedValue(undefined);
+  client.state.registerCall(call);
+  return call;
+};
 
 describe('disconnectUser leaves calls', () => {
   afterEach(() => {
@@ -70,11 +76,10 @@ describe('disconnectUser leaves calls', () => {
   it('closes the connection before native termination and awaits its completion', async () => {
     const client = new StreamVideoClient('abc');
     const order: string[] = [];
-    const active = fakeCall('default:active', CallingState.JOINED);
-    active.leave.mockImplementation(async () => {
+    const active = fakeCall(client, 'default:active', CallingState.JOINED);
+    vi.mocked(active.leave).mockImplementation(async () => {
       order.push('leave');
     });
-    client.state.setCalls([active] as never);
     // @ts-expect-error faking the minimum the guard needs
     client.streamClient.user = { id: 'jane' };
     client.state.setConnectedUser({ id: 'jane' } as never);
@@ -131,16 +136,14 @@ describe('disconnectUser leaves calls', () => {
     const client = new StreamVideoClient('abc');
     const order: string[] = [];
 
-    const active = fakeCall('default:active', CallingState.JOINED);
-    const left = fakeCall('default:left', CallingState.LEFT);
-    active.leave.mockImplementation(async () => {
+    const active = fakeCall(client, 'default:active', CallingState.JOINED);
+    const left = fakeCall(client, 'default:left', CallingState.LEFT);
+    vi.mocked(active.leave).mockImplementation(async () => {
       order.push('leave:active');
     });
-    left.leave.mockImplementation(async () => {
+    vi.mocked(left.leave).mockImplementation(async () => {
       order.push('leave:left');
     });
-
-    client.state.setCalls([active, left] as never);
 
     // @ts-expect-error faking the minimum the guard needs
     client.streamClient.user = { id: 'jane' };
@@ -162,9 +165,8 @@ describe('disconnectUser leaves calls', () => {
 
   it('a failing leave does not block the disconnect', async () => {
     const client = new StreamVideoClient('abc');
-    const boom = fakeCall('default:boom', CallingState.JOINED);
-    boom.leave.mockRejectedValue(new Error('nope'));
-    client.state.setCalls([boom] as never);
+    const boom = fakeCall(client, 'default:boom', CallingState.JOINED);
+    vi.mocked(boom.leave).mockRejectedValue(new Error('nope'));
 
     // @ts-expect-error faking the minimum the guard needs
     client.streamClient.user = { id: 'jane' };
@@ -174,5 +176,7 @@ describe('disconnectUser leaves calls', () => {
 
     await expect(client.disconnectUser()).resolves.toBeUndefined();
     expect(boom.leave).toHaveBeenCalled();
+    expect(client.state.getAllCalls()).toEqual([]);
+    await expect(boom.get()).rejects.toThrow('disposed');
   });
 });
