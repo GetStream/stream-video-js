@@ -123,9 +123,14 @@ Call events:
 - `didToggleHoldCallAction`
 - `didPerformSetMutedCallAction`
 - `didReceiveStartCallAction`
-- `didPerformDTMFAction`
-- `didActivateAudioSession`
-- `didDeactivateAudioSession`
+- `didPerformDTMFAction` (iOS)
+- `didActivateAudioSession` (iOS)
+- `didDeactivateAudioSession` (iOS)
+- `didChangeAudioRoute`
+- `didAudioInterruption` (iOS)
+- `providerReset` (iOS)
+- `ringCallPushReceived` (Android)
+- `fcmTokenRefresh` (Android)
 - `callBackRequested` (see below)
 
 VoIP events:
