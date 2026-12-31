@@ -2068,28 +2068,32 @@ export class Call {
   private getPreferredPublishOptions = (): PublishOption[] => {
     const { preferredCodec, fmtpLine, preferredBitrate, maxSimulcastLayers } =
       this.clientPublishOptions || {};
-    if (!preferredCodec && !preferredBitrate && !maxSimulcastLayers) return [];
+    const preferredPublishOptions: PublishOption[] = [];
 
-    const codec = preferredCodec
-      ? Codec.create({ name: preferredCodec.split('/').pop(), fmtp: fmtpLine })
-      : undefined;
+    if (preferredCodec || preferredBitrate || maxSimulcastLayers) {
+      const codec = preferredCodec
+        ? Codec.create({
+            name: preferredCodec.split('/').pop(),
+            fmtp: fmtpLine,
+          })
+        : undefined;
+      preferredPublishOptions.push(
+        PublishOption.create({
+          trackType: TrackType.VIDEO,
+          codec,
+          bitrate: preferredBitrate,
+          maxSpatialLayers: maxSimulcastLayers,
+        }),
+      );
+    }
 
-    const preferredPublishOptions = [
-      PublishOption.create({
-        trackType: TrackType.VIDEO,
-        codec,
-        bitrate: preferredBitrate,
-        maxSpatialLayers: maxSimulcastLayers,
-      }),
-    ];
-
-    const screenShareSettings = this.screenShare.getSettings();
-    if (screenShareSettings) {
+    const { maxFramerate, maxBitrate } = this.screenShare.getSettings() || {};
+    if (maxFramerate || maxBitrate) {
       preferredPublishOptions.push(
         PublishOption.create({
           trackType: TrackType.SCREEN_SHARE,
-          fps: screenShareSettings.maxFramerate,
-          bitrate: screenShareSettings.maxBitrate,
+          fps: maxFramerate,
+          bitrate: maxBitrate,
         }),
       );
     }
