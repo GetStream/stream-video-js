@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.telecom.TelecomManager
 import android.util.Log
 import io.getstream.rn.callingx.utils.CallLogStore
 
@@ -22,6 +21,11 @@ class CallBackActivity : Activity() {
 
     companion object {
         private const val TAG = "[Callingx] CallBackActivity"
+
+        // Values of TelecomManager.ACTION_CALL_BACK and TelecomManager.EXTRA_UUID. Those constants
+        // need compileSdk 36.1, and apps still build with 36.
+        private const val ACTION_CALL_BACK = "android.telecom.action.CALL_BACK"
+        private const val EXTRA_UUID = "android.telecom.extra.UUID"
 
         fun setEnabled(context: Context, enabled: Boolean) {
             val state =
@@ -55,9 +59,9 @@ class CallBackActivity : Activity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action != TelecomManager.ACTION_CALL_BACK) return
+        if (intent?.action != ACTION_CALL_BACK) return
 
-        val uuid = intent.getStringExtra(TelecomManager.EXTRA_UUID)
+        val uuid = intent.getStringExtra(EXTRA_UUID)
         debugLog(TAG, "[callback] handleIntent: Call back requested for $uuid")
         publishCallBack(uuid)
 
