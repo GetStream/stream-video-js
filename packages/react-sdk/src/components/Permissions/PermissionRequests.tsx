@@ -45,8 +45,13 @@ export const PermissionRequests = () => {
     if (!call || !canUpdateCallPermissions) return;
     return call.on('call.permission_request', (event) => {
       if (event.user.id !== localUserId) {
+        // one entry per permission, so that each can be answered on its own
+        const added = event.permissions.map((permission) => ({
+          ...event,
+          permissions: [permission],
+        }));
         setPermissionRequests((requests) =>
-          [...requests, event].sort((a, b) => byNameOrId(a.user, b.user)),
+          [...requests, ...added].sort((a, b) => byNameOrId(a.user, b.user)),
         );
       }
     });
