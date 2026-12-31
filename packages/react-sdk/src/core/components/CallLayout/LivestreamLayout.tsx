@@ -112,6 +112,7 @@ export const LivestreamLayout = (props: LivestreamLayoutProps) => {
   const overlay = ParticipantViewUI ?? (
     <ParticipantOverlay
       showParticipantCount={props.showParticipantCount}
+      humanizeParticipantCount={props.humanizeParticipantCount}
       showDuration={props.showDuration}
       showLiveBadge={props.showLiveBadge}
       showMuteButton={props.showMuteButton}
@@ -127,6 +128,9 @@ export const LivestreamLayout = (props: LivestreamLayoutProps) => {
         // these elements aren't needed for the video feed
         showParticipantCount={
           floatingParticipantProps?.showParticipantCount ?? false
+        }
+        humanizeParticipantCount={
+          floatingParticipantProps?.humanizeParticipantCount
         }
         showDuration={floatingParticipantProps?.showDuration ?? false}
         showLiveBadge={floatingParticipantProps?.showLiveBadge ?? false}
