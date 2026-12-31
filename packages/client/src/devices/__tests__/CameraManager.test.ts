@@ -240,6 +240,7 @@ describe('CameraManager', () => {
 
   it('flip', async () => {
     getVideoStream.mockReturnValue(Promise.resolve(mockVideoStream()));
+    await manager.enable();
     await manager.selectDirection('front');
     expect(manager.state.direction).toBe('front');
     vi.spyOn(manager, 'selectDirection');
@@ -251,6 +252,55 @@ describe('CameraManager', () => {
     expect(manager.state.direction).toBe('back');
     // reset the mock
     getVideoStream.mockReturnValue(Promise.resolve(mockVideoStream()));
+  });
+
+  it('does not turn the camera on when flipping while it is off', async () => {
+    manager['call'].state.setCallingState(CallingState.JOINED);
+    await manager.enable();
+    await manager.disable();
+    getVideoStream.mockClear();
+    vi.mocked(manager['call'].publish).mockClear();
+
+    await manager.flip();
+
+    expect(getVideoStream).not.toHaveBeenCalled();
+    expect(manager['call'].publish).not.toHaveBeenCalled();
+    expect(manager.state.status).toBe('disabled');
+    expect(manager.state.direction).toBe('back');
+
+    await manager.enable();
+
+    expect(getVideoStream).toHaveBeenCalledOnce();
+    expect(getVideoStream.mock.lastCall?.[0]).toMatchObject({
+      facingMode: 'environment',
+    });
+  });
+
+  it('applies a direction selected while the camera is starting', async () => {
+    getVideoStream.mockClear();
+    const enabled = manager.enable();
+    getVideoStream.mockResolvedValueOnce(mockVideoStream());
+    getVideoStream.mockResolvedValueOnce(mockVideoStream('environment'));
+
+    await Promise.all([enabled, manager.selectDirection('back')]);
+
+    expect(getVideoStream.mock.lastCall?.[0]).toMatchObject({
+      facingMode: 'environment',
+    });
+    expect(manager.state.direction).toBe('back');
+    expect(manager.state.status).toBe('enabled');
+  });
+
+  it('keeps the selected direction when the camera fails to start', async () => {
+    const error = new Error('failed to start');
+    getVideoStream.mockRejectedValueOnce(error);
+    const enabled = manager.enable();
+    const flipped = manager.selectDirection('back');
+
+    await expect(enabled).rejects.toBe(error);
+    await expect(flipped).resolves.toBeUndefined();
+    expect(manager.state.direction).toBe('back');
+    expect(manager.enabled).toBe(false);
   });
 
   it('select camera direction', async () => {
@@ -390,6 +440,10 @@ describe('CameraManager', () => {
   });
 
   describe('selectDirection when the camera is busy', () => {
+    beforeEach(async () => {
+      await manager.enable();
+    });
+
     const notReadable = () =>
       Object.assign(new Error('busy'), { name: 'NotReadableError' });
 
