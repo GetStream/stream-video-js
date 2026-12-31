@@ -50,8 +50,8 @@ const EndCallMenu = (props: {
 
 const CancelCallToggleMenuButton = forwardRef<
   HTMLButtonElement,
-  ToggleMenuButtonProps
->(function CancelCallToggleMenuButtonRender({ menuShown }, ref) {
+  ToggleMenuButtonProps & { disabled?: boolean }
+>(function CancelCallToggleMenuButtonRender({ menuShown, disabled }, ref) {
   const { t } = useI18n();
   const title = t(
     'callControls.cancelCallButton.leaveCall.title',
@@ -62,6 +62,7 @@ const CancelCallToggleMenuButton = forwardRef<
       <IconButton
         aria-label={title}
         icon={menuShown ? 'close' : 'call-end'}
+        disabled={disabled}
         variant="destructive"
         data-testid="leave-call-button"
         ref={ref}
@@ -79,6 +80,7 @@ export type CancelCallButtonProps = {
 };
 
 export const CancelCallConfirmButton = ({
+  disabled,
   onClick,
   onLeave,
 }: CancelCallButtonProps) => {
@@ -117,6 +119,10 @@ export const CancelCallConfirmButton = ({
     },
     [onClick, onLeave, call],
   );
+
+  if (disabled) {
+    return <CancelCallToggleMenuButton menuShown={false} disabled />;
+  }
 
   return (
     <MenuToggle placement="top-start" ToggleButton={CancelCallToggleMenuButton}>
