@@ -168,9 +168,9 @@ internal class AudioManagerUtil {
                     val didSwitch = bluetoothManager.startScoAudio()
                     if (didSwitch) {
                         // NOTE: SCO connection may fail after timeout, how to catch that on older platforms?
-                        return endpointMaps.bluetoothEndpoints.values.firstOrNull {
-                            it.name == bluetoothManager.getDeviceName()
-                        }
+                        return endpointMaps.getBluetoothEndpointForHeadset(
+                            bluetoothManager.getDeviceName()
+                        )
                     }
                     return null
                 }
