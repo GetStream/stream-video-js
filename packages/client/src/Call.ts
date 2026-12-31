@@ -393,7 +393,7 @@ export class Call {
   private hasJoinedOnce = false;
   private stopTracingPageLifecycle?: () => void;
   private deviceSettingsAppliedOnce = false;
-  private callManagerStarted = false;
+  private callManagerStartedAs: 'ringing' | 'regular' | undefined;
   private leaveGeneration = 0;
   private leavesInProgress = 0;
   private credentials?: Credentials;
@@ -1015,8 +1015,8 @@ export class Call {
       this.clientState.unregisterCall(this);
 
       globalThis.streamRNVideoSDK?.callManager.stop({
-        isRingingTypeCall: this.ringing,
-        shouldStopCallManager: this.callManagerStarted,
+        isRingingTypeCall: this.callManagerStartedAs === 'ringing',
+        shouldStopCallManager: this.callManagerStartedAs !== undefined,
       });
 
       this.camera.dispose();
@@ -1024,7 +1024,7 @@ export class Call {
       this.screenShare.dispose();
       this.speaker.dispose();
       this.deviceSettingsAppliedOnce = false;
-      this.callManagerStarted = false;
+      this.callManagerStartedAs = undefined;
 
       // The SDK stops these devices, not the user. Without the reset, a later
       // join on this instance would take the "disabled" status for the user's
@@ -1914,14 +1914,16 @@ export class Call {
 
     // React Native: start the native call manager once per join, before the
     // first publish (fire-and-forget; on iOS the native engine gate makes the
-    // order with the publish irrelevant). leave() stops it (callManagerStarted).
-    if (!this.callManagerStarted && !supersededByLeave()) {
+    // order with the publish irrelevant). leave() stops it the same way
+    // (callManagerStartedAs).
+    if (this.callManagerStartedAs === undefined && !supersededByLeave()) {
+      const isRingingTypeCall = this.ringing;
       globalThis.streamRNVideoSDK?.callManager.start({
-        isRingingTypeCall: this.ringing,
+        isRingingTypeCall,
         cid: this.cid,
         defaultDevice: getRNDefaultAudioDevice(this.state.settings),
       });
-      this.callManagerStarted = true;
+      this.callManagerStartedAs = isRingingTypeCall ? 'ringing' : 'regular';
     }
 
     // device settings should be applied only once, we don't have to

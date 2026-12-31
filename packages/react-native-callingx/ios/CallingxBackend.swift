@@ -1,5 +1,5 @@
 import Foundation
-import stream_react_native_webrtc
+import React
 
 enum CallingxBackendKind {
     case callKit
@@ -8,8 +8,8 @@ enum CallingxBackendKind {
 
 /// The system call framework behind `CallingxImpl`. Swift-only: implementations use framework
 /// types that have no ObjC representation. Created once per process by `CallingxImpl.currentBackend()`.
-/// Backends reach the facade through `CallingxImpl.sharedInstance` (events, engine gating) and
-/// `CallingxImpl.uuidStorage` (tracked calls).
+/// Backends reach the facade through `CallingxImpl.sharedInstance` (events), the SDK's
+/// `StreamAudioSession.shared` (audio session) and `CallingxImpl.uuidStorage` (tracked calls).
 protocol CallingxBackend: AnyObject {
     var kind: CallingxBackendKind { get }
 

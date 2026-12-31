@@ -21,7 +21,9 @@ Pod::Spec.new do |s|
   # LiveCommunicationKit (opt-in backend) needs iOS 17.4
   s.weak_frameworks = "LiveCommunicationKit"
 
-  s.dependency "stream-react-native-webrtc"
+  # The audio session (configuration, engine gate, engine hooks) is owned by the SDK's
+  # `StreamAudioSession`; callingx forwards the system call callbacks to it.
+  s.dependency "stream-video-react-native"
 
   install_modules_dependencies(s)
 end

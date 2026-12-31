@@ -3,15 +3,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { callManager } from '../../modules/call-manager';
 import type { IOSAudioInterruptionEvent } from '../../modules/call-manager';
-import { getCallingxLibIfAvailable } from '../../utils/push/libs/callingx';
 import { videoLoggerSystem } from '@stream-io/video-client';
-
-type CallingxAudioInterruptionEvents = {
-  addEventListener: (
-    eventName: 'didAudioInterruption',
-    listener: (event: IOSAudioInterruptionEvent) => void,
-  ) => { remove: () => void };
-};
 
 /**
  * Traces iOS audio interruptions while a StreamCall provider is mounted.
@@ -31,19 +23,8 @@ export const AudioInterruptionTracer = () => {
         .info(`ios.audioInterruption.${event.phase}`, event);
     };
 
-    const removeInCallManagerListener =
-      callManager.ios.addAudioInterruptionListener(traceAudioInterruption);
-    const callingx = getCallingxLibIfAvailable() as
-      CallingxAudioInterruptionEvents | undefined;
-    const callingxSubscription = callingx?.addEventListener(
-      'didAudioInterruption',
-      traceAudioInterruption,
-    );
-
-    return () => {
-      removeInCallManagerListener();
-      callingxSubscription?.remove();
-    };
+    // One native source for every call (regular and CallKit/LCK); `source` names the owner.
+    return callManager.ios.addAudioInterruptionListener(traceAudioInterruption);
   }, [call]);
 
   return null;
