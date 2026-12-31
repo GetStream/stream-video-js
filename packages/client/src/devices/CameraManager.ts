@@ -42,8 +42,13 @@ export class CameraManager extends DeviceManager<CameraManagerState> {
   /**
    * Select the camera direction.
    *
+   * If the camera is off, it stays off and the direction applies the next time
+   * it is turned on.
+   *
    * @param direction the direction of the camera to select.
    * @param options additional direction selection options.
+   * @param options.enableCamera set to `false` to only store the direction,
+   * without restarting a running camera.
    */
   async selectDirection(
     direction: Exclude<CameraDirection, undefined>,
@@ -60,12 +65,21 @@ export class CameraManager extends DeviceManager<CameraManagerState> {
         facingMode: direction === 'front' ? 'user' : 'environment',
       });
     }
+
+    const { enableCamera = true } = options;
+    const shouldRestart = !isReactNative() && enableCamera;
+    if (shouldRestart && this.state.optimisticStatus === 'enabled') {
+      // a camera that is still starting overwrites the direction, so wait for it
+      await this.statusChangeSettled().catch((err) => {
+        this.logger.warn('Camera failed to start, keeping the direction', err);
+      });
+    }
+
     // providing both device id and direction doesn't work, so we deselect the device
     this.state.setDirection(direction);
     this.state.setDevice(undefined);
 
-    const { enableCamera = true } = options;
-    if (isReactNative() || !enableCamera) return;
+    if (!shouldRestart || !this.enabled) return;
 
     this.getTracks().forEach((track) => track.stop());
     try {
