@@ -157,3 +157,106 @@ describe('CallStateStatsReporter camera capture stats', () => {
     expect(latestCapture()?.frameRate).toBeUndefined();
   });
 });
+
+describe('CallStateStatsReporter participant stats', () => {
+  let state: CallState;
+  let reporter: StatsReporter;
+
+  const createTrack = (id: string, kind: 'audio' | 'video') =>
+    ({ id, kind }) as unknown as MediaStreamTrack;
+
+  const createPeerConnection = (
+    type: 'inbound-rtp' | 'outbound-rtp',
+    trackTypes: Record<string, TrackType>,
+  ) => ({
+    getStats: async () =>
+      new Map<string, object>([
+        ['video', { type, id: 'video', kind: 'video', codecId: 'vp8' }],
+        ['audio', { type, id: 'audio', kind: 'audio', codecId: 'opus' }],
+        ['vp8', { type: 'codec', id: 'vp8', mimeType: 'video/VP8' }],
+        ['opus', { type: 'codec', id: 'opus', mimeType: 'audio/opus' }],
+      ]),
+    getTrackType: (trackId: string) => trackTypes[trackId],
+  });
+
+  const publisher = {
+    ...createPeerConnection('outbound-rtp', {
+      'local-screen': TrackType.SCREEN_SHARE,
+      'local-audio': TrackType.AUDIO,
+    }),
+    getPublishedTracks: () => [
+      createTrack('local-screen', 'video'),
+      createTrack('local-audio', 'audio'),
+    ],
+  } as unknown as Publisher;
+
+  const subscriber = createPeerConnection('inbound-rtp', {
+    'remote-video': TrackType.VIDEO,
+    'remote-audio': TrackType.AUDIO,
+  }) as unknown as Subscriber;
+
+  const trackTypesOf = (sessionId: string) =>
+    state.callStatsReport?.participants[sessionId].map((report) =>
+      report.streams.map((stream) => stream.trackType),
+    );
+
+  beforeEach(() => {
+    state = new CallState();
+    vi.spyOn(state, 'participants', 'get').mockReturnValue([
+      { sessionId: 'local', isLocalParticipant: true },
+      {
+        sessionId: 'remote',
+        videoStream: {
+          getVideoTracks: () => [createTrack('remote-video', 'video')],
+        },
+        audioStream: {
+          getAudioTracks: () => [createTrack('remote-audio', 'audio')],
+        },
+      },
+    ] as unknown as CallState['participants']);
+    reporter = createStatsReporter({
+      subscriber,
+      publisher,
+      state,
+      datacenter: 'test',
+      pollingIntervalInMs: 0,
+    });
+  });
+
+  afterEach(() => {
+    reporter.stop();
+    vi.restoreAllMocks();
+  });
+
+  it('sets the track type for the local participant', async () => {
+    reporter.startReportingStatsFor('local');
+    await vi.waitFor(() => expect(state.callStatsReport).toBeDefined());
+
+    expect(trackTypesOf('local')).toEqual([
+      [TrackType.SCREEN_SHARE],
+      [TrackType.AUDIO],
+    ]);
+  });
+
+  it('sets the track type for a remote participant', async () => {
+    reporter.startReportingStatsFor('remote');
+    await vi.waitFor(() => expect(state.callStatsReport).toBeDefined());
+
+    expect(trackTypesOf('remote')).toEqual([
+      [TrackType.VIDEO],
+      [TrackType.AUDIO],
+    ]);
+  });
+
+  it('leaves the aggregated subscriber stats without track types', async () => {
+    reporter.startReportingStatsFor('remote');
+    await vi.waitFor(() => expect(state.callStatsReport).toBeDefined());
+
+    expect(state.callStatsReport?.subscriberStats.codecPerTrackType).toEqual(
+      {},
+    );
+    expect(
+      state.callStatsReport?.subscriberAudioStats.codecPerTrackType,
+    ).toEqual({});
+  });
+});

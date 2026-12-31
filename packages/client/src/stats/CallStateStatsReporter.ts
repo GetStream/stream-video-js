@@ -121,6 +121,7 @@ export const createStatsReporter = ({
         trackKind: track.kind as 'audio' | 'video',
         kind,
         publisher: undefined,
+        trackType: pc.getTrackType(track.id),
       });
       statsForStream.push(stats);
     }
@@ -304,6 +305,10 @@ export type StatsTransformOpts = {
    * The publisher instance.
    */
   publisher: Publisher | undefined;
+  /**
+   * The type of the track, when the report covers a single known track.
+   */
+  trackType?: TrackType;
 };
 
 /**
@@ -358,7 +363,7 @@ const transform = (
         roundTripTime = candidatePair?.currentRoundTripTime;
       }
 
-      let trackType: TrackType | undefined;
+      let trackType = opts.trackType;
       let audioLevel: number | undefined;
       let camera: CameraStats | undefined;
       let concealedSamples: number | undefined;
