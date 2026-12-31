@@ -20,7 +20,7 @@ import {
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
-import { useAppClient } from '../../../hooks/useAppClient';
+import { useVideoClient } from '../../../hooks/useVideoClient';
 import type { ServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { getServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { IncomingVideoSettingsButton } from '../../../components/IncomingVideoSettings';
@@ -29,7 +29,7 @@ import { publishRemoteFile } from '../../../components/RemoteFilePublisher';
 import { applyQueryConfigParams } from '../../../lib/queryConfigParams';
 
 export default function BareCallRoom(props: ServerSideCredentialsProps) {
-  const client = useAppClient(props, { disconnectOnUnmount: true });
+  const { client, error } = useVideoClient(props);
   const [call, setCall] = useState<Call>();
 
   const router = useRouter();
@@ -53,6 +53,7 @@ export default function BareCallRoom(props: ServerSideCredentialsProps) {
     };
   }, [callId, callType, client, router]);
 
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!client || !call) return null;
 
   return (

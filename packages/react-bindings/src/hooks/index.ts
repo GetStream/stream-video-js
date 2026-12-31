@@ -6,6 +6,7 @@ export * from './store';
 export * from './callUtilHooks';
 export * from './callStateHooks';
 export * from './useRequestPermission';
+export * from './useCreateStreamVideoClient';
 
 /**
  * A hook-alike function that exposes all call state hooks.

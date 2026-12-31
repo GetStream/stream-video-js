@@ -16,6 +16,23 @@ import { createSessionTokenProvider } from './sessionToken';
 let client: StreamVideoClient | undefined;
 let connection: { user: User; tokenOrProvider: TokenOrProvider } | undefined;
 
+export const getClientOptions = (
+  environment: AppEnvironment,
+  coordinatorUrl?: string,
+): StreamClientOptions => ({
+  baseURL: coordinatorUrl || process.env.NEXT_PUBLIC_STREAM_API_URL,
+  logOptions: {
+    default: { level: 'debug', sink: customSentryLogger() },
+  },
+  transformRequest: defaultRequestTransformers,
+  transformResponse: defaultResponseTransformers,
+  clientAppIdentifier: { app: environment },
+  devicePersistence: {
+    enabled: isRecentDeviceSelectionEnabled(),
+    storageKey: '@pronto/device-preferences',
+  },
+});
+
 export type ClientCredentials = {
   apiKey: string;
   user: User;
@@ -34,19 +51,7 @@ export const getClient = (
   environment: AppEnvironment,
 ) => {
   if (!client) {
-    const options: StreamClientOptions = {
-      baseURL: creds.coordinatorUrl || process.env.NEXT_PUBLIC_STREAM_API_URL,
-      logOptions: {
-        default: { level: 'debug', sink: customSentryLogger() },
-      },
-      transformRequest: defaultRequestTransformers,
-      transformResponse: defaultResponseTransformers,
-      clientAppIdentifier: { app: environment },
-      devicePersistence: {
-        enabled: isRecentDeviceSelectionEnabled(),
-        storageKey: '@pronto/device-preferences',
-      },
-    };
+    const options = getClientOptions(environment, creds.coordinatorUrl);
     if (creds.user.type === 'guest' || creds.user.type === 'anonymous') {
       connection = { user: creds.user, tokenOrProvider: undefined };
       client = new StreamVideoClient({
@@ -100,7 +105,7 @@ export const applyDisplayName = async (name: string) => {
   // anonymous users share the `!anon` id and carry no profile to rename
   if (user.type === 'anonymous' || !name || user.name === name) return;
 
-  // The client is a singleton, and pages such as the pre-call test disconnect
+  // The client is a singleton, and pages such as the guest lobby disconnect
   // it when they unmount. Reconnecting a client this helper no longer owns
   // would restore an identity the current page never asked for. Guests skip
   // the id check: the coordinator, not the caller, assigns their id.

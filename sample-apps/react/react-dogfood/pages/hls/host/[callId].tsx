@@ -9,17 +9,17 @@ import {
   StreamCall,
   StreamTheme,
   StreamVideo,
-  StreamVideoClient,
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCall,
   useCallCallingState,
   useCallEgress,
+  useCreateStreamVideoClient,
   useIsCallLive,
   useLocalParticipant,
   useParticipantCount,
 } from '@stream-io/video-react-sdk';
-import { createSessionTokenProvider } from '../../../helpers/sessionToken';
+import { useSessionTokenOrProvider } from '../../../hooks/useVideoClient';
 import {
   getServerSideCredentialsPropsWithOptions,
   type ServerSideCredentialsProps,
@@ -32,22 +32,21 @@ import {
  * when the call type's `delivery.hls_percentage` sends the viewer there.
  */
 export default function HlsHostPage(props: ServerSideCredentialsProps) {
-  const { apiKey, user, userToken, tokenEnvironment } = props;
+  const { apiKey, user } = props;
   const router = useRouter();
   const callId = router.query.callId as string;
   const callType = (router.query.type as string) || 'livestream';
-  const [client, setClient] = useState<StreamVideoClient>();
+  const tokenOrProvider = useSessionTokenOrProvider(props);
+  const { client, error } = useCreateStreamVideoClient({
+    apiKey,
+    userData: { id: user.id!, name: user.name },
+    tokenOrProvider,
+  });
   const [call, setCall] = useState<Call>();
 
   useEffect(() => {
-    const _client = new StreamVideoClient({
-      apiKey,
-      user: { id: user.id!, name: user.name },
-      token: userToken,
-      tokenProvider: createSessionTokenProvider(user.id!, tokenEnvironment),
-    });
-    const _call = _client.call(callType, callId);
-    setClient(_client);
+    if (!client) return;
+    const _call = client.call(callType, callId);
     setCall(_call);
     window.call = _call;
     _call
@@ -55,13 +54,11 @@ export default function HlsHostPage(props: ServerSideCredentialsProps) {
       .catch((err) => console.error('Failed to join', err));
 
     return () => {
-      _call
-        .leave()
-        .catch(() => {})
-        .finally(() => _client.disconnectUser());
+      _call.leave().catch(() => {});
     };
-  }, [apiKey, user, userToken, tokenEnvironment, callType, callId]);
+  }, [client, callType, callId]);
 
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!client || !call) return null;
 
   return (

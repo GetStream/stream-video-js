@@ -10,8 +10,8 @@ import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredenti
 import { useSettings } from '../../context/SettingsContext';
 import { appTranslations } from '../../translations';
 import { DefaultAppHeader } from '../DefaultAppHeader';
-import { useAppClient } from '../../hooks/useAppClient';
 import { useAppI18n } from '../../hooks/useAppI18n';
+import { useVideoClient } from '../../hooks/useVideoClient';
 import { ListErrorHint } from '../ListErrorHint';
 import { TranscriptionDownloadList } from '../TranscriptionDownloadList';
 
@@ -22,15 +22,16 @@ export const CallRecordingsPage = (props: ServerSideCredentialsProps) => {
   const [result, setResult] = useState<CallRecordingSearchResult | undefined>();
   const [error, setError] = useState<Error | undefined>();
   const [loading, setLoading] = useState(false);
-  const videoClient = useAppClient(props, { disconnectOnUnmount: true });
+  const { client, error: connectionError } = useVideoClient(props);
 
-  if (!videoClient) {
-    return null;
+  if (connectionError) {
+    return <div>Could not connect. Please reload the page.</div>;
   }
+  if (!client) return null;
 
   return (
     <StreamVideo
-      client={videoClient}
+      client={client}
       language={language}
       translations={appTranslations}
     >

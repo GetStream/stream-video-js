@@ -2,20 +2,27 @@ import { useEffect, useState } from 'react';
 import {
   PaginatedGridLayout,
   StreamCall,
-  StreamVideo,
   useIsCallLive,
+  useStreamVideoClient,
 } from '@stream-io/video-react-sdk';
 import { ViewerHeader } from './ui/ViewerHeader';
 import { ViewerControls } from './ui/ViewerControls';
-import { useInitVideoClient } from '../hooks/useInitVideoClient';
 import { useSetCall } from '../hooks/useSetCall';
 import { Lobby } from './ui/Lobby';
+import { VideoClientProvider } from '../VideoClientProvider';
 
 export const WebRTCLivestream = () => {
+  return (
+    <VideoClientProvider isAnon>
+      <AnonymousViewer />
+    </VideoClientProvider>
+  );
+};
+
+const AnonymousViewer = () => {
+  // comes from the call of the signed-in user, provided by `Viewers`
   const isLive = useIsCallLive();
-  const client = useInitVideoClient({
-    isAnon: true,
-  });
+  const client = useStreamVideoClient();
   const call = useSetCall(client);
   const [autoJoin, setAutoJoin] = useState(false);
 
@@ -26,12 +33,8 @@ export const WebRTCLivestream = () => {
     call.join().catch((error) => console.error('Error joining call', error));
   }, [call, autoJoin]);
 
-  if (!client) {
-    return null;
-  }
-
   return (
-    <StreamVideo client={client}>
+    <>
       {(!autoJoin || !isLive) && (
         <Lobby
           autoJoin={autoJoin}
@@ -44,7 +47,7 @@ export const WebRTCLivestream = () => {
           <WebRTCLivestreamUI />
         </StreamCall>
       )}
-    </StreamVideo>
+    </>
   );
 };
 

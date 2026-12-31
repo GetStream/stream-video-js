@@ -2,17 +2,16 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import type { ServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
 import { getServerSideCredentialsProps } from '../../../lib/getServerSideCredentialsProps';
-import { useAppClient } from '../../../hooks/useAppClient';
+import { useVideoClient } from '../../../hooks/useVideoClient';
 
 export default function MapStats(props: ServerSideCredentialsProps) {
-  const client = useAppClient(props, { disconnectOnUnmount: true });
+  const { client, error } = useVideoClient(props);
   const router = useRouter();
   const cid = router.query['cid'] as string;
   const [data, setData] = useState<any>({ message: 'Loading...' });
 
   useEffect(() => {
     if (!client) return;
-
     const query = router.query;
     const callSessionId = query['call_session_id'] as string | undefined;
     const start_time = query['start_time'] as string | undefined;
@@ -24,7 +23,7 @@ export default function MapStats(props: ServerSideCredentialsProps) {
     const exclude_sfus = query['exclude_sfus'] as string | undefined;
 
     const [type, id] = cid.split(':');
-    const _call = client.call(type, id, { reuseInstance: true });
+    const _call = client.call(type, id);
     (async () => {
       try {
         await _call.get();
@@ -43,6 +42,8 @@ export default function MapStats(props: ServerSideCredentialsProps) {
       }
     })();
   }, [client, cid, router.query]);
+
+  if (error) return <div>Could not connect. Please reload the page.</div>;
 
   return (
     <pre style={{ height: '100%', overflow: 'scroll' }}>

@@ -8,12 +8,12 @@ import {
   LoadingIndicator,
   StreamCall,
   StreamVideo,
-  StreamVideoClient,
   useCallCallingState,
+  useCreateStreamVideoClient,
   useHlsPlaybackState,
   usePlaybackType,
 } from '@stream-io/video-react-sdk';
-import { createSessionTokenProvider } from '../../helpers/sessionToken';
+import { useSessionTokenOrProvider } from '../../hooks/useVideoClient';
 import {
   getServerSideCredentialsPropsWithOptions,
   type ServerSideCredentialsProps,
@@ -24,36 +24,33 @@ import {
  * backend grants: HLS or WebRTC. Use `?user_id=…` to join as another user.
  */
 export default function HlsViewerPage(props: ServerSideCredentialsProps) {
-  const { apiKey, user, userToken, tokenEnvironment } = props;
+  const { apiKey, user } = props;
   const router = useRouter();
   const callId = router.query.callId as string;
   const callType = (router.query.type as string) || 'livestream';
-  const [client, setClient] = useState<StreamVideoClient>();
+  const tokenOrProvider = useSessionTokenOrProvider(props);
+  const { client, error } = useCreateStreamVideoClient({
+    apiKey,
+    userData: { id: user.id!, name: user.name },
+    tokenOrProvider,
+  });
   const [call, setCall] = useState<Call>();
 
   useEffect(() => {
-    const _client = new StreamVideoClient({
-      apiKey,
-      user: { id: user.id!, name: user.name },
-      token: userToken,
-      tokenProvider: createSessionTokenProvider(user.id!, tokenEnvironment),
-    });
-    const _call = _client.call(callType, callId);
-    setClient(_client);
+    if (!client) return;
+    const _call = client.call(callType, callId);
     setCall(_call);
-    window.client = _client;
+    window.client = client;
     window.call = _call;
     _call
       .join({ enableHlsPlayback: true })
       .catch((err) => console.error('Failed to join', err));
     return () => {
-      _call
-        .leave()
-        .catch(() => {})
-        .finally(() => _client.disconnectUser());
+      _call.leave().catch(() => {});
     };
-  }, [apiKey, user, userToken, tokenEnvironment, callType, callId]);
+  }, [client, callType, callId]);
 
+  if (error) return <div>Could not connect. Please reload the page.</div>;
   if (!client || !call) return null;
 
   return (

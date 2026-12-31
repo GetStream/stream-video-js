@@ -7,12 +7,12 @@ import {
 } from '@stream-io/video-react-sdk';
 import { useSettings } from '../../context/SettingsContext';
 import { PreCallTest } from './PreCallTest';
-import { useAppClient } from '../../hooks/useAppClient';
+import { useVideoClient } from '../../hooks/useVideoClient';
 import { meetingId } from '../../lib/idGenerators';
 import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 
 export const PreCallTestApp = (props: ServerSideCredentialsProps) => {
-  const client = useAppClient(props, { disconnectOnUnmount: true });
+  const { client, error } = useVideoClient(props);
   const [call, setCall] = useState<Call>();
   const {
     settings: { themeMode },
@@ -32,9 +32,8 @@ export const PreCallTestApp = (props: ServerSideCredentialsProps) => {
     };
   }, [client]);
 
-  if (!client || !call) {
-    return null;
-  }
+  if (error) return <div>Could not connect. Please reload the page.</div>;
+  if (!client || !call) return null;
 
   return (
     <StreamTheme className="rd__pre-call-test-theme" theme={themeMode}>

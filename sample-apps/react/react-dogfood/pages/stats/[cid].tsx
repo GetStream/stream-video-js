@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import type { ServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
 import { getServerSideCredentialsProps } from '../../lib/getServerSideCredentialsProps';
-import { useAppClient } from '../../hooks/useAppClient';
+import { useVideoClient } from '../../hooks/useVideoClient';
 import { getCoordinatorUrl } from '../../lib/coordinatorUrl';
 
 export default function Stats(props: ServerSideCredentialsProps) {
@@ -10,18 +10,14 @@ export default function Stats(props: ServerSideCredentialsProps) {
   const router = useRouter();
   const cid = router.query['cid'] as string;
   const coordinatorUrl = getCoordinatorUrl(router.query);
-  const client = useAppClient(
-    { ...props, coordinatorUrl },
-    { disconnectOnUnmount: true },
-  );
+  const { client, error } = useVideoClient({ ...props, coordinatorUrl });
   const [data, setData] = useState<any>({ message: 'Loading...' });
 
   useEffect(() => {
     if (!client) return;
-
     const callSessionId = router.query['call_session_id'] as string | undefined;
     const [type, id] = cid.split(':');
-    const _call = client.call(type, id, { reuseInstance: true });
+    const _call = client.call(type, id);
     (async () => {
       try {
         await _call.get();
@@ -44,6 +40,8 @@ export default function Stats(props: ServerSideCredentialsProps) {
       }
     })();
   }, [client, user.id, cid, router.query]);
+
+  if (error) return <div>Could not connect. Please reload the page.</div>;
 
   return (
     <pre style={{ height: '100%', overflow: 'scroll' }}>
